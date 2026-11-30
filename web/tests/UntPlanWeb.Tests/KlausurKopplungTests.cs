@@ -140,4 +140,40 @@ public class KlausurKopplungTests
         }
         Assert.Contains(Schulsimulation.Halbjahre(st), h => sim.Pruefungsplanung(st, e, sim.Welt(st, e, start, start.AddDays(5)), h.Von, h.Bis, start).Any(x => x.Unterricht == 901 && !x.Test));
     }
+
+    [Fact]
+    public async Task Pruefung_der_ganzen_Kopplung_wie_vom_Desktop_exportiert_ist_eine_Karte()
+    {
+        var s = await Testserver.StartenAsync();
+        await using var _ = s;
+        // wie UntPlanWebExport nach der Klausurkopplung: Prüfungszeile mit allen Klassen (Aufsicht WEB, Prüfungsraum R103), jede Zeile der
+        // Kopplung entfällt wegen der Prüfung (Klausur-Id)
+        var p = Testserver.Beispielpaket();
+        p["perioden"]![0]!["unterricht"]!.AsArray().Add(JsonNode.Parse("""{"id": 900, "wochenstunden": 1, "zeilen": [{"fach": "M", "lehrer": "WEB", "klassen": ["6a"], "gruppe": ""}, {"fach": "M", "lehrer": "WEB", "klassen": ["6b"], "gruppe": ""}, {"fach": "M", "lehrer": "WEB", "klassen": ["7b"], "gruppe": ""}], "wochen": "", "kurs": "", "text": "Kopplung"}"""));
+        var stunden = p["tage"]!.AsArray().First(t => t!["datum"]!.GetValue<string>() == "2026-10-15")!["stunden"]!.AsArray();
+        p["vertretungen"]!.AsArray().Add(JsonNode.Parse("""{"id": 9101, "datum": "2026-10-15", "stunde": 9, "art": "Klausur", "klassen": ["6a", "6b", "7b"], "lehrer": "", "vertreter": "WEB", "fach": "", "neuesFach": "", "raum": "", "neuerRaum": "R103", "vertrVon": "", "nach": "", "text": "Klassenarbeit M", "nurLehrer": false}"""));
+        foreach (var (kl, raum) in new[] { ("6a", "\"R103\""), ("6b", "\"R104\""), ("7b", "") })
+            stunden.Add(JsonNode.Parse($$"""{"stunde": 9, "unterricht": 900, "fach": "M", "klassen": ["{{kl}}"], "lehrer": ["WEB"], "raeume": [{{raum}}], "status": "entfall", "text": "Klausur Klassenarbeit M", "klausur": 77}"""));
+        stunden.Add(JsonNode.Parse("""{"stunde": 9, "fach": "", "klassen": ["6a", "6b", "7b"], "lehrer": ["WEB"], "raeume": ["R103"], "status": "zusaetzlich", "vertretung": 9101, "text": "Klassenarbeit M", "klausur": 77}"""));
+        p["termine"]!.AsArray().Add(JsonNode.Parse("""{"art": "klausur", "titel": "Klassenarbeit M", "von": "2026-10-15", "bis": "2026-10-15", "stundeVon": 9, "stundeBis": 9, "klassen": ["6a", "6b", "7b"], "lehrer": ["WEB"], "raeume": ["R103"]}"""));
+        p["revision"] = 2;
+        Assert.True((await s.PaketSendenAsync(p)).IsSuccessStatusCode);
+        var st = s.Dienst<Paketdienst>().Aktuell!;
+        var plan = s.Dienst<Plandienst>();
+        List<Karte> Karten(string typ, string kurz) => plan.Karten(st, Tag, typ, kurz).Where(k => k.Von <= 9 && k.Bis >= 9).ToList();
+        // Lehrerplan und Raumplan des Prüfungsraums: eine Prüfungskarte mit allen Klassen, Raum R103 ohne Änderung bzw. „+“
+        foreach (var (typ, kurz) in new[] { (Elementtyp.Lehrer, "WEB"), (Elementtyp.Raum, "R103") })
+        {
+            var k = Assert.Single(Karten(typ, kurz));
+            Assert.Equal("klausur", k.Status);
+            Assert.Equal(new[] { "6a", "6b", "7b" }, k.Klassen.Select(w => w.K).Order());
+            var r = Assert.Single(k.Raeume);
+            Assert.Equal("R103", r.K);
+            Assert.False(r.Plus);
+            Assert.True(string.IsNullOrEmpty(r.Alt), $"Raum {r.K} statt {r.Alt}");
+        }
+        // Klassenpläne: je eine Prüfungskarte
+        foreach (var kl in new[] { "6a", "6b", "7b" })
+            Assert.Equal("klausur", Assert.Single(Karten(Elementtyp.Klasse, kl)).Status);
+    }
 }
