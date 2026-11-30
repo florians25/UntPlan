@@ -181,7 +181,7 @@ public static class StundenplanPdf
         var gNr = kompakt ? 13f : 16f;
         var nrB = Enumerable.Range(stVon, stunden).Max(st => PdfDokument.TextBreite(zr.StundenLabel(st), gNr, true));
         var zeitB = o.ZeitenZeigen
-            ? Enumerable.Range(stVon, stunden).Select(zr.Zeit).Where(z => z != null).Select(z => PdfDokument.TextBreite($"{z!.Beginn:H\\:mm}-{z.Ende:H\\:mm}", 6.5f)).DefaultIfEmpty(0).Max()
+            ? Enumerable.Range(stVon, stunden).Select(st => zr.Zeit(st)).Where(z => z != null).Select(z => PdfDokument.TextBreite($"{z!.Beginn:H\\:mm}-{z.Ende:H\\:mm}", 6.5f)).DefaultIfEmpty(0).Max()
             : 0;
         var stdB = MathF.Ceiling(Math.Max(kompakt ? 34 : 40, nrB + zeitB + 7));
         var tagB = (r.B - stdB) / Math.Max(1, tage.Count);
