@@ -40,7 +40,8 @@ jobs:
 
   oberflaeche:
     needs: test
-    runs-on: ubuntu-latest
+    # Die Browser-Abhängigkeiten von Playwright gibt es für das neueste Ubuntu noch nicht
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
