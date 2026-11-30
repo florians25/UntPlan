@@ -203,7 +203,18 @@ public sealed partial class Klassenbuchdienst
         if (b.LehrerKuerzel is not string l || !Rechtedienst.Darf(b, Recht.KlassenbuchEigene)) return false;
         return _plan.Karten(s, d, Elementtyp.Lehrer, l).Any(k => k.Unterricht == unterricht && stunde >= k.Von && stunde <= k.Bis && k.Status is not ("entfall" or "abwesend"))
                // gekoppelt: im eigenen Plan unter dem Unterricht der Mitklasse zusammengefasst
-               || GekoppeltBeiLehrkraft(s, d, stunde, unterricht, l);
+               || GekoppeltBeiLehrkraft(s, d, stunde, unterricht, l)
+               // Aufsicht einer Prüfung, die diesen Unterricht ersetzt (z. B. als Vertretung einer kranken Lehrkraft)
+               || AufsichtDerPruefung(s, d, stunde, unterricht, l);
+    }
+
+    /// <summary>Führt die Lehrkraft in der Stunde Aufsicht bei einer Prüfung von Klassen dieses Unterrichts (Prüfungskarte im eigenen Plan)?</summary>
+    private bool AufsichtDerPruefung(Stand s, DateOnly d, int stunde, int unterricht, string l)
+    {
+        if (!s.Unterricht.TryGetValue(unterricht, out var u)) return false;
+        var klassen = u.Zeilen.SelectMany(z => z.Klassen).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return _plan.Karten(s, d, Elementtyp.Lehrer, l).Any(k => k.Status == "klausur" && stunde >= k.Von && stunde <= k.Bis
+            && k.Lehrer.Any(w => string.Equals(w.K, l, StringComparison.OrdinalIgnoreCase)) && k.Klassen.Any(w => klassen.Contains(w.K)));
     }
 
     public Klassenbucheintrag Speichern(Benutzer b, Stand s, DateOnly d, int stunde, int unterricht, string thema, string hausaufgabe, DateOnly? faellig, string notiz, string? notizSchueler = null,

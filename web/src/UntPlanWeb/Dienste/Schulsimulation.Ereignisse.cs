@@ -13,7 +13,26 @@ public sealed partial class Schulsimulation
     /// <summary>Anteil der Stunden mit einer Raumänderung durch die Lehrkraft (selten; Tests setzen ihn höher).</summary>
     public static double Raumaenderungsanteil { get; set; } = 0.008;
 
-    private static bool Gehalten(Karte k) => k.Unterricht.HasValue && k.Status is "regulaer" or "geaendert" && !k.LehrerAbwesend && !k.NurKopplung;
+    /// <summary>Gehaltene Stunde (auch als Prüfung: die Klasse schreibt, die Aufsicht bzw. ihre Vertretung kontrolliert und trägt ein).</summary>
+    /// <summary>
+    /// Gehaltene Stunden der Lehrkraft. Prüfung, deren Aufsicht sie führt (z. B. als Vertretung einer kranken Lehrkraft) und die im eigenen Plan
+    /// ohne den Unterricht der Klasse steht: mit dem Unterricht der Klasse zur Prüfungszeit (dort stehen Kontrolle und Eintrag).
+    /// </summary>
+    private List<Karte> KartenDerLehrkraft(Stand s, DateOnly d, string l)
+    {
+        var res = new List<Karte>();
+        foreach (var k in _plan.Karten(s, d, Elementtyp.Lehrer, l))
+        {
+            if (Gehalten(k)) { res.Add(k); continue; }
+            if (k.Status != "klausur" || k.Unterricht.HasValue || k.Klassen.Count == 0 || !k.Lehrer.Any(w => Ci.Equals(w.K, l))) continue;
+            var u = _plan.Karten(s, d, Elementtyp.Klasse, k.Klassen[0].K)
+                .FirstOrDefault(x => x.Status == "klausur" && x.Unterricht.HasValue && x.Von <= k.Von && x.Bis >= k.Von && (k.Klausur is null || x.Klausur == k.Klausur))?.Unterricht;
+            if (u is int uu) res.Add(k with { Unterricht = uu });
+        }
+        return res;
+    }
+
+    private static bool Gehalten(Karte k) => k.Unterricht.HasValue && k.Status is "regulaer" or "geaendert" or "klausur" && !k.LehrerAbwesend && !k.NurKopplung;
 
     private static bool Oberstufe(Stand s, string klasse) =>
         s.Klassen.TryGetValue(klasse, out var k) && (k.Jahrgang is "EF" or "Q1" or "Q2" or "11" or "12" or "13" || k.Kurz.StartsWith("EF", StringComparison.OrdinalIgnoreCase)
@@ -28,11 +47,13 @@ public sealed partial class Schulsimulation
         foreach (var l in lehrer)
         {
             List<Karte> karten;
-            try { karten = _plan.Karten(s, d, Elementtyp.Lehrer, l).Where(Gehalten).ToList(); }
+            try { karten = KartenDerLehrkraft(s, d, l); }
             catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException) { continue; }
             foreach (var k in karten.DistinctBy(k => (k.Unterricht, k.Von)))
             {
                 if (w.Krank(l, d, k.Von)) continue;
+                // Prüfung, deren Aufsicht vertreten wird (bzw. offen ist): die abwesende Lehrkraft trägt nichts ein
+                if (k.Status == "klausur" && k.Lehrer.Count > 0 && !k.Lehrer.Any(x => Ci.Equals(x.K, l))) continue;
                 // kein Unterricht (Bereitschaft, Besprechung, Sprechstunde, Online-Platzhalter …): keine Einträge
                 if (Zuordnung(k.Fach, s.Faecher.TryGetValue(k.Fach, out var fk) ? fk.Name : null) is null) continue;
                 var u = k.Unterricht!.Value;
@@ -102,7 +123,7 @@ public sealed partial class Schulsimulation
 
     /// <summary>Karte der Stunde jetzt (zur Ausführung neu bestimmt: Vertretungen und Absenzen können sich geändert haben).</summary>
     private Karte KarteJetzt(Stand s, DateOnly d, string l, int u, int von) =>
-        _plan.Karten(s, d, Elementtyp.Lehrer, l).Where(Gehalten).FirstOrDefault(k => k.Unterricht == u && k.Von == von)
+        KartenDerLehrkraft(s, d, l).FirstOrDefault(k => k.Unterricht == u && k.Von == von)
         ?? throw new InvalidOperationException("Die Stunde findet nicht mehr statt.");
 
     private void Kontrolle(Stand s, Weltstand w, DateOnly d, string l, int u, int von)
@@ -227,7 +248,12 @@ public sealed partial class Schulsimulation
         var sekII = karte.Klassen.Any(k => Oberstufe(s, k.K) || Stufe(s, k.K) == "bk");
         var vertretung = Vertretungslehrkraft(s, karte, l);
         var kammer = karte.Klassen.Select(x => KammerpruefungDer(s, w.Seed, x.K)).FirstOrDefault(x => x is not null && x.Tag == d);
+        // Prüfung: die Klasse schreibt; eine Vertretung führt die Klausuraufsicht
+        var pruefungstext = karte.Status == "klausur" ? (karte.Text.Length > 0 ? karte.Text : karte.Pruefung) : "";
         var thema = kammer is not null ? $"Klasse in der {kammer.Name} (Kammer), kein Unterricht"
+            : karte.Status == "klausur" && vertretung is not null ? (pruefungstext.Length > 0 ? $"Klausuraufsicht: {pruefungstext}" : "Klausuraufsicht")
+            : karte.Status == "klausur" && LehrstoffFuer(s, w, e, karte, d) is { } pl && Pruefungstext(pl) && !pl.StartsWith("Rückgabe", StringComparison.Ordinal) && !pl.Contains(": Wiederholung zur ", StringComparison.Ordinal) ? pl
+            : karte.Status == "klausur" && pruefungstext.Length > 0 ? pruefungstext
             : vertretung is not null ? Vertretungsstoff(s, w, e, karte, vertretung, z, d)
             : Stilisieren(w.Seed, l, karte.Fach, s.Faecher.TryGetValue(karte.Fach, out var fs) ? fs.Name : null, u, d, karte.Von,
                 LehrstoffFuer(s, w, e, karte, d) ?? throw new InvalidOperationException("Kein Unterrichtsfach."), e.I.Ausfuehrlichkeit);

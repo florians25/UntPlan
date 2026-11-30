@@ -166,6 +166,8 @@ public static class UntPlanWebExport
                         tag.Stunden.Add(new WebStunde
                         {
                             Stunde = e.Stunde, Fach = "", Klassen = Kl(pkl.KlassenIds), Lehrer = pz.VertreterId is int pv ? new List<string> { ix.KLehrer(pv) } : new(),
+                            // abwesende Aufsicht: offen bzw. vertreten, die bisherige Aufsicht durchgestrichen (die Prüfung findet statt)
+                            LehrerAlt = pz.LehrerId is int pa && pa != pz.VertreterId ? new List<string> { ix.KLehrer(pa) } : new List<string>(),
                             Raeume = pkl.RaumIds.Select(ix.KRaum).ToList(), Status = "zusaetzlich", Vertretung = pz.Id,
                             Text = StundenplanAenderungen.ExportText(pz.Text), Klausur = pk,
                         });
@@ -184,10 +186,12 @@ public static class UntPlanWebExport
                 foreach (var z in Vertretungsplan.Zeilen(d, t))
                 {
                     var pr = ersetzt.Contains(z.Id);
+                    // Prüfung mit abwesender Aufsicht: die bisherige Aufsicht bleibt sichtbar (durchgestrichen), die Vertretung führt die Aufsicht
+                    var aufsichtAbwesend = pr && d.Vertretungen.FirstOrDefault(v => v.Id == z.Id) is { LehrerId: int al } pv2 && pv2.VertreterId != al;
                     var neuerRaum = raumOffen.TryGetValue(z.Id, out var ro) ? string.Join(",", ro.ZusatzraumIds.Select(ix.KRaum).Prepend("???")) : z.NeuerRaum;
                     vertretungen.Add(new WebVertretung
                     {
-                        Id = z.Id, Datum = D(t), Stunde = z.Stunde, Art = z.Art, Klassen = Kl(z.KlassenIds), Lehrer = pr ? "" : z.Lehrer, Vertreter = z.Vertreter,
+                        Id = z.Id, Datum = D(t), Stunde = z.Stunde, Art = z.Art, Klassen = Kl(z.KlassenIds), Lehrer = pr && !aufsichtAbwesend ? "" : z.Lehrer, Vertreter = z.Vertreter,
                         Fach = pr ? "" : z.Fach, NeuesFach = pr ? "" : z.NeuesFach, Raum = pr ? "" : z.Raum, NeuerRaum = neuerRaum, VertrVon = z.VertrVon, Nach = z.Nach, Text = StundenplanAenderungen.ExportText(z.Text),
                         NurLehrer = z.Art == Vertretungsplan.ArtText(d, VertretungsArt.Pausenaufsicht),
                         Veranstaltung = z.VeranstaltungId, AlleKlassen = z.AlleKlassen, AlleLehrer = z.AlleLehrer, Schuelergruppe = pr ? "" : z.Gruppe.Trim(),

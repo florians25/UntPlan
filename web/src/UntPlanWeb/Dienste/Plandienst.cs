@@ -1005,8 +1005,44 @@ public sealed class Plandienst
                     var bisher = x.Raeume.Select(w => w.Alt is { Length: > 0 } a && w.K.Length == 0 ? new Wert(a) : w).Where(w => w.K.Length > 0).ToList();
                     raeume = kl.Raeume.Where(w => w.K.Length > 0).Select(w => bisher.FirstOrDefault(b => Ci.Equals(b.K, w.K)) ?? new Wert(w.K, bisher.FirstOrDefault()?.K, true)).ToList();
                 }
-                res[i] = x with { Status = "klausur", Art = "Klausur", Text = kl.Text, Raeume = raeume, Klausur = x.Klausur ?? kl.Klausur };
+                // abwesende Aufsicht (offen bzw. vertreten): die Lehrkräfte der Prüfungszeile, die bisherige Aufsicht durchgestrichen
+                var lehrer = kl.Lehrer.Any(w => !string.IsNullOrEmpty(w.Alt))
+                    ? LehrerEinmal(kl.Lehrer.Concat(x.Lehrer.Where(w => !kl.Lehrer.Any(z => Ci.Equals(z.Alt, w.K) || Ci.Equals(z.K, w.K)))).ToList())
+                    : x.Lehrer;
+                res[i] = x with { Status = "klausur", Art = "Klausur", Text = kl.Text, Raeume = raeume, Klausur = x.Klausur ?? kl.Klausur, Lehrer = lehrer };
             }
+            // Kopplung (mehrere Zeilen desselben Unterrichts, z. B. ET13, INF13 und ING13 in WW, je mit eigenem Raum): eine Prüfungskarte mit allen
+            // Klassen und den Räumen der Prüfung. Der Prüfungsraum ist keine Änderung, wenn eine der Zeilen ohnehin dort stattfand; sonst Änderung
+            // vom bisherigen Raum (nie „+“ nur deshalb, weil eine Zeile keinen eigenen Raum hatte)
+            var gruppen = treffer.GroupBy(t => (t.x.Unterricht, t.x.Von, t.x.Bis)).Where(g => g.Count() > 1).ToList();
+            var zusammengefasst = new List<int>();
+            foreach (var g in gruppen)
+            {
+                var teile = g.OrderBy(t => t.i).ToList();
+                var erste = res[teile[0].i];
+                var bisherAlle = teile.SelectMany(t => t.x.Raeume).Select(w => w.Alt is { Length: > 0 } a && w.K.Length == 0 ? a : w.K).Where(r => r.Length > 0).Distinct(Ci).ToList();
+                var pr = kl.Raeume.Where(w => w.K.Length > 0).ToList();
+                var raeume = pr.Count == 0
+                    ? teile.SelectMany(t => res[t.i].Raeume).DistinctBy(w => (w.K.ToLowerInvariant(), (w.Alt ?? "").ToLowerInvariant())).ToList()
+                    : pr.Select(w => bisherAlle.Contains(w.K, Ci) || bisherAlle.Count == 0 ? new Wert(w.K) : new Wert(w.K, bisherAlle[0], true)).ToList();
+                res[teile[0].i] = erste with
+                {
+                    Klassen = teile.SelectMany(t => res[t.i].Klassen).DistinctBy(w => (w.K.Length > 0 ? w.K : w.Alt ?? "").ToLowerInvariant())
+                        .OrderBy(w => w.K.Length > 0 ? w.K : w.Alt ?? "", StringComparer.OrdinalIgnoreCase).ToList(),
+                    Lehrer = LehrerEinmal(teile.SelectMany(t => res[t.i].Lehrer).ToList()),
+                    Raeume = raeume,
+                };
+                zusammengefasst.AddRange(teile.Skip(1).Select(t => t.i));
+            }
+            // Prüfung einer Kopplung in einer Ansicht mit nur einer ihrer Zeilen (Klassenplan, Raumplan): die Karte nennt alle Klassen der Prüfung
+            if (kl.Klassen.Count > 1 && treffer.Select(t => t.x.Unterricht).Distinct().Count() == 1)
+                foreach (var (_, i) in treffer.Where(t => !zusammengefasst.Contains(t.i)))
+                    res[i] = res[i] with
+                    {
+                        Klassen = res[i].Klassen.Concat(kl.Klassen).DistinctBy(w => (w.K.Length > 0 ? w.K : w.Alt ?? "").ToLowerInvariant())
+                            .OrderBy(w => w.K.Length > 0 ? w.K : w.Alt ?? "", StringComparer.OrdinalIgnoreCase).ToList(),
+                    };
+            foreach (var j in zusammengefasst.OrderByDescending(j => j)) res.RemoveAt(j);
             res.RemoveAll(x => weg.Any(w => ReferenceEquals(w, x)));
             res.Remove(kl);
         }
@@ -1585,7 +1621,9 @@ public sealed class Plandienst
         var raeume = r.Raeume.Select(x => new Wert(x)).ToList();
         // Vertretung ohne Lehrkraft („+++“): die Stunde findet statt, die bisherige Lehrkraft steht durchgestrichen in der grünen Plakette
         var bisher = v != null && v.Lehrer.Length > 0 ? new List<string> { v.Lehrer } : r.LehrerAlt?.Where(x => x.Length > 0).ToList() ?? new List<string>();
-        var ohneLehrer = r.Status == "vertreten" && r.Lehrer.Count == 0 && bisher.Count > 0 && (v is null || v.Vertreter is "" or "+" or "+++");
+        // Prüfung mit abwesender Aufsicht ohne Vertretung: die Prüfung findet statt, die Aufsicht ist offen (bisherige Aufsicht durchgestrichen)
+        var aufsichtOffen = r.Status == "zusaetzlich" && r.Klausur.HasValue && r.Lehrer.Count == 0 && bisher.Count > 0;
+        var ohneLehrer = (r.Status == "vertreten" && r.Lehrer.Count == 0 && bisher.Count > 0 && (v is null || v.Vertreter is "" or "+" or "+++")) || aufsichtOffen;
         if (ohneLehrer)
             lehrer = bisher.Select(x => new Wert("", x, true)).ToList();
         // offene Lehrervertretung: die abwesende Lehrkraft steht durchgestrichen im grünen Label ({ k: "", alt: "FIS", neu: true })
@@ -1602,7 +1640,8 @@ public sealed class Plandienst
         {
             if (lehrerOffen) { }
             else if (ohneLehrer) { }
-            else if (status == "geaendert" && v.Lehrer.Length > 0 && v.Vertreter.Length > 0 && v.Vertreter is not ("+" or "+++" or "---" or "???") && !Ci.Equals(v.Lehrer, v.Vertreter))
+            // (auch Prüfung mit vertretener Aufsicht: Vertretung führt die Aufsicht, bisherige Aufsicht durchgestrichen)
+            else if (status is "geaendert" or "klausur" && v.Lehrer.Length > 0 && v.Vertreter.Length > 0 && v.Vertreter is not ("+" or "+++" or "---" or "???") && !Ci.Equals(v.Lehrer, v.Vertreter))
             {
                 lehrer = lehrer.Select(l => Ci.Equals(l.K, v.Vertreter) ? new Wert(l.K, v.Lehrer, true) : l).ToList();
                 if (!lehrer.Any(l => l.Neu)) lehrer.Insert(0, new Wert(v.Vertreter, v.Lehrer, true));

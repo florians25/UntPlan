@@ -113,7 +113,10 @@ public static class Vertretungen
                         benoetigt.Add(new Vertretung
                         {
                             Datum = datum, Stunde = s, Art = VertretungsArt.Klausur, Quelle = VertretungsQuelle.Klausur, KlausurId = k.Id,
-                            VertreterId = l < 0 ? null : l, KlassenIds = k.KlassenIds.ToList(), VertretungsraumId = k.RaumIds.Cast<int?>().FirstOrDefault(),
+                            // abwesende Aufsicht: die Prüfung findet trotzdem statt, die Aufsicht ist offen (bisherige Aufsicht als Lehrkraft der Zeile,
+                            // in Plänen durchgestrichen wie bei einer Vertretung); eine eingetragene Vertretung führt die Aufsicht
+                            VertreterId = l < 0 || Absenzen.LehrerAbwesend(d, l, datum, s) ? null : l, LehrerId = l >= 0 && Absenzen.LehrerAbwesend(d, l, datum, s) ? l : null,
+                            KlassenIds = k.KlassenIds.ToList(), VertretungsraumId = k.RaumIds.Cast<int?>().FirstOrDefault(),
                             ZusatzraumIds = k.RaumIds.Skip(1).ToList(), Text = string.IsNullOrEmpty(k.Text) ? k.Name : $"{k.Name} {k.Text}".Trim(),
                             Statistik = k.Statistik,
                         });
@@ -177,7 +180,7 @@ public static class Vertretungen
                 // Die Lehrkraft des Unterrichts führt selbst Aufsicht: die Prüfung ersetzt den Unterricht – genau eine Zeile (Art Klausur)
                 // mit bisherigem Lehrer, Fach und Raum statt Prüfungszeile und zusätzlichem Entfall
                 if (r.LehrerId is int kl && klausur.LehrerIds.Contains(kl) && benoetigt.FirstOrDefault(b => b.Art == VertretungsArt.Klausur && b.KlausurId == klausur.Id
-                        && b.Stunde == r.Stunde && b.VertreterId == kl && b.UnterrichtId is null) is { } kz)
+                        && b.Stunde == r.Stunde && (b.VertreterId == kl || (b.VertreterId is null && b.LehrerId == kl)) && b.UnterrichtId is null) is { } kz)
                 {
                     kz.UnterrichtId = u.Id;
                     kz.ZeilenIndex = r.ZeilenIndex;
