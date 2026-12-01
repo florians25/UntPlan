@@ -77,6 +77,11 @@ public sealed partial class Schulsimulation
             const string Sim = "(SELECT id FROM benutzer WHERE login LIKE 'sim~%')";
             Weltstand? w;
             lock (_sperre) w = DateTime.TryParse(e.Start, Inv, System.Globalization.DateTimeStyles.None, out var start) ? Welt(s, e, start, _uhr.Jetzt) : null;
+            // Folge- bzw. Gesundmeldungen ohne gesendete Erstmeldung (ältere Versionen): Mitteilungen entfernen
+            int verwaist;
+            lock (_sperre) verwaist = VerwaisteKrankmeldungenEntfernen(s);
+            entfernt += verwaist;
+            Merke("Gesund- bzw. Folgemeldungen ohne Krankmeldung entfernt", verwaist);
             var einzelstunden = EinzelstundenVorbereiten(s, e, von, bis < heute ? bis : heute.AddDays(-1));
             // Tag für Tag (Schultage und alle Tage mit Simulationsdaten): nach jedem Tag Stand, Abbruch und Freigabe der Sperre für den Minutenlauf
             var tage = Schuljahrestage(s).Where(d => d >= von && d <= bis).ToHashSet();
