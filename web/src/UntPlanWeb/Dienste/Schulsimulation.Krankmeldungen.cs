@@ -1,3 +1,4 @@
+using UntPlanWeb.Daten;
 using System.Text.RegularExpressions;
 using System.Globalization;
 using System.Text;
@@ -167,8 +168,61 @@ public sealed partial class Schulsimulation
 
     // ------------------------------------------------------------------------------------------ Ereignisse
 
+    /// <remarks>
+    /// Folge- und Gesundmeldungen (Verlängerung, Bescheinigung, Zwischenstand, wieder gesund) nur, wenn die Erstmeldung dieses Ausfalls tatsächlich
+    /// verschickt wurde. Sonst (Erstmeldung vor der Nachholgrenze bzw. vor dem Start, Ausfall nach geänderten Reglern oder Ausnahmen neu berechnet,
+    /// Krankmeldungen zeitweise ausgeschaltet) bliebe eine Gesundmeldung ohne vorherige Krankmeldung.
+    /// </remarks>
     private IEnumerable<Ereignis> Meldungen(Stand s, Simulationseinstellungen e, Weltstand w, Ausfall a) =>
-        Entwuerfe(s, e, w, a).Select(x => new Ereignis(x.Schluessel, x.Zeit, () => Senden(s, e, a.Lehrer, x.Text())));
+        Entwuerfe(s, e, w, a).Select(x => new Ereignis(x.Schluessel, x.Zeit, () =>
+        {
+            if (!x.Schluessel.EndsWith("|start", StringComparison.Ordinal) && !ErstmeldungGesendet(x.Schluessel))
+                throw new InvalidOperationException(ErstmeldungFehlt);
+            Senden(s, e, a.Lehrer, x.Text());
+        }));
+
+    private const string ErstmeldungFehlt = "Erstmeldung des Ausfalls nicht gesendet";
+
+    /// <summary>Basis „km|Lehrkraft|Beginn“ eines Krankmeldungsschlüssels.</summary>
+    private static string Ausfallbasis(string schluessel)
+    {
+        var teile = schluessel.Split('|');
+        return string.Join("|", teile.Take(3));
+    }
+
+    private bool ErstmeldungGesendet(string schluessel) =>
+        Convert.ToInt32(_db.Wert("SELECT COUNT(*) FROM simulation_ereignisse WHERE schluessel = @s AND ergebnis = 'ok'", Db.P("@s", Ausfallbasis(schluessel) + "|start"))) > 0;
+
+    /// <summary>
+    /// Nachbessern: bereits verschickte Folge- bzw. Gesundmeldungen ohne gesendete Erstmeldung (ältere Versionen) entfernen, nur Mitteilungen der
+    /// simulierten Konten. Das Ereignis bleibt als erledigt vermerkt, damit es nicht erneut gesendet wird.
+    /// </summary>
+    private int VerwaisteKrankmeldungenEntfernen(Stand s)
+    {
+        var gesendet = _db.Liste("SELECT schluessel, zeit, ergebnis FROM simulation_ereignisse WHERE schluessel LIKE 'km|%'",
+            r => (S: r.Text("schluessel"), Z: r.Text("zeit"), E: r.Text("ergebnis"))).ToList();
+        var erste = gesendet.Where(x => x.E == "ok" && x.S.EndsWith("|start", StringComparison.Ordinal)).Select(x => Ausfallbasis(x.S)).ToHashSet(StringComparer.Ordinal);
+        var n = 0;
+        foreach (var x in gesendet.Where(x => x.E == "ok" && !x.S.EndsWith("|start", StringComparison.Ordinal) && !erste.Contains(Ausfallbasis(x.S))))
+        {
+            var lehrer = x.S.Split('|')[1];
+            var login = KontoPraefix + "l." + (s.Lehrer.TryGetValue(lehrer, out var l) ? l.Kurz : lehrer).ToLowerInvariant();
+            if (_bd.NachLogin(login) is not { } konto) continue;
+            var ids = _db.Liste("SELECT id FROM mitteilungen WHERE absender_id = @a AND erstellt = @z", r => r.Zahl("id"), Db.P("@a", konto.Id), Db.P("@z", x.Z));
+            _db.Transaktion(c =>
+            {
+                foreach (var id in ids)
+                {
+                    Db.Ausfuehren(c, "DELETE FROM mitteilung_empfaenger WHERE mitteilung_id = @m", Db.P("@m", id));
+                    Db.Ausfuehren(c, "DELETE FROM mitteilung_anhaenge WHERE mitteilung_id = @m", Db.P("@m", id));
+                    Db.Ausfuehren(c, "DELETE FROM mitteilungen WHERE id = @m", Db.P("@m", id));
+                }
+                Db.Ausfuehren(c, "UPDATE simulation_ereignisse SET ergebnis = @e WHERE schluessel = @s", Db.P("@e", ErstmeldungFehlt + " (entfernt)"), Db.P("@s", x.S));
+            });
+            n += ids.Count();
+        }
+        return n;
+    }
 
     /// <summary>Alle Meldungen der Lehrkräfte im Zeitraum, wie sie verschickt würden (Lehrkraft, Zeitpunkt, Betreff, Text), ohne sie zu senden.</summary>
     /// <remarks>Erste = erste Meldung eines Ausfalls (keine Verlängerung, Nachtrag oder Gesundmeldung).</remarks>
