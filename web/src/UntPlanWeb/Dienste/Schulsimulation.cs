@@ -38,6 +38,8 @@ public sealed record Simulationseinstellungen
     public bool Krankmeldungen { get; init; } = true;
     public bool Pruefungen { get; init; } = true;
     public bool Sprechtag { get; init; } = true;
+    /// <summary>Weitere Anliegen der Lehrkräfte an die Verteilerliste (Exkursion, Fortbildung, Stundentausch, Raumanfrage …).</summary>
+    public bool Anfragen { get; init; } = true;
     /// <summary>Name der Verteilerliste im Mitteilungsmodul, an die die Lehrkräfte ihre Krankmeldungen schicken.</summary>
     public string Verteiler { get; init; } = "Vertretung";
     /// <summary>Intensität (Fehlquoten, Anteile, Häufigkeiten); null = Standardwerte.</summary>
@@ -336,6 +338,7 @@ public sealed partial class Schulsimulation : BackgroundService
             res.AddRange(Verspaetungsereignisse(s, e, w, d));
         }
         if (e.Krankmeldungen) res.AddRange(w.Ausfaelle.SelectMany(a => Meldungen(s, e, w, a)));
+        if (e.Anfragen) res.AddRange(Anfrageereignisse(s, e, w, start, bis));
         if (e.Entschuldigungen && e.Abwesenheiten)
         {
             res.AddRange(w.Schuelerausfaelle.Select(a => Entschuldigung(s, e, w, a)).OfType<Ereignis>());
@@ -390,6 +393,11 @@ public sealed partial class Schulsimulation : BackgroundService
     /// <summary>Ausfall einer Lehrkraft: Art, Schultage, bei einem Arzttermin die Stunden.</summary>
     public sealed record Ausfall(string Lehrer, Ausfallart Art, List<DateOnly> Tage, int StundeVon, int StundeBis)
     {
+        /// <summary>
+        /// Bezug auf einen kurz zuvor beendeten Ausfall derselben Lehrkraft: <c>rueckfall</c> (gleicher Grund, noch nicht auskuriert),
+        /// <c>folgetermin</c> (Kontroll- bzw. Nachuntersuchung nach längerem Ausfall), <c>erneut</c> (selten ein anderer Grund, mit Bezug); sonst leer.
+        /// </summary>
+        public string Bezug { get; init; } = "";
         public DateOnly Von => Tage[0];
         public DateOnly Bis => Tage[^1];
     }
@@ -453,6 +461,12 @@ public sealed partial class Schulsimulation : BackgroundService
         // und erstem Tag nach Ferien; gestreut, aber ohne lange Pausen und ohne extreme Ausreißer (siehe Krankmeldungszahl)
         var basis = Krankmeldungsbasis(lehrer.Count) * faktor;
         var gesternNull = false;
+        // Verlauf je Lehrkraft: Ende (Index des letzten Tages), Grund und Länge des letzten Ausfalls. Kurz nach einem Ausfall (5 Schultage,
+        // nach einem langen Ausfall 15) beginnt nur selten ein neuer: meist als Rückfall mit gleichem Grund, nach langem Ausfall als Kontrolltermin,
+        // ganz selten ein anderer Grund mit Bezug auf die vorherige Abwesenheit
+        var ende = new Dictionary<string, (int Index, Ausfallart Art, int Laenge)>(Ci);
+        bool Kuerzlich(string l, int i) => ende.TryGetValue(l, out var x) && i - x.Index <= (x.Laenge >= 6 ? 15 : 5);
+        var termine = Ausfallarten.Where(a => a.Modus == "termin").ToList();
         for (var i = 0; i < tage.Count; i++)
         {
             var d = tage[i];
@@ -466,7 +480,20 @@ public sealed partial class Schulsimulation : BackgroundService
                 var gesund = lehrer.Where(l => !(krankBis.TryGetValue(l, out var kb) && kb >= d)).ToList();
                 if (gesund.Count == 0) break;
                 var zl = Zufall.Fuer(seed, "lk", d, n);
-                res.Add(Neu(zl.Wahl(gesund), zl.Gewichtet(Ausfallarten, Gewicht), zl, i));
+                var frei = gesund.Where(l => !Kuerzlich(l, i)).ToList();
+                var kuerzlich = gesund.Where(l => Kuerzlich(l, i)).ToList();
+                if (kuerzlich.Count > 0 && (frei.Count == 0 || zl.Chance(0.06)))
+                {
+                    var l = zl.Wahl(kuerzlich);
+                    var vorher = ende[l];
+                    var w = zl.Wert();
+                    var (art, bezug) = vorher.Laenge >= 6 && w < 0.5 ? (zl.Wahl(termine), "folgetermin")
+                        : vorher.Art.Selbst && !vorher.Art.Teil && w < 0.8 ? (vorher.Art with { Min = 1, Max = Math.Min(3, vorher.Art.Max) }, "rueckfall")
+                        : (zl.Gewichtet(Ausfallarten.Where(a => a.Id != vorher.Art.Id && a.Max <= 6).ToList(), Gewicht), "erneut");
+                    res.Add(Neu(l, art, zl, i) with { Bezug = bezug });
+                    continue;
+                }
+                res.Add(Neu(zl.Wahl(frei), zl.Gewichtet(Ausfallarten, Gewicht), zl, i));
             }
         }
         return res;
@@ -485,6 +512,7 @@ public sealed partial class Schulsimulation : BackgroundService
             };
             var a = new Ausfall(l, art, t, von, bisStunde);
             krankBis[l] = t[^1];
+            ende[l] = (i + t.Count - 1, art, t.Count);
             return a;
         }
     }
