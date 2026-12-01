@@ -522,7 +522,7 @@ public sealed partial class Schulsimulation
     private static string BetroffenText(List<BetroffeneStunde> b, Zufall z, bool mehrereTage)
     {
         if (b.Count == 0) return z.Chance(0.4) ? "Unterricht hätte ich in dieser Zeit ohnehin keinen." : "";
-        var klassen = b.Select(x => x.Klassen).Distinct().ToList();
+        var klassen = b.SelectMany(x => x.Klassen.Split('/')).Where(k => k.Length > 0).Distinct().ToList();
         var form = z.Wert();
         if (form < 0.35) return $"Betroffen {(klassen.Count == 1 ? "ist die Klasse" : "sind die Klassen")} {Aufzaehlung(klassen)}.";
         if (mehrereTage)
@@ -531,23 +531,55 @@ public sealed partial class Schulsimulation
         return klassen.Count == 1 ? $"Klasse {klassen[0]}." : $"Klassen {string.Join(", ", klassen)}.";
     }
 
-    /// <summary>Aufgaben: meist über Teams, manchmal keine Angabe, selten eine konkrete Aufgabe für eine der betroffenen Klassen.</summary>
-    public static string AufgabenText(List<BetroffeneStunde> b, Zufall z, bool bk = false, bool berufsschule = false)
+    /// <summary>
+    /// Aufgaben für die betroffenen Klassen. Berufskolleg: überwiegend Teams (bzw. Moodle oder LOGINEO), oft gar kein Hinweis, in Lernfeldern und
+    /// IT- bzw. Fachunterricht eher „Projekt bzw. Lernsituation selbstständig weiter“, Buchseiten nur sehr selten und nur in allgemeinbildenden
+    /// Fächern. Allgemeinbildende Schulen: Teams, daneben häufiger Buch, Arbeitsblatt oder Kopien.
+    /// </summary>
+    /// <param name="buchUeblich">Ist für diese Stunde ein Schulbuch üblich (allgemeinbildendes Fach, kein Lernfeld)? Ohne Angabe: in Sek I ja, am Berufskolleg nein.</param>
+    /// <param name="beruflich">Lernfeld bzw. IT- oder Fachunterricht (Projekt, Lernsituation)?</param>
+    public static string AufgabenText(List<BetroffeneStunde> b, Zufall z, bool bk = false, bool berufsschule = false,
+        Func<BetroffeneStunde, bool>? buchUeblich = null, Func<BetroffeneStunde, bool>? beruflich = null)
     {
         if (b.Count == 0) return "";
         var w = z.Wert();
         // Berufsschule: entfallen die letzten Stunden, kann die Klasse früher in die Betriebe
-        var betriebe = berufsschule && z.Chance(0.3) ? " Falls die letzten Stunden entfallen, kann die Klasse gern früher in die Betriebe." : "";
-        if (w < 0.32) return betriebe.TrimStart();
-        if (bk && w < 0.5) return z.Wahl(new[] { "Material liegt im Moodle-Kurs.", "Die Aufgaben liegen in LOGINEO.", "Arbeitsaufträge liegen im Moodle-Kurs der Klasse." }) + betriebe;
-        if (w < 0.86) return z.Wahl(new[]
+        var stunde = z.Wahl(b);
+        var k = stunde.Klassen;
+        var mehrere = b.SelectMany(x => x.Klassen.Split('/')).Distinct().Count() > 1;
+        var betriebe = berufsschule && z.Chance(0.3)
+            ? mehrere ? " Entfallen die letzten Stunden, können die Berufsschulklassen gern früher in die Betriebe." : $" Entfallen die letzten Stunden, kann die {k} gern früher in die Betriebe."
+            : "";
+        string Teams() => mehrere
+            ? z.Wahl(new[]
+            {
+                "Aufgaben liegen in den Teams-Kanälen der Klassen.", "Die Arbeitsaufträge habe ich in Teams hochgeladen.", "Die Klassen wissen Bescheid, Material liegt in Teams.",
+                "Arbeitsaufträge stehen im jeweiligen Teams-Kanal.", "Für alle Klassen liegen Aufgaben in Teams.", "Die Aufgaben sind in Teams unter Dateien.",
+            })
+            : z.Wahl(new[]
+            {
+                $"Aufgaben liegen im Teams-Kanal der {k}.", $"Der Arbeitsauftrag für die {k} ist in Teams hochgeladen.", $"Die {k} weiß Bescheid, Material liegt in Teams.",
+                $"Die {k} findet ihre Aufgaben in Teams.", "Aufgaben habe ich in Teams hochgeladen.", "Die Aufgaben liegen in Teams.",
+            });
+        if (bk)
         {
-            "Aufgaben liegen in Teams.", "Die Aufgaben liegen in Teams.", "Aufgaben habe ich in Teams hochgeladen.", "Arbeitsaufträge stehen im jeweiligen Teams-Kanal.",
-            "Die Klassen finden ihre Aufgaben in Teams.", "Aufgaben sind in Teams unter Dateien.", "Material ist in Teams, die Klassen wissen Bescheid.",
-        }) + betriebe;
-        var k = z.Wahl(b).Klassen;
-        return z.Wahl(new[] { $"Die {k} bearbeitet Buch S. {{s}} Nr. {{a}} bis {{b}}.", $"Die {k} kann am Arbeitsblatt aus der letzten Stunde weiterarbeiten.",
-            $"Für die {k} liegen Kopien in meinem Fach im Lehrerzimmer." }) is var t ? z.Zahlen(t) : "";
+            if (w < 0.38) return betriebe.TrimStart();
+            if (w < 0.52) return z.Wahl(mehrere
+                ? new[] { "Material liegt in den Moodle-Kursen der Klassen.", "Die Aufgaben liegen in LOGINEO.", "Arbeitsaufträge liegen im jeweiligen Moodle-Kurs." }
+                : new[] { $"Material liegt im Moodle-Kurs der {k}.", $"Die Aufgaben für die {k} liegen in LOGINEO.", $"Der Arbeitsauftrag für die {k} liegt im Moodle-Kurs." }) + betriebe;
+            if (w < 0.68 && (beruflich?.Invoke(stunde) ?? false))
+                return z.Wahl(new[]
+                {
+                    $"Die {k} führt das Projekt selbstständig weiter, Material liegt in Teams.", $"Die {k} bearbeitet die aktuelle Lernsituation selbstständig weiter, Unterlagen in Teams.",
+                    $"Die {k} arbeitet am Projekt weiter, die Gruppen kennen ihre Aufgaben.", $"Die {k} kann die Lernsituation in Einzelarbeit fortsetzen, Arbeitsauftrag in Teams.",
+                }) + betriebe;
+            if (w > 0.97 && (buchUeblich?.Invoke(stunde) ?? false)) return z.Zahlen($"Die {k} bearbeitet im Buch S. {{s}} Nr. {{a}} bis {{b}}.") + betriebe;
+            return Teams() + betriebe;
+        }
+        if (w < 0.32) return betriebe.TrimStart();
+        if (w < 0.78 || !(buchUeblich?.Invoke(stunde) ?? true)) return Teams() + betriebe;
+        return z.Zahlen(z.Wahl(new[] { $"Die {k} bearbeitet im Buch S. {{s}} Nr. {{a}} bis {{b}}.", $"Die {k} kann am Arbeitsblatt aus der letzten Stunde weiterarbeiten.",
+            $"Für die {k} liegen Kopien in meinem Fach im Lehrerzimmer.", $"Die {k} bearbeitet das Arbeitsblatt im Ordner, es liegt im Klassenraum." }));
     }
 
     // ------------------------------------------------------------------------------------------ Klassenarbeiten und Klausuren
