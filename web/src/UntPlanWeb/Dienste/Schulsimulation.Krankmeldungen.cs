@@ -165,16 +165,17 @@ public sealed partial class Schulsimulation
         Entwuerfe(s, e, w, a).Select(x => new Ereignis(x.Schluessel, x.Zeit, () => Senden(s, e, a.Lehrer, x.Text())));
 
     /// <summary>Alle Meldungen der Lehrkräfte im Zeitraum, wie sie verschickt würden (Lehrkraft, Zeitpunkt, Betreff, Text), ohne sie zu senden.</summary>
-    public List<(string Lehrer, DateTime Zeit, string Betreff, string Text)> Krankmeldungsvorschau(Stand s, Simulationseinstellungen e, DateTime von, DateTime bis)
+    /// <remarks>Erste = erste Meldung eines Ausfalls (keine Verlängerung, Nachtrag oder Gesundmeldung).</remarks>
+    public List<(string Lehrer, DateTime Zeit, string Betreff, string Text, bool Erste)> Krankmeldungsvorschau(Stand s, Simulationseinstellungen e, DateTime von, DateTime bis)
     {
         var w = Welt(s, e, von, bis);
-        var res = new List<(string, DateTime, string, string)>();
+        var res = new List<(string, DateTime, string, string, bool)>();
         foreach (var a in w.Ausfaelle)
             foreach (var x in Entwuerfe(s, e, w, a))
                 using (_uhr.Simuliert(x.Zeit))
                 {
                     var (b, t) = x.Text();
-                    res.Add((a.Lehrer, x.Zeit, b, t));
+                    res.Add((a.Lehrer, x.Zeit, b, t, x.Schluessel.EndsWith("|start", StringComparison.Ordinal)));
                 }
         return res;
     }

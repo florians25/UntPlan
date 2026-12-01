@@ -16,7 +16,7 @@ const BEREICHE = [
   ['klassenbuch', 'Klassenbuch', 'Lehrstoff, Hausaufgaben und Klassenbucheinträge der gehaltenen Stunden'],
   ['abwesenheiten', 'Abwesenheiten', 'Abwesenheitskontrolle mit kranken Schüler*innen, Arztterminen und Verspätungen (nur 1. bis 3. Stunde)'],
   ['entschuldigungen', 'Entschuldigungen', 'Klassenleitungen entschuldigen unregelmäßig mit Begründung und Nachweis'],
-  ['krankmeldungen', 'Krankmeldungen', 'Lehrkräfte melden sich an der Verteilerliste krank, jeden Schultag mindestens eine Meldung'],
+  ['krankmeldungen', 'Krankmeldungen', 'Lehrkräfte melden sich an der Verteilerliste krank, je Schultag einige neue Meldungen nach Größe des Kollegiums'],
   ['pruefungen', 'Prüfungen', 'Eine Klassenarbeit bzw. Klausur je Fach und Halbjahr, einige Wochen im Voraus. Sie werden wie echte Prüfungen an UntPlan übergeben.'],
   ['sprechtag', 'Sprechtag', 'Einladungen der Lehrkräfte und Buchungen der Erziehungsberechtigten'],
   ['lehreraktionen', 'Lehreraktionen', 'Gelegentliche Raumänderungen (nur freie passende Räume), Lehrstoff schon am Vorabend, Hinweise an die Klasse'],

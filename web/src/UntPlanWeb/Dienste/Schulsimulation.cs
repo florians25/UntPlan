@@ -58,7 +58,7 @@ public sealed record Simulationslauf(int Ausgefuehrt, int Uebersprungen, string 
 ///   (keine zufälligen Einzelstunden), Arzttermine betreffen einzelne Stunden, Verspätungen gibt es nur in der 1. bis 3. Stunde.</item>
 /// <item>Entschuldigungen: Die Klassenleitung entschuldigt unregelmäßig mit einigen Tagen Verzug, mit Begründung und Nachweis; manches bleibt offen bzw. unentschuldigt.</item>
 /// <item>Krankmeldungen: Lehrkräfte melden sich bei der Verteilerliste „Vertretung“ krank (Erkältung bis längerer Ausfall, Verlängerungen, Gesundmeldungen),
-///   jeden Schultag mindestens eine Meldung, meist nachmittags oder abends, manchmal nachts bzw. früh morgens. Die Absenz trägt die Schulleitung selbst
+///   je Schultag einige neue Meldungen (gleichmäßig, mit der Größe des Kollegiums), meist nachmittags oder abends, manchmal nachts bzw. früh morgens. Die Absenz trägt die Schulleitung selbst
 ///   ein; kranke Lehrkräfte tragen aber nichts ein.</item>
 /// <item>Prüfungen: je Klasse und Fach genau eine Klassenarbeit bzw. Klausur im Halbjahr (nicht in Sport, Religion, Kunst, Musik …), höchstens zwei je Woche
 ///   und eine je Tag, einige Wochen im Voraus eingetragen.</item>
@@ -434,8 +434,8 @@ public sealed partial class Schulsimulation : BackgroundService
     }
 
     /// <summary>
-    /// Ausfälle der Lehrkräfte ab dem Tag nach dem Start: je Lehrkraft und Schultag eine kleine Wahrscheinlichkeit; beginnt an einem Schultag kein
-    /// Ausfall, meldet sich eine zufällige gesunde Lehrkraft kurz krank (jeden Schultag mindestens eine Krankmeldung).
+    /// Ausfälle der Lehrkräfte ab dem Tag nach dem Start: je Schultag eine Zahl neuer Ausfälle um die Erwartung (Größe des Kollegiums, Wochentag,
+    /// Jahreszeit, Intensität), gestreut ohne lange Pausen und ohne Ausreißer; betroffen sind zufällige gesunde Lehrkräfte.
     /// </summary>
     public static List<Ausfall> AusfaelleBerechnen(Stand s, long seed, DateOnly start, DateOnly bis, List<DateOnly> tage, HashSet<string> ausgenommen,
         Dictionary<string, List<string>> klassenDerLehrkraft, Simulationsintensitaet? intensitaet = null)
@@ -449,33 +449,24 @@ public sealed partial class Schulsimulation : BackgroundService
         var res = new List<Ausfall>();
         if (lehrer.Count == 0) return res;
         var krankBis = new Dictionary<string, DateOnly>(Ci);
-        var kurz = Ausfallarten.Where(a => a.Max <= 3).ToList();
+        // neue Krankmeldungen je Schultag: Erwartung mit der Größe des Kollegiums (22 Lehrkräfte rund 1, 60 rund 2, 130 rund 4), Wochentag, Jahreszeit
+        // und erstem Tag nach Ferien; gestreut, aber ohne lange Pausen und ohne extreme Ausreißer (siehe Krankmeldungszahl)
+        var basis = Krankmeldungsbasis(lehrer.Count) * faktor;
+        var gesternNull = false;
         for (var i = 0; i < tage.Count; i++)
         {
             var d = tage[i];
             if (d <= start || d > bis) continue;
-            var neu = false;
-            foreach (var l in lehrer)
-            {
-                if (krankBis.TryGetValue(l, out var kb) && kb >= d) continue;
-                var z = Zufall.Fuer(seed, "lk", l, d);
-                if (!z.Chance(0.0035 * faktor)) continue;
-                res.Add(Neu(l, z.Gewichtet(Ausfallarten, Gewicht), z, i));
-                neu = true;
-            }
-            // jeden Schultag mindestens eine Meldung (Standard); kleinere Intensität: an einem Teil der Tage, größere: zusätzliche Meldungen
-            var zp = Zufall.Fuer(seed, "lkp", d);
-            if (!neu && (faktor >= 1 || zp.Chance(faktor)))
+            var nachFerien = i > 0 && d.DayNumber - tage[i - 1].DayNumber > 3;
+            var z = Zufall.Fuer(seed, "lkt", d);
+            var anzahl = Krankmeldungszahl(basis * Krankmeldungsfaktor(d, nachFerien), z, gesternNull);
+            gesternNull = anzahl == 0;
+            for (var n = 0; n < anzahl; n++)
             {
                 var gesund = lehrer.Where(l => !(krankBis.TryGetValue(l, out var kb) && kb >= d)).ToList();
-                if (gesund.Count > 0) res.Add(Neu(zp.Wahl(gesund), zp.Gewichtet(kurz, a => a.Gewicht), zp, i));
-            }
-            for (var extra = faktor - 1; extra > 0 && !neu; extra--)
-            {
-                var ze = Zufall.Fuer(seed, "lkx", d, (int)Math.Ceiling(extra));
-                if (extra < 1 && !ze.Chance(extra)) break;
-                var gesund = lehrer.Where(l => !(krankBis.TryGetValue(l, out var kb) && kb >= d)).ToList();
-                if (gesund.Count > 0) res.Add(Neu(ze.Wahl(gesund), ze.Gewichtet(kurz, a => a.Gewicht), ze, i));
+                if (gesund.Count == 0) break;
+                var zl = Zufall.Fuer(seed, "lk", d, n);
+                res.Add(Neu(zl.Wahl(gesund), zl.Gewichtet(Ausfallarten, Gewicht), zl, i));
             }
         }
         return res;
@@ -496,6 +487,33 @@ public sealed partial class Schulsimulation : BackgroundService
             krankBis[l] = t[^1];
             return a;
         }
+    }
+
+    /// <summary>Erwartete neue Krankmeldungen je Schultag nach Größe des Kollegiums (22 Lehrkräfte: 1,5; 60: 2,3; 130: 3,9).</summary>
+    public static double Krankmeldungsbasis(int lehrkraefte) => lehrkraefte <= 0 ? 0 : 1.0 + 0.022 * lehrkraefte;
+
+    /// <summary>Wochentag und Jahreszeit: Montag und erster Tag nach Ferien mehr, Freitag weniger, Winter mehr, Spätsommer weniger.</summary>
+    public static double Krankmeldungsfaktor(DateOnly d, bool nachFerien) =>
+        (nachFerien ? 1.3 : d.DayOfWeek switch { DayOfWeek.Monday => 1.25, DayOfWeek.Friday => 0.8, _ => 1.0 })
+        * (d.Month switch { 11 or 12 or 1 or 2 => 1.25, 3 => 1.1, 6 or 7 or 8 or 9 => 0.85, _ => 1.0 });
+
+    /// <summary>
+    /// Zahl neuer Krankmeldungen eines Tages um die Erwartung: gleichmäßiger als zufällige Einzelfälle (Spanne rund ±35 %, selten ruhige bzw.
+    /// stärkere Tage), höchstens das 1,6-Fache der Erwartung, nie zwei Schultage hintereinander ohne neue Meldung (bei einer Erwartung ab 0,5).
+    /// </summary>
+    public static int Krankmeldungszahl(double erwartung, Zufall z, bool gesternNull)
+    {
+        if (erwartung <= 0) return 0;
+        var wert = erwartung * (1 + (z.Wert() + z.Wert() - 1) * 0.35);
+        // gelegentlich ein ruhiger (ein Drittel weniger) bzw. ein stärkerer Tag (ein Drittel mehr)
+        var w = z.Wert();
+        if (w < 0.08) wert *= 0.65;
+        else if (w > 0.94) wert *= 1.35;
+        var n = (int)Math.Floor(wert);
+        if (z.Wert() < wert - n) n++;
+        n = Math.Min(n, (int)Math.Ceiling(erwartung * 1.6));
+        if (n == 0 && gesternNull && erwartung >= 0.5) n = 1;
+        return n;
     }
 
     /// <summary>Grippewelle einer Klasse im Winter: ein Zeitraum von rund zwei Wochen zwischen Dezember und Februar (unabhängig vom berechneten Zeitraum).</summary>
