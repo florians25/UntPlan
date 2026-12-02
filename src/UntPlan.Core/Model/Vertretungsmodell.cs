@@ -251,7 +251,9 @@ public sealed class Vertretung
     public string WebId { get; set; } = "";
 
     [JsonIgnore] public bool Offen => ((Art is VertretungsArt.Vertretung or VertretungsArt.Bereitschaftsvertretung or VertretungsArt.Pausenaufsicht or VertretungsArt.Verlegt) && VertreterId == null) ||
-                                      VeranstaltungOffen;
+                                      VeranstaltungOffen || KlausuraufsichtOffen;
+    /// <summary>Prüfung, deren Aufsicht abwesend und noch nicht vertreten ist (die Prüfung findet statt, die Aufsicht fehlt).</summary>
+    [JsonIgnore] public bool KlausuraufsichtOffen => Art == VertretungsArt.Klausur && Quelle == VertretungsQuelle.Klausur && KlausurId.HasValue && VertreterId == null && LehrerId.HasValue;
     /// <summary>Veranstaltung, aus der eine Lehrkraft entfernt wurde und für die noch keine Ersatzlehrkraft eingetragen ist.</summary>
     [JsonIgnore] public bool VeranstaltungOffen => Art == VertretungsArt.Veranstaltung && ErsatzFuerLehrerId.HasValue && VertreterId == null;
     /// <summary>Raumvertretung wegen gesperrtem Raum, für die noch kein Ersatzraum eingetragen ist (offen wie eine fehlende Lehrkraft).</summary>

@@ -35,6 +35,15 @@ internal static class VerlegungsAbfrage
     /// </summary>
     public static List<Vertretung>? VorEntfall(IReadOnlyList<Vertretung> liste, Func<string, AenderungsArt, Action<Schuldatei>, bool> aendern)
     {
+        // offene Klausuraufsicht (Aufsicht abwesend): Entfall sagt die Klausur ab; Nein ändert nichts
+        var aufsicht = liste.Where(Klausurabsage.IstOffeneAufsicht).Select(v => v.KlausurId!.Value).Distinct().ToList();
+        if (aufsicht.Count > 0)
+        {
+            foreach (var kid in aufsicht)
+                if (AppZustand.D.Klausuren.FirstOrDefault(k => k.Id == kid) is { } k) KlausurAbsagen(k, aendern);
+            liste = liste.Where(v => !(v.KlausurId is int id && aufsicht.Contains(id)) && AppZustand.D.Vertretungen.Any(x => x.Id == v.Id)).ToList();
+            if (liste.Count == 0) return liste.ToList();
+        }
         var verlegt = liste.Where(v => RueckfrageNoetig(AppZustand.D, v)).ToList();
         if (verlegt.Count == 0) return liste.ToList();
         var erledigt = new HashSet<int>();
@@ -72,6 +81,12 @@ internal static class VerlegungsAbfrage
     public static bool VorEntfall(DateOnly datum, int stunde, int unterrichtId, Func<string, AenderungsArt, Action<Schuldatei>, bool> aendern)
     {
         var d = AppZustand.D;
+        // offene Klausuraufsicht in dieser Stunde: Entfall sagt die Klausur ab (Ja) bzw. ändert nichts (Nein)
+        if (Klausurabsage.OffeneAufsicht(d, datum, stunde, unterrichtId) is { } klausur)
+        {
+            KlausurAbsagen(klausur, aendern);
+            return true;
+        }
         var v = d.Vertretungen.Where(x => x.Datum == datum && x.Stunde == stunde && x.UnterrichtId == unterrichtId && RueckfrageNoetig(d, x))
             .OrderBy(x => x.VonDatum.HasValue ? 0 : 1).FirstOrDefault();
         if (v is null) return false;
@@ -90,6 +105,20 @@ internal static class VerlegungsAbfrage
             default:
                 return true;
         }
+    }
+
+    /// <summary>
+    /// Entfall einer offenen Klausuraufsicht: Rückfrage, ob die Klausur abgesagt wird. Ja löscht die Klausur, der Unterricht der Prüfungszeit
+    /// entfällt für alle Zeilen der Kopplung (eine Rückgängig-Stufe); Nein ändert nichts. Ergebnis: abgesagt.
+    /// </summary>
+    public static bool KlausurAbsagen(Klausur k, Func<string, AenderungsArt, Action<Schuldatei>, bool> aendern)
+    {
+        if (!Ui.Frage(Klausurabsage.Rueckfrage(AppZustand.D, k), Titel)) return false;
+        var id = k.Id;
+        return aendern("Klausur abgesagt", AenderungsArt.Vertretung, d =>
+        {
+            if (d.Klausuren.FirstOrDefault(x => x.Id == id) is { } kk) Klausurabsage.Absagen(d, kk, AppZustand.Benutzer);
+        });
     }
 
     /// <summary>
