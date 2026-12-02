@@ -3075,23 +3075,36 @@ public sealed partial class HauptFenster
             var sicherung = Dokument.Klonen(AppZustand.D);
             var dd = Dokument.Klonen(AppZustand.D);
             var regel = Core.Vertretungsplanung.Tagesplan.Regulaer(dd, tag);
-            var ber = regel.FirstOrDefault(r => r.LehrerId.HasValue && Core.Vertretungsplanung.Vertretungen.IstBereitschaftsfach(dd, r.FachId)
-                && regel.Any(x => x.Stunde == r.Stunde && x.LehrerId.HasValue && x.LehrerId != r.LehrerId && x.Unterricht.Zeilen.Count == 1 && x.KlassenIds.Count > 0
-                    && !Core.Vertretungsplanung.Vertretungen.IstBereitschaftsfach(dd, x.FachId)));
-            if (ber is null) { log.Add("INFO  V42: keine Bereitschaft gefunden"); return; }
-            var andere = regel.First(x => x.Stunde == ber.Stunde && x.LehrerId.HasValue && x.LehrerId != ber.LehrerId && x.Unterricht.Zeilen.Count == 1 && x.KlassenIds.Count > 0
-                && !Core.Vertretungsplanung.Vertretungen.IstBereitschaftsfach(dd, x.FachId));
+            // Kandidaten: Bereitschaften des Testtags, in deren Stunde eine andere Lehrkraft eine vertretbare Klassenstunde hat. Welche davon im
+            // Wochenplan sichtbar ist, hängt vom Wochentag des Laufs ab; geprüft wird die erste sichtbare.
+            bool Vertretbar(Core.Vertretungsplanung.RegelStunde x, Core.Vertretungsplanung.RegelStunde r) => x.Stunde == r.Stunde && x.LehrerId.HasValue && x.LehrerId != r.LehrerId
+                && x.Unterricht.Zeilen.Count == 1 && x.KlassenIds.Count > 0 && !Core.Vertretungsplanung.Vertretungen.IstBereitschaftsfach(dd, x.FachId);
+            var kandidaten = regel.Where(r => r.LehrerId.HasValue && Core.Vertretungsplanung.Vertretungen.IstBereitschaftsfach(dd, r.FachId) && regel.Any(x => Vertretbar(x, r)))
+                .OrderBy(r => r.Stunde).ToList();
+            if (kandidaten.Count is 0) { log.Add("INFO  V42: keine Bereitschaft gefunden"); return; }
             AppZustand.Setzen(new Dokument(dd), false);
             try
             {
-                // nur der Testtag: dieselbe Bereitschaft kann in der Woche an weiteren Tagen in derselben Stunde liegen (je nach Wochentag des Laufs)
-                var tagSpalte = tag.DayNumber - Kalender.Montag(tag).DayNumber;
+                var tagSpalte = Kalender.TagIndex(dd, tag);
+                var ber = kandidaten[0];
                 int Bereitschaften(StundenplanFenster f) { f.Plan.Refresh(); return f.Plan.GezeichneteTagesfelder.Count(x => x.Tag == tagSpalte && x.UnterrichtId == ber.Unterricht.Id && x.Start <= ber.Stunde && x.Start + x.Laenge > ber.Stunde); }
-                var f = StundenplanFenster.Neu(ElementTyp.Lehrer, ber.LehrerId!.Value, false, true);
-                f.WindowState = FormWindowState.Normal;
-                f.Bounds = new Rectangle(100, 0, 272, 567);
-                Warten(400);
-                var vorher = Bereitschaften(f);
+                StundenplanFenster f = null!;
+                var vorher = 0;
+                var geprueft = new List<string>();
+                foreach (var k in kandidaten.Take(8))
+                {
+                    ber = k;
+                    f = StundenplanFenster.Neu(ElementTyp.Lehrer, ber.LehrerId!.Value, false, true);
+                    f.WindowState = FormWindowState.Normal;
+                    f.Bounds = new Rectangle(100, 0, 272, 567);
+                    Warten(400);
+                    vorher = Bereitschaften(f);
+                    geprueft.Add($"{dd.Lehrer.First(l => l.Id == ber.LehrerId).Kurzname} {ber.Stunde}.: {vorher}");
+                    if (vorher > 0) break;
+                    f.Close();
+                }
+                if (vorher == 0) { log.Add($"FEHLER V42: keine Bereitschaft im Wochenplan sichtbar (Tag {tagSpalte}; {string.Join(", ", geprueft)})"); return; }
+                var andere = regel.First(x => Vertretbar(x, ber));
                 AppZustand.Doc.Aendern("Bereitschaft als Vertretung (Selbsttest)", AenderungsArt.Vertretung, x => x.Vertretungen.Add(new Vertretung
                 {
                     Id = x.NeueId(), Datum = tag, Stunde = ber.Stunde, Art = VertretungsArt.Vertretung, Quelle = VertretungsQuelle.Manuell, UnterrichtId = andere.Unterricht.Id,
