@@ -79,7 +79,12 @@ public sealed partial class Schulsimulation
             lock (_sperre) w = DateTime.TryParse(e.Start, Inv, System.Globalization.DateTimeStyles.None, out var start) ? Welt(s, e, start, _uhr.Jetzt) : null;
             // Folge- bzw. Gesundmeldungen ohne gesendete Erstmeldung (ältere Versionen): Mitteilungen entfernen
             int verwaist;
-            lock (_sperre) verwaist = VerwaisteKrankmeldungenEntfernen(s);
+            lock (_sperre)
+            {
+                verwaist = VerwaisteKrankmeldungenEntfernen(s);
+                // eingetragene Abwesenheiten vermerken: fehlende Meldungen zu künftigen kommen dann mit dem Minutenlauf (vergangene werden nicht erfunden)
+                AbsenzenVermerken(s, e, _uhr.Jetzt);
+            }
             entfernt += verwaist;
             Merke("Gesund- bzw. Folgemeldungen ohne Krankmeldung entfernt", verwaist);
             var einzelstunden = EinzelstundenVorbereiten(s, e, von, bis < heute ? bis : heute.AddDays(-1));

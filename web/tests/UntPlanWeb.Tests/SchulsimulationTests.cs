@@ -101,13 +101,13 @@ public class SchulsimulationTests
             var l = g.OrderBy(a => a.Von).ToList();
             for (var i = 1; i < l.Count; i++) Assert.True(l[i].Von > l[i - 1].Bis);
         }
-        // Uhrzeiten der ersten Meldungen: überwiegend nachmittags/abends, einige nachts bzw. früh morgens
+        // Uhrzeiten der ersten Meldungen: überwiegend am Vortag zwischen 11:00 und 20:30, früh morgens nur selten, nachts sehr selten
         var ereignisse = sim.Ereignisse(paket, e, start, start, new DateTime(2027, 1, 15)).Where(x => x.Schluessel.StartsWith("km|") && x.Schluessel.EndsWith("|start")).ToList();
         Assert.True(ereignisse.Count >= tage.Count);
         double Anteil(Func<int, bool> f) => ereignisse.Count(x => f(x.Zeit.Hour)) / (double)ereignisse.Count;
-        Assert.True(Anteil(h => h >= 13 && h < 23) > 0.55, $"nachmittags/abends {Anteil(h => h >= 13 && h < 23):P0}");
-        Assert.True(Anteil(h => h < 5 || h >= 23) > 0.02, "nachts");
-        Assert.True(Anteil(h => h >= 5 && h < 8) > 0.1, "früh morgens");
+        Assert.True(Anteil(h => h >= 11 && h < 21) > 0.7, $"tagsüber {Anteil(h => h >= 11 && h < 21):P0}");
+        Assert.True(Anteil(h => h < 5 || h >= 23) < 0.06, $"nachts {Anteil(h => h < 5 || h >= 23):P1} von {ereignisse.Count}");
+        Assert.True(Anteil(h => h >= 5 && h < 8) is > 0.01 and <= 0.12, $"früh morgens {Anteil(h => h >= 5 && h < 8):P0}");
         // gleicher Startwert, gleiche Abläufe (Neustart ohne Doppelungen)
         var w2 = new Schulsimulation(s.Dienst<Db>(), s.Dienst<Uhr>(), s.Dienst<Einstellungen>(), s.Dienst<Paketdienst>(), s.Dienst<Plandienst>(), s.Dienst<Klassenbuchdienst>(),
             s.Dienst<Entschuldigungsdienst>(), s.Dienst<Mitteilungsdienst>(), s.Dienst<Benutzerdienst>(), s.Dienst<Rueckmeldungsdienst>(), s.Dienst<Listendienst>(),
@@ -1172,7 +1172,8 @@ public class SchulsimulationTests
         var null0 = W(new Simulationsintensitaet { Fehlquote = 0, Verspaetungen = 0, Lehrerausfaelle = 0 });
         Assert.Equal(0, Krank(null0));
         Assert.Equal(0, Spaet(null0));
-        Assert.Empty(null0.Ausfaelle);
+        // eingetragene Abwesenheiten aus der Vertretungsplanung bleiben (sie sind nicht simuliert)
+        Assert.DoesNotContain(null0.Ausfaelle, a => !a.Eingetragen);
         // Faktor 2: ungefähr doppelt so viel
         var doppelt = W(new Simulationsintensitaet { Fehlquote = 200, Verspaetungen = 200, Lehrerausfaelle = 200 });
         double V(int a, int b) => (double)a / Math.Max(1, b);

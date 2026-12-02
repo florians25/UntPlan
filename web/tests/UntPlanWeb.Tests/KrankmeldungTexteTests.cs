@@ -106,7 +106,8 @@ public class KrankmeldungTexteTests
                 for (var i = 1; i < l.Count; i++)
                 {
                     var abstand = index[l[i].Von] - index[l[i - 1].Bis];
-                    if (abstand > 5) continue;
+                    // eingetragene Abwesenheiten (aus der Vertretungsplanung) folgen keinem simulierten Verlauf
+                    if (abstand > 5 || l[i].Eingetragen || l[i - 1].Eingetragen) continue;
                     kurzDanach++;
                     // kurz nach einem Ausfall: immer mit Bezug (Rückfall mit gleichem Grund, Kontrolltermin, selten ein anderer Grund)
                     Assert.NotEqual("", l[i].Bezug);
