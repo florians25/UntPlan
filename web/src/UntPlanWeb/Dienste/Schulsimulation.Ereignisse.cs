@@ -258,7 +258,7 @@ public sealed partial class Schulsimulation
         var vertretung = Vertretungslehrkraft(s, karte, l);
         var kammer = karte.Klassen.Select(x => KammerpruefungDer(s, w.Seed, x.K)).FirstOrDefault(x => x is not null && x.Tag == d);
         // Prüfung: die Klasse schreibt; eine Vertretung führt die Klausuraufsicht
-        var pruefungstext = karte.Status == "klausur" ? (karte.Text.Length > 0 ? karte.Text : karte.Pruefung) : "";
+        var pruefungstext = karte.Status == "klausur" ? Plandienst.OhneAufsichtsHinweis(karte.Text.Length > 0 ? karte.Text : karte.Pruefung) : "";
         var thema = kammer is not null ? $"Klasse in der {kammer.Name} (Kammer), kein Unterricht"
             : karte.Status == "klausur" && vertretung is not null ? (pruefungstext.Length > 0 ? $"Klausuraufsicht: {pruefungstext}" : "Klausuraufsicht")
             : karte.Status == "klausur" && LehrstoffFuer(s, w, e, karte, d) is { } pl && Pruefungstext(pl) && !pl.StartsWith("Rückgabe", StringComparison.Ordinal) && !pl.Contains(": Wiederholung zur ", StringComparison.Ordinal) ? pl

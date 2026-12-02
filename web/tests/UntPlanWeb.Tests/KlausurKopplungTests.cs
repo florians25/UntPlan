@@ -13,7 +13,7 @@ public class KlausurKopplungTests
     private static readonly DateOnly Tag = new(2026, 10, 15);
 
     /// <summary>Kopplung M (WEB) in 6a, 6b und 7b in der 9. Stunde am 15.10. (eigene Räume je Klasse).</summary>
-    private static JsonObject Paket(bool pruefungAusDemDesktop)
+    internal static JsonObject Paket(bool pruefungAusDemDesktop)
     {
         var p = Testserver.Beispielpaket();
         var u = JsonNode.Parse("""{"id": 900, "wochenstunden": 1, "zeilen": [{"fach": "M", "lehrer": "WEB", "klassen": ["6a"], "gruppe": ""}, {"fach": "M", "lehrer": "WEB", "klassen": ["6b"], "gruppe": ""}, {"fach": "M", "lehrer": "WEB", "klassen": ["7b"], "gruppe": ""}], "wochen": "", "kurs": "", "text": "Kopplung"}""")!;
