@@ -159,10 +159,11 @@ public sealed partial class Schulsimulation
                 if (!klassenDerLehrkraft.TryGetValue(z.Lehrer, out var l)) klassenDerLehrkraft[z.Lehrer] = l = new();
                 foreach (var k in z.Klassen) if (!l.Contains(k, Ci)) l.Add(k);
             }
+        var einsatz = EinsatzFuer(s);
         var w = new Weltstand
         {
-            Seed = e.Seed, Start = von, Bis = bis, Schultage = tage.ToHashSet(), Tagesliste = tage, Ausgenommen = ausgenommen,
-            Ausfaelle = AusfaelleBerechnen(s, e.Seed, von.AddDays(-1), bis, tage, ausgenommen, klassenDerLehrkraft, e.I),
+            Seed = e.Seed, Start = von, Bis = bis, Schultage = tage.ToHashSet(), Tagesliste = tage, Ausgenommen = ausgenommen, Einsatz = einsatz,
+            Ausfaelle = AusfaelleBerechnen(s, e.Seed, von.AddDays(-1), bis, tage, ausgenommen, klassenDerLehrkraft, e.I, einsatz),
             Schuelerausfaelle = SchuelerausfaelleBerechnen(s, e.Seed, von, bis, tage, e.I), KlassenDerLehrkraft = klassenDerLehrkraft, Intensitaet = e.I,
         };
         foreach (var a in w.Schuelerausfaelle)
