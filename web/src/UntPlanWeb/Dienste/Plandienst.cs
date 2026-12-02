@@ -448,6 +448,31 @@ public sealed class Plandienst
         RegelStunden(s, d).Where(r => r.Unterricht == unterricht && r.Stunde >= von && r.Stunde <= bis)
             .SelectMany(r => r.Raeume.SelectMany(RaumListe)).Where(x => x.Length > 0).Distinct(Ci).ToList();
 
+    /// <summary>
+    /// Lehrkräfte, die am Tag laut Stundenplan Unterricht (mit Klasse) oder eine Pausenaufsicht haben (Periodenstundenplan, ohne Vertretungen und
+    /// Absenzen; an freien Tagen niemand). Für die Schulsimulation: Ausfälle beginnen und enden nur an solchen Tagen.
+    /// </summary>
+    public HashSet<string> LehrerImEinsatz(Stand s, DateOnly d) => StundenImEinsatz(s, d).Keys.ToHashSet(Ci);
+
+    /// <summary>Wie <see cref="LehrerImEinsatz"/>, je Lehrkraft mit den Unterrichtsstunden des Tages (nur Aufsicht: leer).</summary>
+    public Dictionary<string, List<int>> StundenImEinsatz(Stand s, DateOnly d)
+    {
+        var res = new Dictionary<string, List<int>>(Ci);
+        if (Frei(s, d).Frei) return res;
+        foreach (var r in RegelStunden(s, d).Where(r => r.Klassen.Count > 0))
+            foreach (var l in r.Lehrer.Where(l => l.Length > 0))
+            {
+                if (!res.TryGetValue(l, out var st)) res[l] = st = new();
+                if (!st.Contains(r.Stunde)) st.Add(r.Stunde);
+            }
+        foreach (var st in res.Values) st.Sort();
+        var woche = Woche(s, d);
+        var t = TagIndex(d);
+        foreach (var a in s.Paket.Pausenaufsichten.Where(a => a.Tag == t && a.Lehrer.Length > 0 && (woche.Length == 0 || a.Wochen.Length == 0 || a.Wochen.Contains(woche))))
+            res.TryAdd(a.Lehrer, new());
+        return res;
+    }
+
     /// <summary>Stunden laut zuletzt übertragenem Periodenstundenplan (ohne Vertretungen).</summary>
     private List<Rohstunde> RegelStunden(Stand s, DateOnly d)
     {

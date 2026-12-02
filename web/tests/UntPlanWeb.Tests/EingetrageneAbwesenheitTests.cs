@@ -69,7 +69,8 @@ public class EingetrageneAbwesenheitTests
         var a = Assert.Single(hof);
         Assert.True(a.Eingetragen);
         Assert.Equal(new[] { Montag, Montag.AddDays(1) }, a.Tage);
-        var start = Assert.Single(Ereignisse(s, "km|HOF|2026-10-1").Where(x => x.S.EndsWith("|start")));
+        // genau eine Erstmeldung zum eingetragenen Zeitraum (Ausfälle, die am 12. oder 13.10. beginnen)
+        var start = Assert.Single(Ereignisse(s, "km|HOF|2026-10-1").Where(x => x.S.EndsWith("|start") && (x.S.Contains("2026-10-12") || x.S.Contains("2026-10-13"))));
         Assert.Equal("ok", start.E);
         Assert.True(start.Z < new DateTime(2026, 10, 12, 7, 30, 0) && start.Z > new DateTime(2026, 10, 5, 8, 0, 0), $"{start.Z}");
         // Betroffen: alle Stunden, die HOF laut aktuellem Plan hätte, auch die vertretenen bzw. entfallenden

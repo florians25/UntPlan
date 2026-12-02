@@ -41,7 +41,8 @@ public class KrankmeldungsverteilungTests
             var schultage = tage.Where(d => d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)).ToList();
             var eingang = schultage.Select(d => meldungen.Count(m => m.Erste && DateOnly.FromDateTime(m.Zeit) == d)).ToList();
             Assert.True(eingang.Count(x => x == 0) <= schultage.Count * 0.3, $"{eingang.Count(x => x == 0)} Schultage ohne Eingang");
-            Assert.True(LaengsteNull(eingang) <= 3);
+            // längstens vier Schultage am Stück ohne Eingang (Termine kommen Tage vorher, Meldungen meist am Vortag)
+            Assert.True(LaengsteNull(eingang) <= 4, $"seed {seed}: {LaengsteNull(eingang)}");
             // Wochenende bleibt möglich
             Assert.Contains(meldungen, m => m.Erste && m.Zeit.DayOfWeek == DayOfWeek.Sunday);
         }

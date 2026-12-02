@@ -384,6 +384,19 @@ public sealed partial class Schulsimulation : BackgroundService
         public Simulationsintensitaet Intensitaet { get; init; } = new();
         /// <summary>Eingetragene Abwesenheiten, zu denen sich die Lehrkraft selbst meldet (siehe <see cref="Einarbeiten"/>).</summary>
         public List<EingetrageneAbsenz> Eingetragen { get; init; } = new();
+        /// <summary>Lehrkräfte mit Unterricht bzw. Pausenaufsicht am Tag (Stundenplan); ohne Angabe: alle.</summary>
+        public Func<DateOnly, Dictionary<string, List<int>>>? Einsatz { get; init; }
+        public bool ImEinsatz(string lehrer, DateOnly d) => Einsatz is null || Einsatz(d).ContainsKey(lehrer);
+        /// <summary>Nächster Schultag nach <paramref name="nach"/>, an dem die Lehrkraft Unterricht hat (höchstens drei Wochen voraus, sonst der nächste Schultag).</summary>
+        public DateOnly NaechsterEinsatz(string lehrer, DateOnly nach)
+        {
+            for (var i = 1; i <= 15; i++)
+            {
+                var d = Schultag(nach.AddDays(1), i - 1);
+                if (ImEinsatz(lehrer, d)) return d;
+            }
+            return Schultag(nach.AddDays(1), 0);
+        }
         public bool Schultag(DateOnly d) => Schultage.Contains(d);
         public bool Krank(string lehrer, DateOnly d, int stunde) => Ausfaelle.Any(a => Ci.Equals(a.Lehrer, lehrer) && a.Tage.Contains(d) && (!a.Art.Teil || (stunde >= a.StundeVon && stunde <= a.StundeBis)));
         /// <summary>n-ter Schultag nach d (n = 0: d bzw. der nächste Schultag).</summary>
@@ -438,11 +451,12 @@ public sealed partial class Schulsimulation : BackgroundService
                 foreach (var k in z.Klassen) if (!l.Contains(k, Ci)) l.Add(k);
             }
         var schultage = tage.ToHashSet();
-        var ausfaelle = Einarbeiten(e.Seed, AusfaelleBerechnen(s, e.Seed, startTag, bisTag, tage, ausgenommen, klassenDerLehrkraft, e.I),
+        var einsatz = EinsatzFuer(s);
+        var ausfaelle = Einarbeiten(e.Seed, AusfaelleBerechnen(s, e.Seed, startTag, bisTag, tage, ausgenommen, klassenDerLehrkraft, e.I, einsatz),
             EingetrageneAbsenzen(s, schultage, ausgenommen), out var eingetragen);
         w = new Weltstand
         {
-            Seed = e.Seed, Start = startTag, Bis = bisTag, Schultage = schultage, Tagesliste = tage, Ausgenommen = ausgenommen, Eingetragen = eingetragen,
+            Seed = e.Seed, Start = startTag, Bis = bisTag, Schultage = schultage, Tagesliste = tage, Ausgenommen = ausgenommen, Eingetragen = eingetragen, Einsatz = einsatz,
             Ausfaelle = ausfaelle,
             Schuelerausfaelle = SchuelerausfaelleBerechnen(s, e.Seed, startTag, bisTag, tage, e.I), KlassenDerLehrkraft = klassenDerLehrkraft, Intensitaet = e.I,
         };
@@ -457,8 +471,12 @@ public sealed partial class Schulsimulation : BackgroundService
     /// Jahreszeit, Intensität), gestreut ohne lange Pausen und ohne Ausreißer; betroffen sind zufällige gesunde Lehrkräfte.
     /// </summary>
     public static List<Ausfall> AusfaelleBerechnen(Stand s, long seed, DateOnly start, DateOnly bis, List<DateOnly> tage, HashSet<string> ausgenommen,
-        Dictionary<string, List<string>> klassenDerLehrkraft, Simulationsintensitaet? intensitaet = null)
+        Dictionary<string, List<string>> klassenDerLehrkraft, Simulationsintensitaet? intensitaet = null, Func<DateOnly, Dictionary<string, List<int>>>? einsatz = null)
     {
+        // nur Lehrkräfte, die am Tag laut Stundenplan Unterricht bzw. eine Aufsicht haben (Teilzeitkräfte haben freie Tage)
+        bool Im(string l, DateOnly d) => einsatz is null || einsatz(d).ContainsKey(l);
+        // Unterrichtsstunden der Lehrkraft am Tag (Teilausfälle treffen eine davon); ohne Angabe: alle
+        List<int> StundenAm(string l, DateOnly d) => einsatz?.Invoke(d).GetValueOrDefault(l) ?? new();
         var it = intensitaet ?? new();
         var faktor = Simulationsintensitaet.F(it.Lehrerausfaelle);
         var lang = Simulationsintensitaet.F(it.LangeAusfaelle);
@@ -488,7 +506,7 @@ public sealed partial class Schulsimulation : BackgroundService
             gesternNull = anzahl == 0;
             for (var n = 0; n < anzahl; n++)
             {
-                var gesund = lehrer.Where(l => !(krankBis.TryGetValue(l, out var kb) && kb >= d)).ToList();
+                var gesund = lehrer.Where(l => !(krankBis.TryGetValue(l, out var kb) && kb >= d) && Im(l, d)).ToList();
                 if (gesund.Count == 0) break;
                 var zl = Zufall.Fuer(seed, "lk", d, n);
                 var frei = gesund.Where(l => !Kuerzlich(l, i)).ToList();
@@ -513,6 +531,8 @@ public sealed partial class Schulsimulation : BackgroundService
         {
             var dauer = z.Zahl(art.Min, art.Max);
             var t = tage.Skip(i).Take(dauer).ToList();
+            // Ende am letzten Tag mit Unterricht (freie Tage in der Mitte bleiben)
+            while (t.Count > 1 && !Im(l, t[^1])) t.RemoveAt(t.Count - 1);
             // Teilausfall: Termin in einzelnen Stunden, später kommen (fehlt ab der 1. Stunde) bzw. früher gehen (fehlt bis Tagesende)
             var (von, bisStunde) = art.Modus switch
             {
@@ -521,6 +541,17 @@ public sealed partial class Schulsimulation : BackgroundService
                 "frueher" => (z.Zahl(4, 6), 99),
                 _ => (1, 99),
             };
+            // Teilausfall: so legen, dass mindestens eine Unterrichtsstunde der Lehrkraft betroffen ist
+            var stunden = art.Teil ? StundenAm(l, t[0]) : new();
+            if (stunden.Count > 0 && !stunden.Any(x => x >= von && x <= bisStunde))
+                (von, bisStunde) = art.Modus switch
+                {
+                    // Termin verschieben: beginnt mit der nächsten Unterrichtsstunde (bzw. der letzten), gleiche Länge
+                    "termin" => stunden.FirstOrDefault(x => x >= von, stunden[^1]) is var h ? (h, Math.Min(10, h + bisStunde - von)) : default,
+                    "spaeter" => (1, stunden[0]),
+                    "frueher" => (Math.Min(von, stunden[^1]), 99),
+                    _ => (von, bisStunde),
+                };
             var a = new Ausfall(l, art, t, von, bisStunde);
             krankBis[l] = t[^1];
             ende[l] = (i + t.Count - 1, art, t.Count);
@@ -640,6 +671,13 @@ public sealed partial class Schulsimulation : BackgroundService
 
     /// <summary>Simulierte Lehrerkonten (Login → Konto): Das Laden samt Rechten kostet je Aufruf eine Abfrage mehr, beim Nachpflegen tausende Male.</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Benutzer> _konten = new(StringComparer.Ordinal);
+
+    /// <summary>Lehrkräfte im Einsatz je Tag (Stundenplan), zwischengespeichert für die Berechnung einer Welt.</summary>
+    private Func<DateOnly, Dictionary<string, List<int>>> EinsatzFuer(Stand s)
+    {
+        var cache = new System.Collections.Concurrent.ConcurrentDictionary<DateOnly, Dictionary<string, List<int>>>();
+        return d => cache.GetOrAdd(d, t => _plan.StundenImEinsatz(s, t));
+    }
 
     public Benutzer LehrerKonto(Stand s, string kuerzel)
     {

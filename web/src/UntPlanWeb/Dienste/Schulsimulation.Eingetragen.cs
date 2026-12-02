@@ -164,6 +164,8 @@ public sealed partial class Schulsimulation
             var stunden = Unterrichtsstunden(s, e.Lehrer, e.Tage);
             var klasse = stunden.GroupBy(x => x.Klassen.Split('/')[0]).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault() ?? "";
             if (art.Id is "exkursion" or "klassenfahrt" && klasse.Length == 0) continue;
+            // nur freie Tage betroffen: keine Meldung
+            if (stunden.Count == 0) continue;
             var betroffen = art.Id is "exkursion" or "klassenfahrt" ? stunden.Where(x => !x.Klassen.Split('/').Contains(klasse)).ToList() : stunden;
             res.Add(new Anliegen(e.Lehrer, zeit, art, e.Tage, 0, 0, betroffen) { Klasse = klasse, Eingetragen = true });
         }
