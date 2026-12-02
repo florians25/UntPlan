@@ -888,12 +888,13 @@ public sealed class Plandienst
         var termine = s.Paket.Termine.Where(t => t.Art == "klausur" && t.Von == iso).ToList();
         string Name(Karte k)
         {
+            var text = OhneAufsichtsHinweis(k.Text).Trim();
             var t = (k.Klausur is int kid ? termine.FirstOrDefault(x => x.Id == kid) : null)
                     ?? termine.Where(x => x.StundeVon <= k.Bis && Math.Max(x.StundeVon, x.StundeBis) >= k.Von && x.Titel.Trim().Length > 0
                                           && (x.Klassen.Count == 0 || k.Klassen.Any(w => Enthaelt(x.Klassen, w.K)))
-                                          && (k.Text.Trim().Equals(x.Titel.Trim(), StringComparison.OrdinalIgnoreCase) || k.Text.TrimStart().StartsWith(x.Titel.Trim() + " ", StringComparison.OrdinalIgnoreCase)))
+                                          && (text.Equals(x.Titel.Trim(), StringComparison.OrdinalIgnoreCase) || text.StartsWith(x.Titel.Trim() + " ", StringComparison.OrdinalIgnoreCase)))
                         .OrderByDescending(x => x.Titel.Length).FirstOrDefault();
-            return t?.Titel.Trim() is { Length: > 0 } n ? n : k.Text.Trim();
+            return t?.Titel.Trim() is { Length: > 0 } n ? n : text;
         }
         return einzel.Select(k =>
         {
@@ -911,6 +912,13 @@ public sealed class Plandienst
             return k with { Pruefung = Name(k) };
         }).ToList();
     }
+
+    /// <summary>
+    /// UntPlan Desktop kennzeichnet die Prüfungszeile mit abwesender Aufsicht als „Klausuraufsicht: Name“ (offene Vertretung im Vertretungsfenster).
+    /// Im Web steht die Aufsicht in den Lehrerlabels; Name und Text der Prüfung ohne diesen Hinweis.
+    /// </summary>
+    internal static string OhneAufsichtsHinweis(string text) =>
+        text.TrimStart().StartsWith("Klausuraufsicht:", StringComparison.OrdinalIgnoreCase) ? text.TrimStart()["Klausuraufsicht:".Length..].TrimStart() : text;
 
     /// <summary>Stunde findet nicht (mehr) in diesem Raum statt (im Raumplan „abwesend“; weggefallene Bereitschaften ausgenommen).</summary>
     internal static bool AusRaumGenommen(Karte k, string raum) => k.Status == "abwesend" && !k.Bereitschaft;
@@ -1034,7 +1042,7 @@ public sealed class Plandienst
                 var lehrer = kl.Lehrer.Any(w => !string.IsNullOrEmpty(w.Alt))
                     ? LehrerEinmal(kl.Lehrer.Concat(x.Lehrer.Where(w => !kl.Lehrer.Any(z => Ci.Equals(z.Alt, w.K) || Ci.Equals(z.K, w.K)))).ToList())
                     : x.Lehrer;
-                res[i] = x with { Status = "klausur", Art = "Klausur", Text = kl.Text, Raeume = raeume, Klausur = x.Klausur ?? kl.Klausur, Lehrer = lehrer };
+                res[i] = x with { Status = "klausur", Art = "Klausur", Text = OhneAufsichtsHinweis(kl.Text), Raeume = raeume, Klausur = x.Klausur ?? kl.Klausur, Lehrer = lehrer };
             }
             // Kopplung (mehrere Zeilen desselben Unterrichts, z. B. ET13, INF13 und ING13 in WW, je mit eigenem Raum): eine Prüfungskarte mit allen
             // Klassen und den Räumen der Prüfung. Der Prüfungsraum ist keine Änderung, wenn eine der Zeilen ohnehin dort stattfand; sonst Änderung

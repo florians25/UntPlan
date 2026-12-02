@@ -117,7 +117,7 @@ public static class Vertretungen
                             // in Plänen durchgestrichen wie bei einer Vertretung); eine eingetragene Vertretung führt die Aufsicht
                             VertreterId = l < 0 || Absenzen.LehrerAbwesend(d, l, datum, s) ? null : l, LehrerId = l >= 0 && Absenzen.LehrerAbwesend(d, l, datum, s) ? l : null,
                             KlassenIds = k.KlassenIds.ToList(), VertretungsraumId = k.RaumIds.Cast<int?>().FirstOrDefault(),
-                            ZusatzraumIds = k.RaumIds.Skip(1).ToList(), Text = string.IsNullOrEmpty(k.Text) ? k.Name : $"{k.Name} {k.Text}".Trim(),
+                            ZusatzraumIds = k.RaumIds.Skip(1).ToList(), Text = Klausurabsage.ZeilenText(k, l >= 0 && Absenzen.LehrerAbwesend(d, l, datum, s)),
                             Statistik = k.Statistik,
                         });
             var lehrerAbsenzen = d.Abwesenheiten.Any(a => a.Art == AbwesenheitsArt.Lehrer && datum >= a.Von && datum <= a.Bis);
@@ -789,7 +789,7 @@ public static class Vertretungen
         {
             v.VertreterId = null;
             v.Mitbetreuung = false;
-            if (v.Art is not (VertretungsArt.Pausenaufsicht or VertretungsArt.Bereitschaftsvertretung or VertretungsArt.Raumvertretung or VertretungsArt.Verlegt)) v.Art = VertretungsArt.Vertretung;
+            if (v.Art is not (VertretungsArt.Pausenaufsicht or VertretungsArt.Bereitschaftsvertretung or VertretungsArt.Raumvertretung or VertretungsArt.Verlegt or VertretungsArt.Klausur)) v.Art = VertretungsArt.Vertretung;
             v.Mehrarbeit = false;
             return;
         }
