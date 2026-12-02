@@ -39,6 +39,8 @@ public sealed partial class Schulsimulation
         /// <summary>Stunde der Kollegin bzw. des Kollegen beim Stundentausch.</summary>
         public BetroffeneStunde? KollegeStunde { get; init; }
         public int Nummer { get; init; }
+        /// <summary>Zu einer eingetragenen Abwesenheit (siehe <see cref="EingetrageneAnliegen"/>).</summary>
+        public bool Eingetragen { get; init; }
     }
 
     /// <summary>Erwartete Anliegen je Woche nach Größe des Kollegiums (22 Lehrkräfte: 1,8; 60: 3,1; 130: 5,6).</summary>
@@ -103,7 +105,7 @@ public sealed partial class Schulsimulation
             var ziel = w.Schultag(sendetag.AddDays(z.Zahl(art.VorlaufMin, art.VorlaufMax)), 0);
             if (!w.Schultag(ziel) || ziel <= sendetag) continue;
             var tage = art.Id == "klassenfahrt" ? Enumerable.Range(0, z.Zahl(3, 5)).Select(i => w.Schultag(ziel, i)).Distinct().ToList() : new List<DateOnly> { ziel };
-            if (tage.Any(t => w.Krank(l, t, 1))) continue;
+            if (tage.Any(t => w.Krank(l, t, 1) || w.Eingetragen.Any(x => Ci.Equals(x.Lehrer, l) && x.Tage.Contains(t)))) continue;
             var stunden = Unterrichtsstunden(s, l, tage);
             if (art.BrauchtUnterricht && stunden.Count == 0) continue;
             var klasse = stunden.Count > 0 ? z.Wahl(stunden).Klassen.Split('/')[0] : "";
@@ -173,7 +175,7 @@ public sealed partial class Schulsimulation
             List<Karte> karten;
             try { karten = _plan.Karten(s, d, Elementtyp.Lehrer, lehrer); }
             catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException) { continue; }
-            foreach (var k in karten.Where(k => Gehalten(k) && k.Status != "klausur" && k.Klassen.Count > 0 && k.Lehrer.Any(x => Ci.Equals(x.K, lehrer)))
+            foreach (var k in karten.Where(k => (Gehalten(k) && k.Lehrer.Any(x => Ci.Equals(x.K, lehrer)) || VertretenWegenAbsenz(s, d, k, lehrer)) && k.Status != "klausur" && k.Klassen.Count > 0)
                          .Where(k => Zuordnung(k.Fach, s.Faecher.TryGetValue(k.Fach, out var f) ? f.Name : null) is not null)
                          .DistinctBy(k => (k.Unterricht, k.Von)).OrderBy(k => k.Von))
             {
@@ -203,6 +205,8 @@ public sealed partial class Schulsimulation
     {
         foreach (var a in Anliegenplanung(s, e, w, start, bis.AddDays(1)))
             yield return new($"vp|{a.Lehrer}|{a.Zeit:yyyy-MM-dd}|{a.Nummer}", a.Zeit, () => Senden(s, e, a.Lehrer, AnliegenText(s, w, a)));
+        foreach (var a in EingetrageneAnliegen(s, w))
+            yield return new($"vp|abs|{a.Lehrer}|{a.Tage[0]:yyyy-MM-dd}", a.Zeit, () => Senden(s, e, a.Lehrer, AnliegenText(s, w, a)));
     }
 
     /// <summary>Anliegen der Lehrkräfte im Zeitraum, wie sie verschickt würden (ohne zu senden).</summary>
@@ -210,7 +214,7 @@ public sealed partial class Schulsimulation
     {
         var w = Welt(s, e, von, bis);
         var res = new List<(Anliegen, string, string)>();
-        foreach (var a in Anliegenplanung(s, e, w, von, bis))
+        foreach (var a in Anliegenplanung(s, e, w, von, bis).Concat(EingetrageneAnliegen(s, w).Where(x => x.Zeit >= von && x.Zeit <= bis)))
             using (_uhr.Simuliert(a.Zeit))
             {
                 var (b, t) = AnliegenText(s, w, a);
@@ -249,8 +253,9 @@ public sealed partial class Schulsimulation
                 break;
             case "fortbildung":
                 var thema = z.Wahl(new[] { "zur digitalen Unterrichtsgestaltung", "zum Thema Inklusion", "der Bezirksregierung zu den neuen Lehrplänen", "zur Ersten Hilfe", "zur Datenschutz-Grundverordnung in der Schule", "im Kompetenzteam" });
-                satz = foermlich ? $"ich nehme {tag} an einer Fortbildung {thema} teil und bin daher nicht im Haus."
-                    : knapp ? $"{tag} Fortbildung, ganztägig." : $"{tag} bin ich auf einer Fortbildung {thema}, die Genehmigung liegt vor.";
+                var zeitraum = a.Tage.Count > 1 ? $"vom {Datum(a.Tage[0])} bis einschließlich {Datum(a.Tage[^1])}" : tag;
+                satz = foermlich ? $"ich nehme {zeitraum} an einer Fortbildung {thema} teil und bin daher nicht im Haus."
+                    : knapp ? $"{zeitraum} Fortbildung, ganztägig." : $"{zeitraum} bin ich auf einer Fortbildung {thema}, die Genehmigung liegt vor.";
                 bitte = "Die Aufgaben für meine Klassen lege ich in Teams bereit.";
                 betreff = z.Wahl(new[] { $"Fortbildung {Datum(a.Tage[0])}", "Dienstreise, Bitte um Vertretung", $"Abwesenheit wegen Fortbildung" });
                 break;

@@ -297,6 +297,8 @@ public sealed partial class Schulsimulation : BackgroundService
             var jetzt = _uhr.Jetzt;
             if (!e.Aktiv || _paket.Aktuell is not { } s || !DateTime.TryParse(e.Start, Inv, DateTimeStyles.None, out var start)) return new(0, 0, "");
             var stand = DateTime.TryParse(_einstellungen.Lesen(StandSchluessel), Inv, DateTimeStyles.None, out var st) ? st : start;
+            // eingetragene Abwesenheiten: Zeitpunkt merken, zu dem sie bekannt wurden (Meldungen dazu nie früher)
+            if (e.Krankmeldungen || e.Anfragen) AbsenzenVermerken(s, e, jetzt);
             var von = new[] { stand, start, jetzt - Nachholen }.Max();
             if (von >= jetzt) return new(0, 0, Zeit(jetzt));
             var erledigt = _db.Liste("SELECT schluessel FROM simulation_ereignisse WHERE zeit >= @z", r => r.Text("schluessel"),
@@ -378,6 +380,8 @@ public sealed partial class Schulsimulation : BackgroundService
         public Dictionary<(int Schueler, DateOnly Tag), Schuelerausfall> SchuelerAm { get; } = new();
         public Dictionary<string, List<string>> KlassenDerLehrkraft { get; init; } = new(Ci);
         public Simulationsintensitaet Intensitaet { get; init; } = new();
+        /// <summary>Eingetragene Abwesenheiten, zu denen sich die Lehrkraft selbst meldet (siehe <see cref="Einarbeiten"/>).</summary>
+        public List<EingetrageneAbsenz> Eingetragen { get; init; } = new();
         public bool Schultag(DateOnly d) => Schultage.Contains(d);
         public bool Krank(string lehrer, DateOnly d, int stunde) => Ausfaelle.Any(a => Ci.Equals(a.Lehrer, lehrer) && a.Tage.Contains(d) && (!a.Art.Teil || (stunde >= a.StundeVon && stunde <= a.StundeBis)));
         /// <summary>n-ter Schultag nach d (n = 0: d bzw. der nächste Schultag).</summary>
@@ -398,6 +402,8 @@ public sealed partial class Schulsimulation : BackgroundService
         /// <c>folgetermin</c> (Kontroll- bzw. Nachuntersuchung nach längerem Ausfall), <c>erneut</c> (selten ein anderer Grund, mit Bezug); sonst leer.
         /// </summary>
         public string Bezug { get; init; } = "";
+        /// <summary>Zu einer in der Vertretungsplanung eingetragenen Abwesenheit (nicht von der Simulation erfunden).</summary>
+        public bool Eingetragen { get; init; }
         public DateOnly Von => Tage[0];
         public DateOnly Bis => Tage[^1];
     }
@@ -429,10 +435,13 @@ public sealed partial class Schulsimulation : BackgroundService
                 if (!klassenDerLehrkraft.TryGetValue(z.Lehrer, out var l)) klassenDerLehrkraft[z.Lehrer] = l = new();
                 foreach (var k in z.Klassen) if (!l.Contains(k, Ci)) l.Add(k);
             }
+        var schultage = tage.ToHashSet();
+        var ausfaelle = Einarbeiten(e.Seed, AusfaelleBerechnen(s, e.Seed, startTag, bisTag, tage, ausgenommen, klassenDerLehrkraft, e.I),
+            EingetrageneAbsenzen(s, schultage, ausgenommen), out var eingetragen);
         w = new Weltstand
         {
-            Seed = e.Seed, Start = startTag, Bis = bisTag, Schultage = tage.ToHashSet(), Tagesliste = tage, Ausgenommen = ausgenommen,
-            Ausfaelle = AusfaelleBerechnen(s, e.Seed, startTag, bisTag, tage, ausgenommen, klassenDerLehrkraft, e.I),
+            Seed = e.Seed, Start = startTag, Bis = bisTag, Schultage = schultage, Tagesliste = tage, Ausgenommen = ausgenommen, Eingetragen = eingetragen,
+            Ausfaelle = ausfaelle,
             Schuelerausfaelle = SchuelerausfaelleBerechnen(s, e.Seed, startTag, bisTag, tage, e.I), KlassenDerLehrkraft = klassenDerLehrkraft, Intensitaet = e.I,
         };
         foreach (var a in w.Schuelerausfaelle)

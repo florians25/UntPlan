@@ -240,6 +240,21 @@ public sealed partial class Schulsimulation
         return res;
     }
 
+    /// <summary>Wie <see cref="Krankmeldungsvorschau"/>, mit Ausfall und Ereignisschlüssel (Tests: genanntes Ende, Uhrzeiten).</summary>
+    public List<(Ausfall Ausfall, string Schluessel, DateTime Zeit, string Betreff, string Text)> KrankmeldungenJeAusfall(Stand s, Simulationseinstellungen e, DateTime von, DateTime bis)
+    {
+        var w = Welt(s, e, von, bis);
+        var res = new List<(Ausfall, string, DateTime, string, string)>();
+        foreach (var a in w.Ausfaelle)
+            foreach (var x in Entwuerfe(s, e, w, a).Where(x => x.Zeit >= von && x.Zeit <= bis))
+                using (_uhr.Simuliert(x.Zeit))
+                {
+                    var (b, t) = x.Text();
+                    res.Add((a, x.Schluessel, x.Zeit, b, t));
+                }
+        return res;
+    }
+
     private IEnumerable<(string Schluessel, DateTime Zeit, Func<(string, string)> Text)> Entwuerfe(Stand s, Simulationseinstellungen e, Weltstand w, Ausfall a)
     {
         var z = Zufall.Fuer(w.Seed, "km", a.Lehrer, a.Von);
@@ -250,14 +265,18 @@ public sealed partial class Schulsimulation
         DateTime zeit;
         if (a.Art.Modus == "termin") zeit = Um(a.Von.AddDays(-z.Zahl(1, 5)), z.Zahl(14 * 60, 20 * 60 + 30));
         else if (a.Art.Modus == "spaeter") zeit = Um(a.Von, z.Zahl(5 * 60 + 40, 7 * 60 + 15));
-        else if (a.Art.Modus == "frueher") zeit = Um(a.Von, z.Zahl(7 * 60 + 30, 9 * 60 + 30));
+        else if (a.Art.Modus == "frueher") zeit = Um(a.Von, z.Zahl(9 * 60 + 30, 11 * 60 + 30));
         else
         {
             var vortag = a.Von.AddDays(-1);
-            zeit = z.Gewichtet(new[] { (1, 44.0), (2, 22.0), (3, 11.0), (4, 23.0) }, x => x.Item2).Item1 switch
+            // überwiegend am Vortag zwischen 11:00 und 20:30 Uhr; früh morgens für den Tag selbst nur selten (akute Fälle wie Magen-Darm, krankes Kind,
+            // Unfall), später am Abend gelegentlich, nachts sehr selten
+            var akut = a.Art.Id is "magen" or "kind" or "unfall" or "dienstunfall" or "migraene" or "fieber";
+            zeit = z.Gewichtet(new[] { (1, 48.0), (2, 34.0), (5, 6.0), (3, 1.5), (4, akut ? 16.0 : 3.0) }, x => x.Item2).Item1 switch
             {
-                1 => Um(vortag, z.Zahl(17 * 60, 22 * 60 + 30)),
-                2 => Um(vortag, z.Zahl(13 * 60, 17 * 60)),
+                1 => Um(vortag, z.Zahl(17 * 60, 20 * 60 + 30)),
+                2 => Um(vortag, z.Zahl(11 * 60, 17 * 60)),
+                5 => Um(vortag, z.Zahl(20 * 60 + 31, 22 * 60 + 30)),
                 3 => z.Chance(0.5) ? Um(vortag, z.Zahl(22 * 60 + 30, 23 * 60 + 59)) : Um(a.Von, z.Zahl(0, 4 * 60 + 30)),
                 _ => Um(a.Von, z.Zahl(5 * 60 + 15, 7 * 60 + 15)),
             };
@@ -267,16 +286,34 @@ public sealed partial class Schulsimulation
             {
                 var frei = vortag;
                 while (!w.Schultag(frei.AddDays(-1)) && frei.AddDays(-1) >= vortag.AddDays(-2)) frei = frei.AddDays(-1);
-                zeit = Um(frei, z.Zahl(10 * 60, 20 * 60 + 30));
+                zeit = Um(frei, z.Zahl(11 * 60, 20 * 60 + 30));
             }
             // geplante Operation bzw. Reha: einige Tage vorher angekündigt
             if (a.Art.Id is "op" or "reha" && z.Chance(0.6)) zeit = Um(a.Von.AddDays(-z.Zahl(3, 10)), z.Zahl(13 * 60, 20 * 60));
         }
+        // eingetragene Abwesenheit: nie vor dem Zeitpunkt, zu dem sie bekannt war; erst am ersten Tag nach Unterrichtsbeginn bekannt, gibt es keine
+        // (rückdatierte) Meldung; genannt wird das zuerst eingetragene Ende, eine spätere Verlängerung kommt als eigene Meldung
+        DateOnly? festEnde = null;
+        if (a.Eingetragen)
+        {
+            var bekannt = GesehenAm(a.Lehrer, a.Von).AddMinutes(Zufall.Fuer(w.Seed, "kme", a.Lehrer, a.Von).Zahl(10, 90));
+            if (zeit < bekannt) zeit = bekannt;
+            if (zeit > Um(a.Von, 7 * 60 + 30)) yield break;
+            festEnde = ErstesEnde(a);
+        }
         // lange Ausfälle: zuerst bis zum Ende der ersten Woche (bzw. bei OP und Reha gleich länger), dann Verlängerungen (Folgebescheinigungen)
         var abschnitt = a.Art.Id is "op" or "reha" ? 10 : 5;
-        var lang = a.Tage.Count > abschnitt + 1;
-        var ersteBis = lang ? a.Tage[abschnitt - 1] : a.Bis;
+        var lang = festEnde is null && a.Tage.Count > abschnitt + 1;
+        var ersteBis = festEnde ?? (lang ? a.Tage[abschnitt - 1] : a.Bis);
         yield return (basis + "|start", Max(zeit, startZeit), () => Krankmeldung(s, w, a, ersteBis, Zufall.Fuer(w.Seed, "km", a.Lehrer, a.Von, "text")));
+        if (festEnde is { } fe && a.Bis > fe)
+        {
+            var zv = Zufall.Fuer(w.Seed, "kmv", a.Lehrer, a.Von, a.Bis);
+            var zeitV = Um(fe, zv.Zahl(12 * 60, 19 * 60));
+            var bekannt = GesehenAm(a.Lehrer, a.Von, a.Bis).AddMinutes(zv.Zahl(10, 90));
+            if (zeitV < bekannt) zeitV = bekannt;
+            yield return ($"{basis}|verl|{a.Bis:yyyy-MM-dd}", Max(zeitV, startZeit), () => Verlaengerung(s, w, a, a.Bis, Zufall.Fuer(w.Seed, "kmv", a.Lehrer, a.Von, a.Bis, "text")));
+        }
         if (lang)
             for (var i = abschnitt; i < a.Tage.Count; i += abschnitt)
             {
@@ -286,7 +323,7 @@ public sealed partial class Schulsimulation
                 // liegt ein Wochenende dazwischen, kommt die Folgebescheinigung oft erst am Samstag bzw. Sonntag
                 var naechster = a.Tage[i];
                 var wochenende = Enumerable.Range(1, Math.Max(0, naechster.DayNumber - tag.DayNumber - 1)).Select(n => tag.AddDays(n)).ToList();
-                var zeitV = wochenende.Count > 0 && zv.Chance(0.45) ? Um(zv.Wahl(wochenende), zv.Zahl(10 * 60, 20 * 60 + 30)) : Um(tag, zv.Zahl(12 * 60, 19 * 60));
+                var zeitV = wochenende.Count > 0 && zv.Chance(0.45) ? Um(zv.Wahl(wochenende), zv.Zahl(11 * 60, 20 * 60 + 30)) : Um(tag, zv.Zahl(12 * 60, 19 * 60));
                 yield return ($"{basis}|verl|{i}", Max(zeitV, startZeit), () => Verlaengerung(s, w, a, bis, Zufall.Fuer(w.Seed, "kmv", a.Lehrer, a.Von, i, "text")));
             }
         // Bescheinigung nachgereicht (bei mehrtägiger Erkrankung), Zwischenstand bei Corona
@@ -295,7 +332,7 @@ public sealed partial class Schulsimulation
         var freiImAusfall = Enumerable.Range(1, Math.Max(0, a.Bis.DayNumber - a.Von.DayNumber - 1)).Select(n => a.Von.AddDays(n)).Where(t => !a.Tage.Contains(t)).ToList();
         DateOnly Nachtragstag() => freiImAusfall.Count > 0 && za.Chance(0.4) ? za.Wahl(freiImAusfall) : a.Tage[1];
         if (a.Art.Selbst && !a.Art.Teil && a.Tage.Count >= 3 && za.Chance(0.35))
-            yield return ($"{basis}|au", Max(Um(Nachtragstag(), za.Zahl(9 * 60, 18 * 60)), startZeit), () => AuNachgereicht(s, w, a, Zufall.Fuer(w.Seed, "kma", a.Lehrer, a.Von, "au")));
+            yield return ($"{basis}|au", Max(Um(Nachtragstag(), za.Zahl(11 * 60, 18 * 60)), startZeit), () => AuNachgereicht(s, w, a, Zufall.Fuer(w.Seed, "kma", a.Lehrer, a.Von, "au")));
         if (a.Art.Id == "corona" && a.Tage.Count >= 3 && za.Chance(0.6))
             yield return ($"{basis}|update", Max(Um(Nachtragstag(), za.Zahl(15 * 60, 20 * 60)), startZeit), () => CoronaZwischenstand(s, w, a, Zufall.Fuer(w.Seed, "kma", a.Lehrer, a.Von, "up")));
         if (a.Tage.Count >= 2 && z.Chance(0.5) || a.Tage.Count >= 8 && z.Chance(0.8))
@@ -304,7 +341,7 @@ public sealed partial class Schulsimulation
             // vor einem Wochenende bzw. Ferien: auch am Sonntag bzw. letzten Ferientag
             var wieder = w.Schultag(a.Bis.AddDays(1), 0);
             var tagG = wieder.DayNumber - a.Bis.DayNumber > 1 && zg.Chance(0.4) ? wieder.AddDays(-1) : a.Bis;
-            yield return ($"{basis}|gesund", Max(Um(tagG, zg.Zahl(16 * 60, 21 * 60 + 30)), startZeit), () => Gesundmeldung(s, w, a, Zufall.Fuer(w.Seed, "kmg", a.Lehrer, a.Von, "text")));
+            yield return ($"{basis}|gesund", Max(Um(tagG, zg.Zahl(15 * 60, 20 * 60 + 30)), startZeit), () => Gesundmeldung(s, w, a, Zufall.Fuer(w.Seed, "kmg", a.Lehrer, a.Von, "text")));
         }
     }
 
@@ -371,19 +408,20 @@ public sealed partial class Schulsimulation
                                     : z.Wahl(new[] { $"{satz}, deshalb kann ich {tag} nicht in die Schule kommen.", $"{satz}. {Gross(tag)} kann ich deshalb leider nicht kommen." }),
                 });
                 if (mehrtaegig && !art.Selbst)
-                    erster.Append(' ').Append(z.Wahl(new[] { $"Voraussichtlich bin ich bis {Datum(bis)} verhindert.", $"Das wird voraussichtlich bis {Datum(bis)} so bleiben.", $"Ich rechne damit, bis {Datum(bis)} auszufallen." }));
+                    erster.Append(' ').Append(z.Wahl(new[] { $"Voraussichtlich bin ich {BisText(z, bis)} verhindert.", $"Das wird voraussichtlich {BisText(z, bis)} so bleiben.", $"Ich rechne damit, {BisText(z, bis)} auszufallen." }));
                 else if (mehrtaegig && erster.ToString().Contains("krankgeschrieben", StringComparison.Ordinal))
-                    erster.Append(' ').Append(z.Wahl(new[] { $"Voraussichtlich bis einschließlich {Datum(bis)}.", $"Ich rechne damit, bis {Datum(bis)} auszufallen." }));
+                    erster.Append(' ').Append(z.Wahl(new[] { $"Voraussichtlich bis einschließlich {Datum(bis)}.", $"Ich rechne damit, {BisText(z, bis)} auszufallen." }));
                 else if (mehrtaegig)
                     erster.Append(' ').Append(st.Ton switch
                     {
-                        0 => z.Wahl(new[] { $"Voraussichtlich bis {Datum(bis)}.", $"Bis {Datum(bis)} krankgeschrieben." }),
-                        3 => z.Wahl(new[] { $"Die Arbeitsunfähigkeit besteht voraussichtlich bis einschließlich {Datum(bis)}.", $"Ich bin bis {Datum(bis)} krankgeschrieben." }),
-                        _ => z.Wahl(new[] { $"Voraussichtlich dauert es bis einschließlich {Datum(bis)}.", $"Krankgeschrieben bin ich bis {Datum(bis)}.", $"Ich rechne damit, bis {Datum(bis)} auszufallen.",
-                                            $"Die Krankschreibung gilt erst einmal bis {Datum(bis)}.", $"Ich bin erst einmal bis {Datum(bis)} krankgeschrieben." }),
+                        0 => z.Wahl(new[] { $"Voraussichtlich {BisText(z, bis)}.", $"Bis {Datum(bis)} krankgeschrieben." }),
+                        3 => z.Wahl(new[] { $"Die Arbeitsunfähigkeit besteht voraussichtlich bis einschließlich {Datum(bis)}.", $"Ich bin {BisText(z, bis)} krankgeschrieben." }),
+                        _ => z.Wahl(new[] { $"Voraussichtlich dauert es bis einschließlich {Datum(bis)}.", $"Krankgeschrieben bin ich {BisText(z, bis)}.", $"Ich rechne damit, {BisText(z, bis)} auszufallen.",
+                                            $"Die Krankschreibung gilt erst einmal {BisText(z, bis)}.", $"Ich bin erst einmal {BisText(z, bis)} krankgeschrieben.",
+                                            $"Die AU geht bis einschließlich {Datum(bis)}, ab {Datum(Zurueck(w, bis))} bin ich voraussichtlich wieder da." }),
                     });
                 else if (st.Ton != 0 && z.Chance(0.5))
-                    erster.Append(' ').Append(z.Wahl(new[] { "Ich hoffe, dass ich übermorgen wieder fit bin.", "Ich melde mich, falls es länger dauert.", "Wenn es besser wird, bin ich am nächsten Tag wieder da.",
+                    erster.Append(' ').Append(z.Wahl(new[] { (DateOnly.FromDateTime(_uhr.Jetzt) == a.Von ? "Ich hoffe, dass ich morgen wieder fit bin." : "Ich hoffe, dass ich übermorgen wieder fit bin."), "Ich melde mich, falls es länger dauert.", "Wenn es besser wird, bin ich am nächsten Tag wieder da.",
                                                              "Ich gehe davon aus, dass es bei einem Tag bleibt.", "Sollte es länger dauern, gebe ich rechtzeitig Bescheid." }));
                 break;
             }
@@ -453,20 +491,30 @@ public sealed partial class Schulsimulation
         return (betreff, Brief(s, a.Lehrer, st, z, absaetze));
     }
 
+    /// <summary>
+    /// Enddatum im Text: immer der letzte Ausfalltag (wie bei der Arbeitsunfähigkeitsbescheinigung). Meist eindeutig „bis einschließlich …“,
+    /// gelegentlich knapp „bis …“ (gleiche Bedeutung).
+    /// </summary>
+    private static string BisText(Zufall z, DateOnly bis) => z.Chance(0.8) ? $"bis einschließlich {Datum(bis)}" : $"bis {Datum(bis)}";
+
+    /// <summary>Erster Schultag nach dem Ausfall (endet er freitags bzw. vor Ferien, der nächste Schultag danach).</summary>
+    private static DateOnly Zurueck(Weltstand w, DateOnly bis) => w.Schultag(bis.AddDays(1), 0);
+
     private (string, string) Verlaengerung(Stand s, Weltstand w, Ausfall a, DateOnly bis, Zufall z)
     {
         var st = StilDer(w.Seed, a.Lehrer);
         var text = st.Ton switch
         {
-            0 => z.Wahl(new[] { $"bin weiter krank, Folgebescheinigung bis {Datum(bis)}.", $"Verlängerung bis {Datum(bis)}." }),
+            0 => z.Wahl(new[] { $"bin weiter krank, Folgebescheinigung {BisText(z, bis)}.", $"Verlängerung {BisText(z, bis)}." }),
             3 => z.Wahl(new[] { $"meine Arbeitsunfähigkeit wurde bis einschließlich {Datum(bis)} verlängert. Die Folgebescheinigung reiche ich nach.",
-                                $"hiermit teile ich Ihnen mit, dass ich weiterhin dienstunfähig bin, voraussichtlich bis {Datum(bis)}." }),
+                                $"hiermit teile ich Ihnen mit, dass ich weiterhin dienstunfähig bin, voraussichtlich {BisText(z, bis)}." }),
             _ => $"{z.Wahl(new[] { "ich bin leider weiterhin krankgeschrieben.", "leider geht es mir noch nicht besser.", "meine Krankschreibung wurde verlängert.", "die Ärztin hat mich noch nicht gesundgeschrieben.", "es dauert leider doch länger als gedacht." })} " +
-                 z.Wahl(new[] { $"Die Folgebescheinigung gilt bis {Datum(bis)}.", $"Ich falle voraussichtlich bis {Datum(bis)} aus.", $"Die neue Bescheinigung reicht bis {Datum(bis)}.", $"Jetzt erst einmal bis {Datum(bis)}." }),
+                 z.Wahl(new[] { $"Die Folgebescheinigung gilt {BisText(z, bis)}.", $"Ich falle voraussichtlich {BisText(z, bis)} aus.", $"Die neue Bescheinigung reicht {BisText(z, bis)}.", $"Jetzt erst einmal {BisText(z, bis)}.",
+                                $"Die Folgebescheinigung geht bis einschließlich {Datum(bis)}, ab {Datum(Zurueck(w, bis))} bin ich voraussichtlich wieder da." }),
         };
         var zusatz = a.Art.Id is "op" or "reha" && z.Chance(0.5) ? z.Wahl(new[] { "Die Genesung verläuft gut, braucht aber noch etwas Zeit.", "Die Klinik hat die Maßnahme um eine Woche verlängert." })
             : st.Ton is 1 or 4 && z.Chance(0.4) ? z.Wahl(new[] { "Danke, dass ihr meine Klassen so gut versorgt!", "Die Aufgaben in Teams habe ich für die nächste Woche ergänzt.", "Ich halte euch auf dem Laufenden." }) : "";
-        return (z.Wahl(new[] { "Verlängerung der Krankmeldung", "Verlängerung Krankmeldung", $"Folgebescheinigung bis {Datum(bis)}", "Folgemeldung", "Verlängerung" }),
+        return (z.Wahl(new[] { "Verlängerung der Krankmeldung", "Verlängerung Krankmeldung", $"Folgebescheinigung {BisText(z, bis)}", "Folgemeldung", "Verlängerung" }),
             Brief(s, a.Lehrer, st, z, new[] { text, zusatz }));
     }
 

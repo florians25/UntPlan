@@ -32,6 +32,14 @@ public sealed partial class Schulsimulation
         return res;
     }
 
+    /// <summary>
+    /// Stunde, die die Lehrkraft laut Plan hätte, die aber wegen ihrer eingetragenen Abwesenheit vertreten wird bzw. entfällt (für die Betroffen-Liste:
+    /// Stunden laut aktuellem Plan einschließlich Vertretungen, Verlegungen, Entfällen und Kopplungen).
+    /// </summary>
+    private bool VertretenWegenAbsenz(Stand s, DateOnly d, Karte k, string lehrer) =>
+        k.Unterricht.HasValue && !k.NurKopplung && k.Status != "veranstaltung" && k.Lehrer.Any(x => Ci.Equals(x.Alt, lehrer) || Ci.Equals(x.K, lehrer))
+        && (k.LehrerAbwesend || k.Status == "entfall" && _plan.LehrerAbwesend(s, d, lehrer, k.Von, k.Bis));
+
     private static bool Gehalten(Karte k) => k.Unterricht.HasValue && k.Status is "regulaer" or "geaendert" or "klausur" && !k.LehrerAbwesend && !k.NurKopplung;
 
     private static bool Oberstufe(Stand s, string klasse) =>
@@ -504,7 +512,7 @@ public sealed partial class Schulsimulation
             List<Karte> karten;
             try { karten = _plan.Karten(s, d, Elementtyp.Lehrer, a.Lehrer); }
             catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException) { continue; }
-            foreach (var k in karten.Where(k => Gehalten(k) && k.Klassen.Count > 0 && (!a.Art.Teil || (k.Bis >= a.StundeVon && k.Von <= a.StundeBis)))
+            foreach (var k in karten.Where(k => (Gehalten(k) || VertretenWegenAbsenz(s, d, k, a.Lehrer)) && k.Klassen.Count > 0 && (!a.Art.Teil || (k.Bis >= a.StundeVon && k.Von <= a.StundeBis)))
                          .Where(k => Zuordnung(k.Fach, s.Faecher.TryGetValue(k.Fach, out var f) ? f.Name : null) is not null)
                          .DistinctBy(k => (k.Unterricht, k.Von)).OrderBy(k => k.Von))
                 res.Add(new(d, k.Von, k.Bis, string.Join("/", k.Klassen.Select(x => x.K)), k.Fach));

@@ -17,7 +17,7 @@ public class KrankmeldungsverteilungTests
         var bis = new DateTime(2027, 1, 31, 23, 0, 0);
         var w = sim.Welt(st, e, von, bis);
         var tage = w.Tagesliste.Where(d => d > new DateOnly(2026, 9, 1) && d <= new DateOnly(2027, 1, 31)).ToList();
-        return (tage.Select(d => w.Ausfaelle.Count(a => a.Von == d)).ToList(), tage, sim.Krankmeldungsvorschau(st, e, von, bis), w);
+        return (tage.Select(d => w.Ausfaelle.Count(a => a.Von == d && !a.Eingetragen)).ToList(), tage, sim.Krankmeldungsvorschau(st, e, von, bis), w);
     }
 
     private static int LaengsteNull(IEnumerable<int> n) { int m = 0, a = 0; foreach (var x in n) { a = x == 0 ? a + 1 : 0; m = Math.Max(m, a); } return m; }
