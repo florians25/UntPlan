@@ -163,12 +163,33 @@ public sealed class Benutzerdienst
         if (login.Length is < 2 or > 60 || login.Any(c => char.IsWhiteSpace(c))) throw new ArgumentException("Der Benutzername muss 2–60 Zeichen ohne Leerzeichen haben.");
         if (!Rollen.Alle.Contains(rolle)) throw new ArgumentException("Unbekannte Rolle.");
         PasswortPruefen(passwort);
+        return Einfuegen(login, _hasher.HashPassword(login, passwort), rolle, element, anzeigename, email, passwortAendern, false);
+    }
+
+    private string? _gesperrtHash;
+
+    /// <summary>
+    /// Gesperrtes Konto ohne bekanntes Passwort (Schulsimulation): Der Hash eines zufälligen Passworts wird einmal je Programmstart berechnet und für alle
+    /// solchen Konten verwendet (das Hashen kostet je Konto spürbar Zeit, bei 130 Lehrkräften mehrere Sekunden).
+    /// </summary>
+    public Benutzer AnlegenGesperrt(string login, string rolle, string element = "", string anzeigename = "")
+    {
+        login = login.Trim();
+        if (login.Length is < 2 or > 60 || login.Any(c => char.IsWhiteSpace(c))) throw new ArgumentException("Der Benutzername muss 2–60 Zeichen ohne Leerzeichen haben.");
+        if (!Rollen.Alle.Contains(rolle)) throw new ArgumentException("Unbekannte Rolle.");
+        _gesperrtHash ??= _hasher.HashPassword("gesperrt", Sicherheit.Zufall(32));
+        return Einfuegen(login, _gesperrtHash, rolle, element, anzeigename, "", false, true);
+    }
+
+    private Benutzer Einfuegen(string login, string hash, string rolle, string element, string anzeigename, string email, bool passwortAendern, bool gesperrt)
+    {
         if (NachLogin(login) != null) throw new ArgumentException($"Den Benutzer „{login}“ gibt es bereits.");
         var id = _db.Einfuegen("""
             INSERT INTO benutzer (login, anzeigename, rolle, element, email, passwort, passwort_aendern, ical_token, erstellt)
             VALUES (@l, @a, @r, @e, @m, @p, @pa, @t, @c)
             """, Db.P("@l", login), Db.P("@a", anzeigename.Trim()), Db.P("@r", rolle), Db.P("@e", element.Trim()), Db.P("@m", email.Trim()),
-            Db.P("@p", _hasher.HashPassword(login, passwort)), Db.P("@pa", passwortAendern), Db.P("@t", Sicherheit.Zufall(32)), Db.P("@c", _uhr.Jetzt.ToString("yyyy-MM-dd HH:mm")));
+            Db.P("@p", hash), Db.P("@pa", passwortAendern), Db.P("@t", Sicherheit.Zufall(32)), Db.P("@c", _uhr.Jetzt.ToString("yyyy-MM-dd HH:mm")));
+        if (gesperrt) Sperren((int)id, true);
         return Holen((int)id)!;
     }
 

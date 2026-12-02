@@ -278,6 +278,8 @@ public sealed partial class Schulsimulation : BackgroundService
             _einstellungen.Schreiben(StandSchluessel, "");
             _cache.Clear();
             _tageCache.Clear();
+            _konten.Clear();
+            _gesehen = null;
             _log.LogInformation("Schulsimulation: {Anzahl} Datensätze von {Konten} Konten entfernt", n, konten.Count);
             return n;
         }
@@ -636,12 +638,18 @@ public sealed partial class Schulsimulation : BackgroundService
         _ => "Weitere Fächer",
     };
 
+    /// <summary>Simulierte Lehrerkonten (Login → Konto): Das Laden samt Rechten kostet je Aufruf eine Abfrage mehr, beim Nachpflegen tausende Male.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Benutzer> _konten = new(StringComparer.Ordinal);
+
     public Benutzer LehrerKonto(Stand s, string kuerzel)
     {
         var l = s.Lehrer.TryGetValue(kuerzel, out var x) ? x : null;
         var k = l?.Kurz ?? kuerzel;
         var login = KontoPraefix + "l." + k.ToLowerInvariant();
-        return _bd.NachLogin(login) ?? Anlegen(login, Rollen.Lehrer, k, l is null ? k : $"{l.Vorname} {l.Name}".Trim());
+        if (_konten.TryGetValue(login, out var b)) return b;
+        b = _bd.NachLogin(login) ?? Anlegen(login, Rollen.Lehrer, k, l is null ? k : $"{l.Vorname} {l.Name}".Trim());
+        _konten[login] = b;
+        return b;
     }
 
     /// <summary>Gesperrtes Elternkonto zur Schülerin bzw. zum Schüler (Sprechtagsbuchungen).</summary>
@@ -659,9 +667,8 @@ public sealed partial class Schulsimulation : BackgroundService
 
     private Benutzer Anlegen(string login, string rolle, string element, string name)
     {
-        var b = _bd.Anlegen(login, Sicherheit.Zufall(32), rolle, element, name);
-        _bd.Sperren(b.Id, true);
-        return _bd.Holen(b.Id)!;
+        // gesperrt und ohne bekanntes Passwort (schnell, ohne eigenes Hashen je Konto)
+        return _bd.AnlegenGesperrt(login, rolle, element, name);
     }
 }
 

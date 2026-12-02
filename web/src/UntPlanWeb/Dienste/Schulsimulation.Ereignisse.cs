@@ -146,8 +146,9 @@ public sealed partial class Schulsimulation
         var b = LehrerKonto(s, l);
         var eintraege = new List<AnwesenheitEintrag>();
         // schon erfasst (z. B. Krankmeldung über die Klassenleitung): als abwesend übernehmen, Grund und Text bleiben, keine Doppelerfassung
-        var vorhanden = _kb.FehlzeitenStunden(d, karte.Von, karte.Bis).Where(f => f.Art == "fehlt").GroupBy(f => f.SchuelerId).ToDictionary(g => g.Key, g => g.First());
-        foreach (var sch in _kb.SchuelerDerStunde(s, karte, d))
+        var teilnehmer = _kb.SchuelerDerStunde(s, karte, d).ToList();
+        var vorhanden = _kb.FehlzeitenStunden(d, karte.Von, karte.Bis, teilnehmer.Select(x => x.Id)).Where(f => f.Art == "fehlt").GroupBy(f => f.SchuelerId).ToDictionary(g => g.Key, g => g.First());
+        foreach (var sch in teilnehmer)
         {
             if (vorhanden.TryGetValue(sch.Id, out var vf))
             {
