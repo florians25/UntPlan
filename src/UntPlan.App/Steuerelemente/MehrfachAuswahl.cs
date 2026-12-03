@@ -27,13 +27,15 @@ public static class MehrfachAuswahl
     private const int SichtbareZeilen = 21;
 
     /// <summary>Liste unter der Zelle zeigen; <paramref name="fertig"/> erhält die gewählten Kurznamen (in Listenreihenfolge).</summary>
-    public static void Zeigen(DataGridView g, int zeile, int spalte, IReadOnlyList<Eintrag> eintraege, IEnumerable<string> gewaehlt, bool mehrfach, Action<List<string>> fertig)
+    /// <param name="zeilenHoehe">Zeilenhöhe der Liste; Vorbild: 16 Pixel (Veranstaltungen, Unterricht), 15 Pixel im Dialog Sondereinsätze (Bild 348).</param>
+    public static void Zeigen(DataGridView g, int zeile, int spalte, IReadOnlyList<Eintrag> eintraege, IEnumerable<string> gewaehlt, bool mehrfach, Action<List<string>> fertig,
+        int zeilenHoehe = ZeilenHoehe)
     {
         // wie im Vorbild zeigt die Zelle bei offener Liste den gedrückten Aufklappknopf (kein Texteditor darüber)
         if (g.IsCurrentCellInEditMode && g.CurrentCell is { } aktuell && aktuell.RowIndex == zeile && aktuell.ColumnIndex == spalte) g.EndEdit();
         var liste = new ListBox
         {
-            SelectionMode = mehrfach ? SelectionMode.MultiExtended : SelectionMode.One, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = ZeilenHoehe,
+            SelectionMode = mehrfach ? SelectionMode.MultiExtended : SelectionMode.One, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = zeilenHoehe,
             BorderStyle = BorderStyle.None, Font = ListenSchrift, IntegralHeight = false, BackColor = Color.White,
         };
         foreach (var e in eintraege) liste.Items.Add(e);
@@ -79,7 +81,7 @@ public static class MehrfachAuswahl
             tipp.SetToolTip(liste, text);
         };
         liste.Disposed += (_, _) => tipp.Dispose();
-        var hoehe = Math.Min(SichtbareZeilen * ZeilenHoehe + 2, Math.Max(3, eintraege.Count) * ZeilenHoehe + 2);
+        var hoehe = Math.Min(SichtbareZeilen * zeilenHoehe + 2, Math.Max(3, eintraege.Count) * zeilenHoehe + 2);
         // Mehrfachauswahl wie der Dialog „Auswahl“ im Vorbild (Bild 349): unten „Alle“, „Inverse“, „Markierte“, darunter „Ok“ und
         // „Abbrechen“ mittig; „Keine“ im Kontextmenü der Liste
         Control inhalt = liste;
