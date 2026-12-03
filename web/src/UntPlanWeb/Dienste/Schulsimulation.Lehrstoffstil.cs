@@ -61,7 +61,13 @@ public sealed partial class Schulsimulation
                 return Abschluss(praefix.Length > 0 ? $"{praefix}: {extra}" : extra);
             }
         }
-        if (!st.Seiten) rest = Seitenangabe.Replace(rest, m => m.Groups[1].Success ? ", Übungen" : "").Trim().TrimEnd(',');
+        if (!st.Seiten)
+        {
+            // ohne Seitenangaben: „Übungen S. 12“ wird zu „Übungen“; nie ein leerer Inhalt bzw. ein Inhalt, der mit Komma beginnt
+            rest = Seitenangabe.Replace(rest, m => m.Groups[1].Success ? ", Übungen" : "").Trim().Trim(',').Trim();
+            rest = Regex.Replace(rest, @"^Übungen, Übungen$|^, ?", "").Trim();
+            if (rest.Length == 0) rest = "Übungen";
+        }
         string ergebnis;
         switch (st.Laenge)
         {
@@ -107,6 +113,8 @@ public sealed partial class Schulsimulation
         string Abschluss(string t)
         {
             t = z.Zahlen(t.Replace("{n}", "{a}"));
+            // nie ein abgeschnittener Eintrag („Unité 4: Le collège:“, „Titel: , Übungen“)
+            t = Regex.Replace(Regex.Replace(t, @":\s*,\s*", ": "), @"[:;,]\s*$", "").Trim();
             return st.Abkuerzungen ? Abkuerzen(t) : t;
         }
     }

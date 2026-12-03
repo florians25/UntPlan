@@ -471,8 +471,11 @@ public class SchulsimulationTests
         foreach (var m in meldungen.Where(m => !new[] { "gesund", "wieder", "verlänger", "folge", "nachtrag", "update", "au " }.Any(x => (m.Betreff + " ").Contains(x, StringComparison.OrdinalIgnoreCase))))
         {
             // erste Meldung: vor dem ersten Ausfalltag bzw. früh morgens an ihm
-            var a = w.Ausfaelle.Where(x => x.Lehrer == m.Lehrer && (DateOnly.FromDateTime(m.Erstellt) < x.Von || (DateOnly.FromDateTime(m.Erstellt) == x.Von && m.Erstellt.Hour < 8)))
-                .OrderBy(x => x.Von).First();
+            var aa = w.Ausfaelle.Where(x => x.Lehrer == m.Lehrer && (DateOnly.FromDateTime(m.Erstellt) < x.Von || (DateOnly.FromDateTime(m.Erstellt) == x.Von && m.Erstellt.Hour < 8)))
+                .OrderBy(x => x.Von).FirstOrDefault();
+            // Anfragen an die Vertretungsplanung (Fortbildung, Exkursion …) gehören zu keinem Ausfall
+            if (aa is null) continue;
+            var a = aa;
             var betroffen = sim.BetroffeneStunden(paket, a, a.Tage[Math.Min(a.Tage.Count - 1, 4)]).SelectMany(b => b.Klassen.Split('/')).ToHashSet();
             var genannt = klassen.Where(k => System.Text.RegularExpressions.Regex.IsMatch(m.Text, $@"(?<![\w]){System.Text.RegularExpressions.Regex.Escape(k)}(?![\w])")).ToList();
             Assert.All(genannt, k => Assert.True(betroffen.Contains(k), $"{m.Lehrer}: {k} ist nicht betroffen ({string.Join(",", betroffen)}; {a.Art.Id} {a.Von}..{a.Bis})\n{m.Text.Replace("\n", " | ")}"));
