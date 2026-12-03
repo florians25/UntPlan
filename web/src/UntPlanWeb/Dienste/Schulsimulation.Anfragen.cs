@@ -106,6 +106,8 @@ public sealed partial class Schulsimulation
             if (!w.Schultag(ziel) || ziel <= sendetag) continue;
             var tage = art.Id == "klassenfahrt" ? Enumerable.Range(0, z.Zahl(3, 5)).Select(i => w.Schultag(ziel, i)).Distinct().ToList() : new List<DateOnly> { ziel };
             if (tage.Any(t => w.Krank(l, t, 1) || w.Eingetragen.Any(x => Ci.Equals(x.Lehrer, l) && x.Tage.Contains(t)))) continue;
+            // kein zweites Anliegen derselben Lehrkraft für denselben Tag (nicht Kammerprüfung und Arzttermin am selben Montag)
+            if (bisher.Any(x => Ci.Equals(x.Lehrer, l) && x.Tage.Any(tage.Contains))) continue;
             var stunden = Unterrichtsstunden(s, l, tage);
             if (art.BrauchtUnterricht && stunden.Count == 0) continue;
             var klasse = stunden.Count > 0 ? z.Wahl(stunden).Klassen.Split('/')[0] : "";

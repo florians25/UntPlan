@@ -107,7 +107,9 @@ public class KrankmeldungTexteTests
                 {
                     var abstand = index[l[i].Von] - index[l[i - 1].Bis];
                     // eingetragene Abwesenheiten (aus der Vertretungsplanung) folgen keinem simulierten Verlauf
-                    if (abstand > 5 || l[i].Eingetragen || l[i - 1].Eingetragen) continue;
+                    // nach den Ferien ist ein neuer Ausfall kein Rückfall (auch in Kalendertagen kurz danach)
+                    var kalender = l[i].Von.DayNumber - l[i - 1].Bis.DayNumber;
+                    if (abstand > 5 || kalender > (l[i - 1].Tage.Count >= 6 ? 21 : 8) || l[i].Eingetragen || l[i - 1].Eingetragen) continue;
                     kurzDanach++;
                     // kurz nach einem Ausfall: immer mit Bezug (Rückfall mit gleichem Grund, Kontrolltermin, selten ein anderer Grund)
                     Assert.NotEqual("", l[i].Bezug);

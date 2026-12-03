@@ -345,12 +345,33 @@ public sealed partial class Schulsimulation
         var b = LehrerKonto(s, l);
         var z = Zufall.Fuer(w.Seed, "vm", d, u, von, l);
         var anwesend = _kb.SchuelerDerStunde(s, karte, d).Where(x => !w.SchuelerAm.ContainsKey((x.Id, d))).ToList();
-        var v = z.Gewichtet(Vermerke, x => x.Gewicht);
+        // passend zu Fach und Bildungsgang: Sportzeug nur im Sport, Taschenrechner in Mathematik und Naturwissenschaften, keine fehlenden Hausaufgaben
+        // in der Berufsschule (dort gibt es keine), Nacharbeit in der Pause nur in der Sek I
+        var bg = karte.Klassen.Select(x => Bildungsgang(s, x.K)).FirstOrDefault() ?? "bk";
+        var fach = karte.Fach.ToUpperInvariant();
+        var gruppe = Zuordnung(karte.Fach, s.Faecher.TryGetValue(karte.Fach, out var fz) ? fz.Name : null)?.Id;
+        var vorlagen = Vermerke.Where(x => x.Text switch
+        {
+            "Sportzeug vergessen." => gruppe == "sport" || fach == "SP",
+            "Kein Taschenrechner dabei." => gruppe is "mathe" or "physik" or "chemie" or "elektrotechnik" or "itsysteme" || fach is "M" or "PH" or "CH",
+            _ when x.Art == "Hausaufgabe fehlt" => bg != "bs",
+            _ when x.Art == "Erzieherische Maßnahme" => bg is "sek1u" or "sek1o",
+            _ => true,
+        }).ToList();
+        var v = z.Gewichtet(vorlagen, x => x.Gewicht);
         if (v.Schueler && anwesend.Count == 0) throw new InvalidOperationException("Keine Schüler*innen anwesend.");
         var sch = v.Schueler ? z.Wahl(anwesend) : null;
         var klasse = sch?.Klasse ?? karte.Klassen.FirstOrDefault()?.K ?? throw new InvalidOperationException("Stunde ohne Klasse.");
         var zeit = karte.Beginn.Length == 5 && TimeOnly.TryParse(karte.Beginn, CultureInfo.InvariantCulture, out var bt) ? bt.AddMinutes(z.Zahl(5, 35)).ToString("HH:mm", Inv) : null;
-        _kb.VermerkAnlegen(b, s, d, klasse, sch?.Id, v.Art, v.Text.Replace("{n}", sch?.Vorname ?? ""), zeit);
+        var text = v.Text;
+        // Gespräch wegen der Mitarbeit: Berufsschule mit dem Ausbildungsbetrieb, Volljährige selbst, sonst die Eltern
+        if (v.Art == "Elterngespräch" && sch is not null)
+        {
+            var bgs = Bildungsgang(s, sch.Klasse);
+            if (bgs == "bs") text = "Rücksprache mit dem Ausbildungsbetrieb von {n} wegen der Mitarbeit.";
+            else if (Volljaehrig(bgs, sch.Id)) text = "Gespräch mit {n} wegen der Mitarbeit, Vereinbarung getroffen.";
+        }
+        _kb.VermerkAnlegen(b, s, d, klasse, sch?.Id, text != v.Text ? "Vermerk" : v.Art, text.Replace("{n}", sch?.Vorname ?? ""), zeit);
     }
 
     // ------------------------------------------------------------------------------------------ Entschuldigungen der Klassenleitung
@@ -456,10 +477,15 @@ public sealed partial class Schulsimulation
             return (z.Wahl(new[] { "Eigene schriftliche Entschuldigung (volljährig).", "Krankmeldung per E-Mail, eigene Entschuldigung nachgereicht." }), selbst ? "schriftlich" : "email");
         }
         if (status == "unentschuldigt") return (z.Wahl(new[] { "Keine Entschuldigung eingegangen, Frist abgelaufen.", "Trotz Erinnerung keine Entschuldigung abgegeben." }), null);
+        // Verspätung und Arzttermin: Volljährige bzw. Auszubildende entschuldigen selbst (keine Eltern), Minderjährige über die Eltern
+        if (a.Art == "verspaetet" && (selbst || bs))
+            return a.Grund == "Z" ? (z.Wahl(new[] { "Zugausfall, Verspätungsbescheinigung der Bahn vorgelegt.", "Bus verspätet, selbst schriftlich entschuldigt." }), "schriftlich")
+                : (z.Wahl(new[] { "Verschlafen, selbst gemeldet.", "Arzttermin am Morgen, Bescheinigung liegt vor." }), "muendlich");
         if (a.Art == "verspaetet")
             return a.Grund == "Z" ? (z.Wahl(new[] { "Bus verspätet, Bestätigung der Eltern.", "Zugausfall, Mitteilung der Mutter." }), "schriftlich")
                 : (z.Wahl(new[] { "Verschlafen, Eltern haben sich gemeldet.", "Arzttermin am Morgen, Bescheinigung liegt vor." }), "muendlich");
-        if (a.Art == "arzt") return (z.Wahl(new[] { "Arzttermin, Bescheinigung liegt vor.", "Kieferorthopäde, Terminbestätigung abgegeben.", "Termin beim Facharzt, Entschuldigung der Eltern." }), "schriftlich");
+        if (a.Art == "arzt") return (z.Wahl(selbst || bs ? new[] { "Arzttermin, Bescheinigung liegt vor.", "Termin beim Facharzt, Terminbestätigung abgegeben." }
+            : new[] { "Arzttermin, Bescheinigung liegt vor.", "Kieferorthopäde, Terminbestätigung abgegeben.", "Termin beim Facharzt, Entschuldigung der Eltern." }), "schriftlich");
         var (t, n) = z.Wahl(new[]
         {
             ("Entschuldigung der Eltern liegt vor (Erkältung).", "schriftlich"), ("Schriftliche Entschuldigung, Magen-Darm-Infekt.", "schriftlich"),
@@ -619,6 +645,16 @@ public sealed partial class Schulsimulation
         return wechsel > von && wechsel < bis ? new() { (von, wechsel.AddDays(-1)), (wechsel, bis) } : new() { (von, bis) };
     }
 
+    /// <summary>
+    /// Was vor dem Start der Simulation hätte eingetragen werden müssen: verteilt auf die ersten Schultage, nachmittags bzw. abends (nicht alles in
+    /// den ersten Stunden nach dem Start).
+    /// </summary>
+    private static DateTime NachStart(Weltstand w, DateTime start, Zufall z)
+    {
+        var t = Um(w.Schultag(DateOnly.FromDateTime(start), z.Zahl(0, 3)), z.Zahl(13 * 60, 20 * 60 + 30));
+        return t > start ? t : start.AddMinutes(z.Zahl(20, 240));
+    }
+
     private IEnumerable<Ereignis> Pruefungsereignisse(Stand s, Simulationseinstellungen e, Weltstand w, DateTime start, DateTime bis)
     {
         foreach (var (hv, hb) in Halbjahre(s))
@@ -682,7 +718,7 @@ public sealed partial class Schulsimulation
                 belegt.Add(tag);
                 var eintragen = Um(tag.AddDays(-z.Zahl(14, 35)), z.Zahl(14 * 60, 20 * 60 + 30));
                 // vor dem Start geplante Prüfungen stehen gleich nach dem Start im Kalender, aber nicht kurzfristiger als eine Woche
-                if (eintragen < start) eintragen = start.AddMinutes(z.Zahl(3, 300));
+                if (eintragen < start) eintragen = NachStart(w, start, z);
                 res.Add(new(kl.Kurz, karte.Fach, tag, karte.Von, karte.Bis, karte.Lehrer[0].K, karte.Raeume.Select(r => r.K).Where(r => r.Length > 0).ToList(), eintragen, hv, hb) { Unterricht = karte.Unterricht ?? 0, Abschluss = abschluss });
                 Merken(karte, fach, false);
             }
@@ -697,7 +733,7 @@ public sealed partial class Schulsimulation
                 var (tag, karte) = zt.Wahl(moeglich);
                 belegt.Add(tag);
                 var eintragen = Um(tag.AddDays(-zt.Zahl(1, 6)), zt.Zahl(14 * 60, 20 * 60 + 30));
-                if (eintragen < start) eintragen = start.AddMinutes(zt.Zahl(3, 300));
+                if (eintragen < start) eintragen = NachStart(w, start, zt);
                 res.Add(new(kl.Kurz, karte.Fach, tag, karte.Von, karte.Von, karte.Lehrer[0].K, karte.Raeume.Select(r => r.K).Where(r => r.Length > 0).ToList(), eintragen, hv, hb) { Unterricht = karte.Unterricht ?? 0, Test = true });
                 Merken(karte, fach, true);
             }

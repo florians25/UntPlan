@@ -202,7 +202,9 @@ public sealed partial class Schulsimulation
             if (!abschluss && !test && i == pi + Math.Max(2, proWoche + 1)) return $"Rückgabe und Besprechung der {p.Art}";
         }
         if (i == 0) return "Einstieg ins Schuljahr: Organisatorisches, Leistungsbewertung, " + titel;
-        if (i > 0 && i < bloecke.Count && bloecke[i].Tag.DayNumber - bloecke[i - 1].Tag.DayNumber > 10) return Fertig($"{titel}: Wiederholung nach den Ferien");
+        // erste Stunde nach den Ferien: nicht überall eine reine Wiederholung (viele machen einfach weiter bzw. knüpfen kurz an)
+        if (i > 0 && i < bloecke.Count && bloecke[i].Tag.DayNumber - bloecke[i - 1].Tag.DayNumber > 10 && Zufall.Fuer(w.Seed, "ferienwdh", u, i).Wert() is var fw && fw < 0.55)
+            return Fertig(fw < 0.3 ? $"{titel}: Wiederholung nach den Ferien" : fw < 0.45 ? $"{titel}: Anknüpfung an die Zeit vor den Ferien, {stunde}" : $"{titel}: kurze Wiederholung, dann {stunde}");
         // mehrere Stunden je Eintrag (mehr Stunden als Einträge): Fortsetzung, Übung, Sicherung
         var erste = (int)Math.Ceiling((double)pos * gesamt / liste.Count);
         var teil = Math.Max(0, fort - erste);

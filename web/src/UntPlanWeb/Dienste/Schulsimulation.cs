@@ -494,7 +494,9 @@ public sealed partial class Schulsimulation : BackgroundService
         // nach einem langen Ausfall 15) beginnt nur selten ein neuer: meist als Rückfall mit gleichem Grund, nach langem Ausfall als Kontrolltermin,
         // ganz selten ein anderer Grund mit Bezug auf die vorherige Abwesenheit
         var ende = new Dictionary<string, (int Index, Ausfallart Art, int Laenge)>(Ci);
-        bool Kuerzlich(string l, int i) => ende.TryGetValue(l, out var x) && i - x.Index <= (x.Laenge >= 6 ? 15 : 5);
+        // kurz danach: in Schultagen und zugleich in Kalendertagen (nach den Ferien ist ein neuer Infekt kein Rückfall)
+        bool Kuerzlich(string l, int i) => ende.TryGetValue(l, out var x) && i - x.Index <= (x.Laenge >= 6 ? 15 : 5)
+            && tage[i].DayNumber - tage[Math.Min(x.Index, tage.Count - 1)].DayNumber <= (x.Laenge >= 6 ? 21 : 8);
         var termine = Ausfallarten.Where(a => a.Modus == "termin").ToList();
         for (var i = 0; i < tage.Count; i++)
         {
@@ -531,6 +533,10 @@ public sealed partial class Schulsimulation : BackgroundService
         {
             var dauer = z.Zahl(art.Min, art.Max);
             var t = tage.Skip(i).Take(dauer).ToList();
+            // kurze Erkrankungen enden vor Ferien (keine Erkältung über zwei Wochen Herbstferien); nur Operation und Reha laufen weiter
+            if (art.Id is not ("op" or "reha"))
+                for (var j = 1; j < t.Count; j++)
+                    if (t[j].DayNumber - t[j - 1].DayNumber > 4) { t.RemoveRange(j, t.Count - j); break; }
             // Ende am letzten Tag mit Unterricht (freie Tage in der Mitte bleiben)
             while (t.Count > 1 && !Im(l, t[^1])) t.RemoveAt(t.Count - 1);
             // Teilausfall: Termin in einzelnen Stunden, später kommen (fehlt ab der 1. Stunde) bzw. früher gehen (fehlt bis Tagesende)
@@ -543,6 +549,12 @@ public sealed partial class Schulsimulation : BackgroundService
             };
             // Teilausfall: so legen, dass mindestens eine Unterrichtsstunde der Lehrkraft betroffen ist
             var stunden = art.Teil ? StundenAm(l, t[0]) : new();
+            // „komme später“ nur, wenn der Unterricht früh beginnt (nicht „Zahnarzt, komme erst zur 8. Stunde“); sonst ein Termin in den Stunden
+            if (art.Modus == "spaeter" && stunden.Count > 0 && stunden[0] > 3)
+            {
+                art = termine[0];
+                (von, bisStunde) = (stunden[0], Math.Min(10, stunden[0] + z.Zahl(1, 2)));
+            }
             if (stunden.Count > 0 && !stunden.Any(x => x >= von && x <= bisStunde))
                 (von, bisStunde) = art.Modus switch
                 {
@@ -626,6 +638,9 @@ public sealed partial class Schulsimulation : BackgroundService
                 {
                     var dauer = z.Gewichtet(Fehlquoten.Dauer, x => x.Gewicht).Tage;
                     var t = lauf.Skip(i).Take(dauer).ToList();
+                    // Krankheit endet vor Ferien bzw. einem langen Wochenende (keine Meldung „für 4 Tage“ über die Herbstferien)
+                    for (var j = 1; j < t.Count; j++)
+                        if (t[j].DayNumber - t[j - 1].DayNumber > 4) { t.RemoveRange(j, t.Count - j); break; }
                     res.Add(new(sch.Id, sch.Klasse, "krank", t, 1, 99, 0, z.Chance(0.9) ? "K" : "F"));
                     frei = t[^1];
                 }

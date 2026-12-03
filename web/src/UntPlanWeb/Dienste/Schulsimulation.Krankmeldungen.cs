@@ -71,7 +71,7 @@ public sealed partial class Schulsimulation
             new[] { "ich hatte auf dem Weg zur Schule einen Unfall", "ich habe mich bei der Pausenaufsicht verletzt", "ich bin auf der Klassenfahrt gestürzt und habe mich verletzt" },
             new[] { "Ein Durchgangsarzt hat mich krankgeschrieben.", "In der Ambulanz wurde ich gleich versorgt, es braucht aber ein paar Tage." }),
         new("op", 2, 10, 25, "", true, new[] { "Operation", "OP" }, "einer Operation",
-            new[] { "ich muss mich leider einer Operation unterziehen", "ich werde operiert und falle danach für einige Zeit aus", "die geplante Operation ist kurzfristig vorgezogen worden" },
+            new[] { "ich muss mich leider einer Operation unterziehen", "ich werde operiert und brauche danach einige Zeit zur Genesung", "die geplante Operation ist kurzfristig vorgezogen worden" },
             new[] { "Der Eingriff ist geplant, danach rechne ich mit einigen Wochen Genesung.", "Nach der Operation bin ich voraussichtlich mehrere Wochen krankgeschrieben." }),
         new("reha", 1, 15, 30, "", true, new[] { "Reha", "Rehabilitation" }, "einer Rehabilitationsmaßnahme",
             new[] { "meine Reha ist bewilligt worden und beginnt kurzfristig", "ich trete eine Rehabilitationsmaßnahme an", "nach meinem Bandscheibenvorfall beginnt jetzt die Reha" },
@@ -300,7 +300,7 @@ public sealed partial class Schulsimulation
             // überwiegend am Vortag zwischen 11:00 und 20:30 Uhr; früh morgens für den Tag selbst nur selten (akute Fälle wie Magen-Darm, krankes Kind,
             // Unfall), später am Abend gelegentlich, nachts sehr selten
             var akut = a.Art.Id is "magen" or "kind" or "unfall" or "dienstunfall" or "migraene" or "fieber";
-            zeit = z.Gewichtet(new[] { (1, 48.0), (2, 34.0), (5, 6.0), (3, 1.5), (4, akut ? 16.0 : 3.0) }, x => x.Item2).Item1 switch
+            zeit = z.Gewichtet(new[] { (1, 48.0), (2, 34.0), (5, 6.0), (3, akut ? 2.5 : 0.3), (4, akut ? 16.0 : 3.0) }, x => x.Item2).Item1 switch
             {
                 1 => Um(vortag, z.Zahl(17 * 60, 20 * 60 + 30)),
                 2 => Um(vortag, z.Zahl(11 * 60, 17 * 60)),
@@ -421,6 +421,9 @@ public sealed partial class Schulsimulation
                 var verb = art.Selbst ? "krankmelden" : "abmelden";
                 erster.Append(st.Ton switch
                 {
+                    // Operation bzw. Reha: geplant und länger, nie „krank (Reha)“ bzw. „kurz und schmerzlos“
+                    _ when art.Id is "op" or "reha" => z.Wahl(new[] { $"wegen {art.Wegen} falle ich {tag} und danach länger aus.", $"{satz}, deshalb bin ich {tag} und die folgenden Wochen nicht im Dienst.",
+                                                                       $"ich muss mich {tag} wegen {art.Wegen} für längere Zeit abmelden." }),
                     0 => art.Selbst ? z.Wahl(new[] { $"{kurz}, {tag} nicht da.", $"bin {tag} krank ({kurz}).", $"{kurz}. Ich falle {tag} aus.", $"{tag} leider raus, {kurz}." })
                                   : z.Wahl(new[] { $"{kurz}, {tag} nicht da.", $"{kurz}. Ich falle {tag} aus.", $"kann {tag} nicht kommen ({kurz})." }),
                     1 => z.Wahl(new[] { $"leider hat es mich erwischt: {satz}. Ich bin {tag} nicht da.", $"{satz}, daher falle ich {tag} leider aus.", $"leider keine guten Nachrichten: {satz}. {Gross(tag)} kann ich deshalb nicht kommen.",
@@ -515,7 +518,7 @@ public sealed partial class Schulsimulation
         if (art.Id is "kind") betreff = z.Chance(0.5) ? betreff : z.Wahl(new[] { "Kind krank", $"Betreuung krankes Kind {Datum(a.Von)}", "Kinderkrankentag" });
         if (art.Id is "corona" && z.Chance(0.5)) betreff = z.Wahl(new[] { "Corona positiv", "Coronatest positiv, Krankmeldung" });
         if (art.Id is "dienstunfall" && z.Chance(0.5)) betreff = "Dienstunfall, Krankmeldung";
-        if (art.Id is "op" or "reha" && z.Chance(0.5)) betreff = art.Id == "op" ? $"Krankmeldung wegen OP ab {Datum(a.Von)}" : $"Reha ab {Datum(a.Von)}";
+        if (art.Id is "op" or "reha") betreff = art.Id == "op" ? $"Krankmeldung wegen OP ab {Datum(a.Von)}" : $"Reha ab {Datum(a.Von)}";
         return (betreff, Brief(s, a.Lehrer, st, z, absaetze));
     }
 
@@ -540,7 +543,8 @@ public sealed partial class Schulsimulation
                  z.Wahl(new[] { $"Die Folgebescheinigung gilt {BisText(z, bis)}.", $"Ich falle voraussichtlich {BisText(z, bis)} aus.", $"Die neue Bescheinigung reicht {BisText(z, bis)}.", $"Jetzt erst einmal {BisText(z, bis)}.",
                                 $"Die Folgebescheinigung geht bis einschließlich {Datum(bis)}, ab {Datum(Zurueck(w, a.Lehrer, bis))} bin ich voraussichtlich wieder da." }),
         };
-        var zusatz = a.Art.Id is "op" or "reha" && z.Chance(0.5) ? z.Wahl(new[] { "Die Genesung verläuft gut, braucht aber noch etwas Zeit.", "Die Klinik hat die Maßnahme um eine Woche verlängert." })
+        var zusatz = a.Art.Id is "op" or "reha" && z.Chance(0.5) ? (a.Art.Id == "reha" ? z.Wahl(new[] { "Die Genesung verläuft gut, braucht aber noch etwas Zeit.", "Die Klinik hat die Maßnahme um eine Woche verlängert." })
+                : z.Wahl(new[] { "Die Genesung verläuft gut, braucht aber noch etwas Zeit.", "Die Wundheilung dauert länger als gedacht." }))
             : st.Ton is 1 or 4 && z.Chance(0.4) ? z.Wahl(new[] { "Danke, dass ihr meine Klassen so gut versorgt!", "Die Aufgaben in Teams habe ich für die nächste Woche ergänzt.", "Ich halte euch auf dem Laufenden." }) : "";
         return (z.Wahl(new[] { "Verlängerung der Krankmeldung", "Verlängerung Krankmeldung", $"Folgebescheinigung {BisText(z, bis)}", "Folgemeldung", "Verlängerung" }),
             Brief(s, a.Lehrer, st, z, new[] { text, zusatz }));
