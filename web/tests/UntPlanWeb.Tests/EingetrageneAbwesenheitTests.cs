@@ -87,7 +87,9 @@ public class EingetrageneAbwesenheitTests
         var meldung = MeldungenVon(s, sim, "HOF");
         Assert.NotEmpty(meldung);
         var erst = meldung.First(m => m.Betreff.Contains("12.10.") || m.Text.Contains("13.10."));
-        foreach (var k in betroffen.SelectMany(b => b.Klassen.Split('/')).Distinct()) Assert.Contains(k, erst.Text);
+        // Klassen werden in der Regel nicht aufgezählt; genannte Klassen sind betroffen
+        foreach (var k in st.Paket.Elemente.Klassen.Select(k => k.Kurz).Where(k => Regex.IsMatch(erst.Text, $@"(?<![\w]){Regex.Escape(k)}(?![\w])")))
+            Assert.Contains(betroffen, b => b.Klassen.Split('/').Contains(k));
         // Teilabwesenheit WAG (1. bis 3. Stunde): Termin, vorher angekündigt
         var wag = Assert.Single(Ereignisse(s, "km|WAG|2026-10-14|start"));
         Assert.True(wag.Z < new DateTime(2026, 10, 14, 7, 30, 0));
@@ -201,7 +203,7 @@ public class EingetrageneAbwesenheitTests
                 geprueft++;
             }
             foreach (Match m in ab.Matches(x.Text))
-                Assert.True(genannt.Count > 0 && Tag(m, 2) > genannt.Max() && !x.Ausfall.Tage.Any(t => t > genannt.Max() && t < Tag(m, 2)), x.Text);
+                Assert.True(Tag(m, 2) > x.Ausfall.Von && (genannt.Count == 0 || (Tag(m, 2) > genannt.Max() && !x.Ausfall.Tage.Any(t => t > genannt.Max() && t < Tag(m, 2)))), x.Text);
         }
         Assert.True(geprueft > 30, $"{geprueft}");
         // überwiegend „bis einschließlich“

@@ -36,7 +36,7 @@ public sealed partial class Schulsimulation
             new[] { "Der Infekt hat mich ziemlich erwischt, die Ärztin rechnet mit einigen Tagen.", "Ich war heute beim Arzt, es ist ein ausgewachsener Infekt.", "Nach Fieber und Husten hat mich der Arzt für mehrere Tage krankgeschrieben." }),
         new("magen", 11, 1, 2, "", true, new[] { "Magen-Darm", "Magen-Darm-Infekt", "Magenprobleme" }, "eines Magen-Darm-Infekts",
             new[] { "ich habe mir einen Magen-Darm-Infekt eingefangen", "mir geht es seit heute Nachmittag sehr schlecht, vermutlich Magen-Darm", "ich habe einen Magen-Darm-Infekt" },
-            new[] { "Seit der Nacht habe ich mit Magen-Darm zu kämpfen.", "Mir geht es seit dem Nachmittag sehr schlecht, ich vermute einen Magen-Darm-Infekt.", "Aus Rücksicht auf alle bleibe ich zu Hause, bis es vorbei ist." }),
+            new[] { "Seit der Nacht habe ich mit Magen-Darm zu kämpfen.", "Mir geht es seit dem Nachmittag sehr schlecht, ich vermute einen Magen-Darm-Infekt.", "Seit der Nacht habe ich Magen-Darm und bleibe aus Rücksicht auf alle zu Hause, bis es vorbei ist." }),
         new("migraene", 6, 1, 1, "", true, new[] { "Migräne", "Migräneattacke" }, "einer Migräne",
             new[] { "ich habe eine starke Migräne", "ich habe eine heftige Migräneattacke", "mich hat eine Migräne erwischt" },
             new[] { "Die Migräne hat in der Nacht begonnen und ist noch nicht abgeklungen.", "Leider hat sich eine Migräneattacke angekündigt, die Medikamente wirken noch nicht." }),
@@ -385,82 +385,88 @@ public sealed partial class Schulsimulation
         var kurz = z.Wahl(art.Kurz);
         var mehrtaegig = bis > a.Von;
         var absaetze = new List<string>();
-        var erster = new StringBuilder();
         var stunden = a.StundeBis >= 10 ? $"ab der {a.StundeVon}. Stunde" : a.StundeVon == a.StundeBis ? $"in der {a.StundeVon}. Stunde" : $"von der {a.StundeVon}. bis zur {a.StundeBis}. Stunde";
+        // „für morgen“ bzw. „für Montag, 05.10.“ (nicht „für am Montag“)
+        var fuer = tag.StartsWith("am ", StringComparison.Ordinal) ? $"für {tag[3..]}" : $"für {tag}";
+        var zurueck = Zurueck(w, a.Lehrer, bis);
+        // Grund-spezifische Vorlage: Einleitung (Grund und Beginn), Dauer bzw. Rückkehr, selten ein Hinweis. Jeder Baustein passt zum Grund:
+        // krankes Kind ohne eigene Genesung und Krankschreibung, Termin ohne Krankschreibung, Operation bzw. Reha ohne „morgen wieder da“
+        var kategorie = art.Id switch
+        {
+            "kind" or "pflege" => "familie",
+            "op" or "reha" => "geplant",
+            "corona" => "corona",
+            "unfall" or "dienstunfall" => "unfall",
+            _ => "krank",
+        };
+        string einleitung;
+        var dauer = "";
         switch (art.Modus)
         {
             case "termin":
-                erster.Append(st.Ton switch
+                einleitung = st.Ton switch
                 {
                     0 => z.Wahl(new[] { $"{kurz} {tag}, ich fehle {stunden}.", $"bin {tag} {stunden} wegen {kurz} nicht da." }),
                     3 => z.Wahl(new[] { $"hiermit teile ich Ihnen mit, dass ich {tag} {stunden} wegen {art.Wegen} nicht im Dienst sein kann.", $"wegen {art.Wegen} bin ich {tag} {stunden} verhindert." }),
-                    _ => z.Wahl(new[] { $"{satz}, deshalb fehle ich {tag} {stunden}.", $"{satz} und bin deshalb {tag} {stunden} nicht in der Schule.", $"kurze Info vorab: {satz}, ich fehle {tag} {stunden}." }),
-                });
+                    _ => z.Wahl(new[] { $"{satz}, deshalb fehle ich {tag} {stunden}.", $"{satz} und bin deshalb {tag} {stunden} nicht in der Schule." }),
+                };
                 break;
             case "spaeter":
             {
                 var ab = a.StundeBis + 1;
-                erster.Append(st.Ton switch
+                einleitung = st.Ton switch
                 {
                     0 => z.Wahl(new[] { $"{kurz}, komme heute erst zur {ab}. Stunde.", $"bin heute erst ab der {ab}. Stunde da ({kurz})." }),
                     3 => $"wegen {art.Wegen} kann ich heute erst zur {ab}. Stunde zum Dienst erscheinen.",
                     _ => z.Wahl(new[] { $"{satz}, deshalb komme ich heute erst zur {ab}. Stunde.", $"{satz}. Ich bin heute frühestens zur {ab}. Stunde in der Schule." }),
-                });
+                };
                 break;
             }
             case "frueher":
-                erster.Append(st.Ton switch
+                einleitung = st.Ton switch
                 {
                     0 => z.Wahl(new[] { $"{kurz}, ich muss gleich los und bin {stunden} nicht mehr da.", $"muss heute früher weg ({kurz}), {stunden} bin ich nicht mehr da." }),
                     3 => $"wegen {art.Wegen} muss ich heute den Dienst vorzeitig beenden und bin {stunden} nicht mehr anwesend.",
                     _ => z.Wahl(new[] { $"{satz}. Ich muss deshalb heute früher gehen und bin {stunden} nicht mehr da.", $"{satz}, deshalb bin ich heute {stunden} nicht mehr im Haus." }),
-                });
+                };
                 break;
             default:
-            {
-                var verb = art.Selbst ? "krankmelden" : "abmelden";
-                erster.Append(st.Ton switch
+                einleitung = (kategorie, st.Ton) switch
                 {
-                    // Operation bzw. Reha: geplant und länger, nie „krank (Reha)“ bzw. „kurz und schmerzlos“
-                    _ when art.Id is "op" or "reha" => z.Wahl(new[] { $"wegen {art.Wegen} falle ich {tag} und danach länger aus.", $"{satz}, deshalb bin ich {tag} und die folgenden Wochen nicht im Dienst.",
-                                                                       $"ich muss mich {tag} wegen {art.Wegen} für längere Zeit abmelden." }),
-                    0 => art.Selbst ? z.Wahl(new[] { $"{kurz}, {tag} nicht da.", $"bin {tag} krank ({kurz}).", $"{kurz}. Ich falle {tag} aus.", $"{tag} leider raus, {kurz}." })
-                                  : z.Wahl(new[] { $"{kurz}, {tag} nicht da.", $"{kurz}. Ich falle {tag} aus.", $"kann {tag} nicht kommen ({kurz})." }),
-                    1 => z.Wahl(new[] { $"leider hat es mich erwischt: {satz}. Ich bin {tag} nicht da.", $"{satz}, daher falle ich {tag} leider aus.", $"leider keine guten Nachrichten: {satz}. {Gross(tag)} kann ich deshalb nicht kommen.",
-                                       $"ich muss mich leider für {tag} abmelden, {satz}.", $"{satz}. {Gross(tag)} kann ich deshalb leider keinen Unterricht halten.", $"kurz und schmerzlos: {satz}, {tag} bin ich nicht da.",
-                                       $"es tut mir leid, aber {satz}. Ich bleibe {tag} zu Hause.", $"{satz}. Damit es schnell besser wird, bleibe ich {tag} zu Hause." }),
-                    3 => art.Selbst
-                        ? z.Wahl(new[] { $"hiermit melde ich mich für {tag} wegen {art.Wegen} ab.", $"hiermit teile ich Ihnen mit, dass ich {tag} wegen {art.Wegen} nicht zum Dienst erscheinen kann.", $"wegen {art.Wegen} bin ich {tag} leider dienstunfähig." })
-                        : z.Wahl(new[] { $"hiermit melde ich mich für {tag} wegen {art.Wegen} ab.", $"hiermit teile ich Ihnen mit, dass ich {tag} wegen {art.Wegen} nicht zum Dienst erscheinen kann.", $"wegen {art.Wegen} bin ich {tag} leider verhindert." }),
-                    4 => z.Wahl(new[] { $"{z.Wahl(art.Lang)} Deshalb muss ich mich für {tag} {verb}.", $"leider muss ich mich für {tag} {verb}. {z.Wahl(art.Lang)}",
-                                       $"{satz}. {z.Wahl(art.Lang)}" + $" {Gross(tag)} bin ich deshalb nicht in der Schule." }),
-                    _ => art.Selbst ? z.Wahl(new[] { $"{satz}, deshalb muss ich mich für {tag} {verb}.", $"{satz}. Ich bin {tag} deshalb nicht in der Schule.", $"{satz} und muss mich für {tag} leider {verb}.",
-                                                     $"ich melde mich für {tag} krank, {satz}.", $"für {tag} muss ich mich leider krankmelden: {satz}.", $"{satz}. Deshalb falle ich {tag} aus." })
-                                    : z.Wahl(new[] { $"{satz}, deshalb kann ich {tag} nicht in die Schule kommen.", $"{satz}. {Gross(tag)} kann ich deshalb leider nicht kommen." }),
-                });
-                if (mehrtaegig && !art.Selbst)
-                    erster.Append(' ').Append(z.Wahl(new[] { $"Voraussichtlich bin ich {BisText(z, bis)} verhindert.", $"Das wird voraussichtlich {BisText(z, bis)} so bleiben.", $"Ich rechne damit, {BisText(z, bis)} auszufallen." }));
-                else if (mehrtaegig && erster.ToString().Contains("krankgeschrieben", StringComparison.Ordinal))
-                    erster.Append(' ').Append(z.Wahl(new[] { $"Voraussichtlich bis einschließlich {Datum(bis)}.", $"Ich rechne damit, {BisText(z, bis)} auszufallen." }));
-                else if (mehrtaegig)
-                    erster.Append(' ').Append(st.Ton switch
-                    {
-                        0 => z.Wahl(new[] { $"Voraussichtlich {BisText(z, bis)}.", $"Bis {Datum(bis)} krankgeschrieben." }),
-                        3 => z.Wahl(new[] { $"Die Arbeitsunfähigkeit besteht voraussichtlich bis einschließlich {Datum(bis)}.", $"Ich bin {BisText(z, bis)} krankgeschrieben." }),
-                        _ => z.Wahl(new[] { $"Voraussichtlich dauert es bis einschließlich {Datum(bis)}.", $"Krankgeschrieben bin ich {BisText(z, bis)}.", $"Ich rechne damit, {BisText(z, bis)} auszufallen.",
-                                            $"Die Krankschreibung gilt erst einmal {BisText(z, bis)}.", $"Ich bin erst einmal {BisText(z, bis)} krankgeschrieben.",
-                                            $"Die AU geht bis einschließlich {Datum(bis)}, ab {Datum(Zurueck(w, a.Lehrer, bis))} bin ich voraussichtlich wieder da." }),
-                    });
-                else if (st.Ton != 0 && z.Chance(0.5))
-                    erster.Append(' ').Append(z.Wahl(new[] { (DateOnly.FromDateTime(_uhr.Jetzt) == a.Von ? "Ich hoffe, dass ich morgen wieder fit bin." : "Ich hoffe, dass ich übermorgen wieder fit bin."), "Ich melde mich, falls es länger dauert.", "Wenn es besser wird, bin ich am nächsten Tag wieder da.",
-                                                             "Ich gehe davon aus, dass es bei einem Tag bleibt.", "Sollte es länger dauern, gebe ich rechtzeitig Bescheid." }));
+                    ("geplant", _) => z.Wahl(new[] { $"wegen {art.Wegen} falle ich {tag} und danach länger aus.", $"{satz}, deshalb bin ich {tag} und die folgenden Wochen nicht im Dienst.",
+                                                      $"ich muss mich {tag} wegen {art.Wegen} für längere Zeit abmelden." }),
+                    ("familie", 0) => z.Wahl(new[] { $"{kurz}, {tag} nicht da.", $"kann {tag} nicht kommen ({kurz})." }),
+                    ("familie", 3) => $"wegen {art.Wegen} bin ich {tag} leider verhindert.",
+                    ("familie", 4) => $"{Klein(z.Wahl(art.Lang))} {Gross(tag)} kann ich deshalb nicht kommen.",
+                    ("familie", _) => z.Wahl(new[] { $"{satz}, deshalb kann ich {tag} nicht kommen.", $"{satz}. {Gross(tag)} kann ich deshalb leider nicht in die Schule kommen." }),
+                    ("corona", 0) => z.Wahl(new[] { $"Corona positiv, {tag} nicht da.", $"{kurz}, ich bleibe zu Hause." }),
+                    ("corona", 3) => $"wegen {art.Wegen} bin ich {tag} dienstunfähig.",
+                    ("corona", 4) => $"{Klein(z.Wahl(art.Lang))} Ich bleibe deshalb zu Hause.",
+                    ("corona", _) => z.Wahl(new[] { $"{satz}, ich bleibe deshalb zu Hause.", $"{satz}. {Gross(tag)} bin ich nicht da." }),
+                    (_, 0) => z.Wahl(new[] { $"{tag} krank.", $"bin {tag} krank.", $"{kurz}, {tag} nicht da." }),
+                    (_, 1) => z.Wahl(new[] { $"{satz}, {tag} bin ich nicht da.", $"{satz}. {Gross(tag)} kann ich nicht kommen.", $"ich bin {tag} krank, {satz}." }),
+                    (_, 3) => z.Wahl(new[] { $"hiermit melde ich mich {fuer} krank.", $"wegen {art.Wegen} bin ich {tag} dienstunfähig." }),
+                    (_, 4) => $"{Klein(z.Wahl(art.Lang))} {Gross(tag)} kann ich deshalb nicht unterrichten.",
+                    _ => z.Wahl(new[] { $"ich bin {tag} krank.", $"ich melde mich {fuer} krank.", $"{satz}, deshalb bin ich {tag} nicht da." }),
+                };
+                // Dauer bzw. Rückkehr (mehrtägig mit Ende, eintägig nur gelegentlich ein Satz)
+                var kind = art.Id == "kind";
+                // wer wieder in die Kita bzw. Schule kann: wie in der Einleitung genannt (Sohn, Tochter), sonst „mein Kind“
+                var er = !einleitung.Contains(satz) ? "mein Kind" : satz.Contains("Tochter") ? "meine Tochter" : satz.Contains("Sohn") ? "mein Sohn" : satz.Contains("Kleiner") ? "unser Kleiner" : "mein Kind";
+                dauer = (kategorie, mehrtaegig) switch
+                {
+                    ("geplant", _) => z.Wahl(new[] { $"Die Krankschreibung gilt zunächst {BisText(z, bis)}.", $"Ich rechne mit einem Ausfall {BisText(z, bis)}." }),
+                    ("familie", true) => kind ? z.Wahl(new[] { $"Voraussichtlich bin ich {BisText(z, bis)} zu Hause.", $"Die Betreuung lässt sich {BisText(z, bis)} nicht anders regeln." })
+                                              : $"Ich kümmere mich voraussichtlich {BisText(z, bis)} um die Versorgung.",
+                    ("familie", false) => kind && z.Chance(0.6) ? $"Sobald {er} wieder in die Kita bzw. Schule kann, bin ich wieder da." : z.Chance(0.3) ? "Ich melde mich, falls es länger dauert." : "",
+                    ("corona", _) => z.Wahl(new[] { $"Ich bin {BisText(z, bis)} krankgeschrieben.", $"Ich bleibe {BisText(z, bis)} zu Hause und teste mich weiter." }),
+                    (_, true) => st.Ton == 0 ? z.Wahl(new[] { $"Bis {Datum(bis)} krankgeschrieben.", $"Voraussichtlich {BisText(z, bis)}." })
+                        : z.Wahl(new[] { $"Ich bin {BisText(z, bis)} krankgeschrieben.", $"Krankgeschrieben bin ich {BisText(z, bis)}.", $"Ab {Datum(zurueck)} bin ich voraussichtlich wieder da." }),
+                    (_, false) => st.Ton == 0 || z.Chance(0.55) ? ""
+                        : z.Wahl(new[] { "Ich gehe davon aus, dass es bei einem Tag bleibt.", $"{Gross(Tagwort(zurueck))} bin ich voraussichtlich wieder da.", "Ich melde mich, falls es länger dauert." }),
+                };
                 break;
-            }
         }
-        // Telefonisch schon im Sekretariat gemeldet (am Morgen) bzw. kurzfristige Meldung
-        if (_uhr.Jetzt.Hour is >= 6 and < 9 && art.Modus != "termin" && z.Chance(0.25))
-            erster.Append(' ').Append(z.Wahl(new[] { "Im Sekretariat habe ich mich heute früh schon telefonisch gemeldet, hier noch einmal schriftlich.",
-                "Das Sekretariat weiß schon Bescheid, ich habe vorhin angerufen.", "Telefonisch habe ich im Sekretariat schon Bescheid gegeben." }));
         // Bezug auf die vorherige Abwesenheit (Rückfall, Kontrolltermin, selten ein anderer Grund kurz danach)
         var bezug = a.Bezug switch
         {
@@ -471,29 +477,22 @@ public sealed partial class Schulsimulation
                 "ich war gerade erst wieder da und jetzt kommt das Nächste dazu." }),
             _ => "",
         };
-        var erst = erster.ToString();
+        // „krankgeschrieben“ nicht zweimal (die Einleitung nennt es schon)
+        if (einleitung.Contains("krankgeschrieben", StringComparison.Ordinal) && dauer.Contains("krankgeschrieben", StringComparison.Ordinal))
+            dauer = $"Ab {Datum(zurueck)} bin ich voraussichtlich wieder da.";
+        var erst = dauer.Length > 0 ? $"{einleitung} {dauer}" : einleitung;
         absaetze.Add(bezug.Length > 0 ? $"{bezug} {Gross(erst)}" : erst);
+        // Aufgaben bzw. Hinweis: meist ohne Klassen (die Vertretungsplanung sieht die Stunden im Plan), selten mit einem Zweck für eine Klasse
         var betroffen = BetroffeneStunden(s, a, bis);
-        var absatz = st.Ton == 0 && betroffen.Count > 0 && z.Chance(0.4) ? "" : BetroffenText(betroffen, z, a.Tage.Count(t => t <= bis) > 1);
-        var bk = betroffen.Any(b => b.Klassen.Split('/').Any(k => Bildungsgang(s, k) is not ("sek1u" or "sek1o" or "sek2")));
-        var berufsschule = betroffen.Any(b => b.Klassen.Split('/').Any(k => Bildungsgang(s, k) == "bs"));
-        bool Beruflich(BetroffeneStunde x) => BeruflicheGruppen.Contains(Zuordnung(x.Fach, s.Faecher.TryGetValue(x.Fach, out var f) ? f.Name : null)?.Id ?? "");
-        bool Buch(BetroffeneStunde x) => Zuordnung(x.Fach, s.Faecher.TryGetValue(x.Fach, out var f) ? f.Name : null)?.Id is "deutsch" or "englisch" or "mathe" or "franzoesisch"
-            or "latein" or "spanisch" or "biologie" or "chemie" or "physik" or "erdkunde" or "geschichte" or "politik" or "wirtschaft" && !Beruflich(x);
-        var aufgaben = st.Ton == 0 && z.Chance(0.5) ? "" : AufgabenText(betroffen, z, bk, berufsschule, Buch, Beruflich);
-        absaetze.Add(absatz.Length > 0 && aufgaben.Length > 0 ? absatz.Contains('\n') ? $"{absatz}\n\n{aufgaben}" : $"{absatz} {aufgaben}" : absatz + aufgaben);
-        // weitere Hinweise je nach Stil und Grund
+        var hinweis = KrankmeldungHinweis(s, a, betroffen, st, z);
+        if (hinweis.Length > 0) absaetze.Add(hinweis);
+        // weitere Hinweise je nach Stil und Grund (selten, damit die meisten Meldungen kurz bleiben)
         var hinweise = new List<string>();
-        if (art.Id == "corona") hinweise.Add(z.Wahl(new[] { "Ich teste mich in den nächsten Tagen weiter und melde mich.", "Die Klassenleitungen meiner Klassen habe ich informiert.", "Ich bleibe zu Hause, bis der Test negativ ist." }));
-        if (art.Id == "dienstunfall") hinweise.Add(z.Wahl(new[] { "Den Unfall habe ich dem Sekretariat gemeldet, die Unfallanzeige folgt.", "Die Unfallmeldung für die Unfallkasse reiche ich nach." }));
-        if (art.Id is "op" or "reha") hinweise.Add(z.Wahl(new[] { "Für die Übergabe meiner Kurse habe ich eine Übersicht in Teams abgelegt.", "Notenlisten und Unterlagen liegen in meinem Fach, die Fachschaft weiß Bescheid.", "Wer meine Kurse übernimmt, kann sich gern per Mail bei mir melden." }));
-        if (art.Selbst && !art.Teil && st.Ton is 3 or 4 && z.Chance(0.6))
-            hinweise.Add(st.Ton == 3 ? "Die Arbeitsunfähigkeitsbescheinigung reiche ich unverzüglich nach." : z.Wahl(new[] { "Die AU reiche ich nach.", "Eine Krankschreibung habe ich, sie kommt per Post.", "Die Bescheinigung bringe ich mit, sobald ich wieder da bin." }));
-        if (st.Ton == 4 && betroffen.Count > 0 && z.Chance(0.35))
-            hinweise.Add(z.Wahl(new[] { $"Falls in der {z.Wahl(betroffen).Klassen} etwas Schriftliches ansteht, bitte verschieben, ich kümmere mich um einen Nachtermin.",
-                "Meine Pausenaufsicht müsste bitte jemand übernehmen.", "Für Rückfragen bin ich per Mail eingeschränkt erreichbar.", "Die Klassen wissen, wo sie weitermachen." }));
-        if (st.Ton == 1 && z.Chance(0.35)) hinweise.Add(art.Modus == "termin" ? z.Wahl(new[] { "Danke euch schon mal!", "Danke fürs Einplanen!" }) : z.Wahl(new[] { "Sorry für die Umstände!", "Tut mir leid, dass es so kurzfristig ist.", "Danke euch fürs Auffangen!" }));
-        if (!art.Teil && (_uhr.Jetzt.Hour < 7 || _uhr.Jetzt.Hour >= 22) && st.Ton is 2 or 3 or 4 && z.Chance(0.5)) hinweise.Add("Entschuldigung für die kurzfristige Meldung.");
+        if (art.Id == "dienstunfall" && z.Chance(0.6)) hinweise.Add(z.Wahl(new[] { "Den Unfall habe ich dem Sekretariat gemeldet, die Unfallanzeige folgt.", "Die Unfallmeldung für die Unfallkasse reiche ich nach." }));
+        if (kategorie == "geplant" && z.Chance(0.6)) hinweise.Add(z.Wahl(new[] { "Für die Übergabe meiner Kurse habe ich eine Übersicht in Teams abgelegt.", "Notenlisten und Unterlagen liegen in meinem Fach, die Fachschaft weiß Bescheid." }));
+        if (art.Selbst && !art.Teil && kategorie is "krank" or "unfall" && st.Ton == 3 && mehrtaegig && z.Chance(0.5)) hinweise.Add("Die Arbeitsunfähigkeitsbescheinigung reiche ich nach.");
+        if (_uhr.Jetzt.Hour is >= 6 and < 9 && !art.Teil && z.Chance(0.15)) hinweise.Add("Im Sekretariat habe ich schon angerufen.");
+        if (!art.Teil && (_uhr.Jetzt.Hour < 7 || _uhr.Jetzt.Hour >= 22) && st.Ton is 2 or 3 or 4 && z.Chance(0.3)) hinweise.Add("Entschuldigung für die kurzfristige Meldung.");
         if (hinweise.Count > 0) absaetze.Add(string.Join(" ", hinweise));
 
         var name = Name(s, a.Lehrer, Zufall.Fuer(w.Seed, "n", a.Lehrer));
@@ -523,9 +522,54 @@ public sealed partial class Schulsimulation
     }
 
     /// <summary>
+    /// Hinweis in der Krankmeldung: meist keiner oder einer ohne Klassen („Aufgaben liegen in Teams.“). Klassen nur selten und mit Zweck: Aufgaben für
+    /// eine bestimmte Klasse, eine Prüfung, die jemand beaufsichtigen muss, bzw. eine Berufsschulklasse, die früher in den Betrieb kann.
+    /// </summary>
+    private string KrankmeldungHinweis(Stand s, Ausfall a, List<BetroffeneStunde> betroffen, Schreibstil st, Zufall z)
+    {
+        if (betroffen.Count == 0) return "";
+        // Prüfung in den betroffenen Stunden: Bitte um Aufsicht (der Zweck rechtfertigt die Klasse)
+        foreach (var b in betroffen.Take(12))
+        {
+            List<Karte> karten;
+            try { karten = _plan.Karten(s, b.Tag, Elementtyp.Lehrer, a.Lehrer); }
+            catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException) { continue; }
+            if (karten.Any(k => k.Status == "klausur" && k.Von <= b.Bis && k.Bis >= b.Von) && z.Chance(0.8))
+                return $"Die Klausur der {b.Klassen.Split('/')[0]} {Tagwort(b.Tag)} müsste bitte jemand beaufsichtigen, die Aufgaben liegen in meinem Fach.";
+        }
+        var w = z.Wert();
+        var klassen = betroffen.SelectMany(x => x.Klassen.Split('/')).Where(k => k.Length > 0).Distinct().ToList();
+        var k1 = z.Wahl(klassen);
+        var bk = klassen.Any(k => Bildungsgang(s, k) is not ("sek1u" or "sek1o" or "sek2"));
+        var bsKlasse = klassen.FirstOrDefault(k => Bildungsgang(s, k) == "bs");
+        // selten mit Klasse (zusammen höchstens etwa jede zehnte Meldung)
+        if (w < 0.05) return z.Wahl(new[] { $"Für die {k1} liegen Aufgaben in Teams.", $"Die {k1} weiß Bescheid, die Aufgaben liegen in Teams." });
+        if (w < 0.08 && bsKlasse is not null) return $"Entfallen bei der {bsKlasse} die letzten Stunden, kann sie gern früher in den Betrieb.";
+        // sonst ohne Klassen; knappe Meldungen meist ganz ohne
+        if (w < (st.Ton == 0 ? 0.75 : 0.5)) return "";
+        bool Beruflich(BetroffeneStunde x) => BeruflicheGruppen.Contains(Zuordnung(x.Fach, s.Faecher.TryGetValue(x.Fach, out var f) ? f.Name : null)?.Id ?? "");
+        bool Buch(BetroffeneStunde x) => Zuordnung(x.Fach, s.Faecher.TryGetValue(x.Fach, out var f) ? f.Name : null)?.Id is "deutsch" or "englisch" or "mathe" or "franzoesisch"
+            or "latein" or "spanisch" or "biologie" or "chemie" or "physik" or "erdkunde" or "geschichte" or "politik" or "wirtschaft" && !Beruflich(x);
+        var w2 = z.Wert();
+        if (bk)
+        {
+            if (w2 < 0.25) return z.Wahl(new[] { "Material liegt in den Moodle-Kursen.", "Die Aufgaben liegen in LOGINEO.", "Arbeitsaufträge liegen im jeweiligen Moodle-Kurs." });
+            if (w2 < 0.5 && betroffen.Any(Beruflich))
+                return z.Wahl(new[] { "Die Klassen arbeiten selbstständig an der Lernsituation weiter, Material liegt in Teams.", "Die Projektgruppen kennen ihre Aufgaben und arbeiten weiter." });
+            return z.Wahl(new[] { "Aufgaben liegen in Teams.", "Die Arbeitsaufträge habe ich in Teams hochgeladen.", "Die Klassen wissen Bescheid, Material liegt in Teams." });
+        }
+        if (w2 < 0.25 && betroffen.Any(Buch))
+            return z.Zahlen(z.Wahl(new[] { "Kopien liegen in meinem Fach im Lehrerzimmer.", "Die Klassen können am Arbeitsblatt aus der letzten Stunde weiterarbeiten.", "Im Buch geht es mit den Übungen auf S. {s} weiter." }));
+        return z.Wahl(new[] { "Aufgaben liegen in Teams.", "Die Arbeitsaufträge habe ich in Teams hochgeladen.", "Die Klassen wissen Bescheid, Material liegt in Teams." });
+    }
+
+    /// <summary>
     /// Enddatum im Text: immer der letzte Ausfalltag (wie bei der Arbeitsunfähigkeitsbescheinigung). Meist eindeutig „bis einschließlich …“,
     /// gelegentlich knapp „bis …“ (gleiche Bedeutung).
     /// </summary>
+    /// <summary>Erster Buchstabe klein (Satzanfang nach der Anrede mit Komma; die ausführlichen Sätze beginnen nie mit einem Substantiv).</summary>
+    private static string Klein(string t) => t.Length > 0 ? char.ToLowerInvariant(t[0]) + t[1..] : t;
+
     private static string BisText(Zufall z, DateOnly bis) => z.Chance(0.8) ? $"bis einschließlich {Datum(bis)}" : $"bis {Datum(bis)}";
 
     /// <summary>Erster Tag mit Unterricht nach dem Ausfall (endet er freitags bzw. vor Ferien bzw. hat die Lehrkraft frei, der nächste danach).</summary>
@@ -534,6 +578,14 @@ public sealed partial class Schulsimulation
     private (string, string) Verlaengerung(Stand s, Weltstand w, Ausfall a, DateOnly bis, Zufall z)
     {
         var st = StilDer(w.Seed, a.Lehrer);
+        // krankes Kind bzw. Pflegefall: keine Krankschreibung der Lehrkraft
+        if (!a.Art.Selbst)
+            return (z.Wahl(new[] { "Verlängerung", $"Weiter verhindert {BisText(z, bis)}", "Noch nicht wieder da" }), Brief(s, a.Lehrer, st, z, new[]
+            {
+                a.Art.Id == "kind"
+                    ? z.Wahl(new[] { $"mein Kind ist noch nicht wieder gesund, ich bin voraussichtlich {BisText(z, bis)} weiter zu Hause.", $"die Betreuung ist leider weiter nötig, voraussichtlich {BisText(z, bis)}." })
+                    : $"die Versorgung zu Hause ist noch nicht geregelt, ich bin voraussichtlich {BisText(z, bis)} weiter verhindert.",
+            }));
         var text = st.Ton switch
         {
             0 => z.Wahl(new[] { $"bin weiter krank, Folgebescheinigung {BisText(z, bis)}.", $"Verlängerung {BisText(z, bis)}." }),
@@ -575,6 +627,13 @@ public sealed partial class Schulsimulation
         var naechster = w.NaechsterEinsatz(a.Lehrer, a.Bis);
         var morgen = naechster == _uhr.Heute.AddDays(1);
         var wann = morgen ? "morgen" : $"am {Datum(naechster)}";
+        // krankes Kind bzw. Pflegefall: nicht „ich bin wieder gesund“
+        if (!a.Art.Selbst)
+            return (z.Wahl(new[] { morgen ? "Ab morgen wieder da" : $"Ab {Datum(naechster)} wieder da", "Bin wieder da" }), Brief(s, a.Lehrer, st, z, new[]
+            {
+                a.Art.Id == "kind" ? z.Wahl(new[] { $"mein Kind ist wieder gesund, ich bin {wann} wieder da.", $"die Betreuung ist geregelt, {wann} bin ich wieder in der Schule." })
+                    : $"die Versorgung ist jetzt geregelt, ich bin {wann} wieder da.",
+            }));
         var text = st.Ton switch
         {
             0 => z.Wahl(new[] { $"bin {wann} wieder da.", $"{wann} wieder im Dienst.", $"ab {wann.Replace("am ", "")} wieder an Bord." }),
