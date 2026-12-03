@@ -151,6 +151,8 @@ public sealed partial class HauptFenster
             if (basis == "R" && ziffern.Length >= 3) r.Kurzname = $"{(char)('A' + kopie)}{ziffern[..3]}";
             else { var n = fach[basis] = fach.GetValueOrDefault(basis) + 1; r.Kurzname = $"{basis}{n}"; }
         }
+        // Fächer wie im Vorbild ohne eigene Farben (Spalte „Stundenplan“ im Vertretungsvorschlag weiß mit schwarzer Schrift)
+        foreach (var f in x.Faecher) { f.Hintergrund = 0; f.Vordergrund = 0; }
         // Reihenfolge der Listen wie im Vorbild alphabetisch nach Kürzel (05A, 05B, 05C …)
         var i0 = 0;
         foreach (var k in x.Klassen.OrderBy(k => k.Kurzname, StringComparer.Ordinal)) k.Sortierung = i0++;

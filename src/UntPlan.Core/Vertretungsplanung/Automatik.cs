@@ -55,7 +55,7 @@ public static class Vertretungsautomatik
     {
         var ix = new DatenIndex(d);
         var was = v.Art == VertretungsArt.Pausenaufsicht ? ix.K(ElementTyp.Gang, v.GangId) : $"{ix.KFach(v.FachId)} / {ix.KKlassen(v.NeueKlassenIds)}";
-        return $"{(v.RaumOffen ? "Raum statt" : "Vertreter statt")}: {ix.KLehrer(v.LehrerId)} ({was})  –  {Format.Datum(v.Datum)}, {Vertretungsplan.StundeText(v)}. Std.";
+        return $"{(v.RaumOffen ? "Raum statt" : "Vertreter statt")}: {ix.KLehrer(v.LehrerId)} ({was}), {Format.Datum(v.Datum)}, {Vertretungsplan.StundeText(v)}. Std.";
     }
 
     /// <summary>Automatik ausführen. Liefert die Anzahl bearbeiteter Vertretungen; <paramref name="fortschritt"/> erhält (Zeile, Nummer, Gesamtzahl).</summary>

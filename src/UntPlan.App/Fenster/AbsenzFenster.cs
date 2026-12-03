@@ -845,7 +845,7 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
         }
         catch (Exception ex) when (ex is FormatException or ArgumentOutOfRangeException or OverflowException)
         {
-            meldung = $"Die Eingabe \"{wert}\" ist ungültig.";
+            meldung = $"Die Eingabe „{wert}“ ist ungültig.";
         }
         EntwurfAnzeigen(zeile, a);
         // Meldungen erst nach dem Übernehmen in den Entwurf zeigen – als Hinweis unter der Zelle, ohne Meldungsfenster

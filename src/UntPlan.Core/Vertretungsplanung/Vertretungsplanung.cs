@@ -1524,7 +1524,7 @@ public static class Vertretungen
             return "Vormerkungen aus einer Vertretung oder einem Unterricht können nicht verändert werden.";
         var verplant = d.Vertretungen.Where(x => x.VormerkungId == vm.Id && x.Art != VertretungsArt.Vormerkung).ToList();
         if (verplant.Any(x => x.Art != VertretungsArt.SondereinsatzVormerkung))
-            return "Die Vormerkung ist als Verlegung verplant – Lehrer und Klassen können nicht geändert werden.";
+            return "Die Vormerkung ist als Verlegung verplant. Lehrer und Klassen können nicht geändert werden.";
         var ix = DatenIndex.Fuer(d);
         foreach (var g in verplant.GroupBy(x => (x.Datum, x.Stunde)))
         {
@@ -1735,6 +1735,8 @@ public static class VertretungsVorschlag
     public static List<Kandidat> Berechnen(Schuldatei d, Vertretung v, bool stundenblock = false, bool alleAnzeigen = false, bool dislozierungenIgnorieren = false,
         IReadOnlyCollection<int>? markierteStunden = null)
     {
+        // Lese-Bereich: ein gemeinsamer Index (Zeilen je Lehrkraft, Tagespläne) für alle Kandidaten statt je Kandidat und Zählung neu
+        using var _gi = DatenIndex.Gemeinsam(d);
         var tp = Tagesplan.Berechnen(d, v.Datum);
         var ix = DatenIndex.Fuer(d);
         var e = d.Vertretungseinstellungen.Vorschlag;
@@ -1748,6 +1750,10 @@ public static class VertretungsVorschlag
         var monat = new DateOnly(v.Datum.Year, v.Datum.Month, 1);
         var kennzeichen = Kennzeichen(d, ix, v);
         var bereitschaften = RegelBereitschaften(d, ix);
+        // je Kandidat gleich: Kopplungszeilen je Lehrkraft und Vertreter der Klassen in der Vorwoche einmal bestimmen
+        var zeilenJeLehrer = d.Unterrichte.SelectMany(u => u.Zeilen).Where(z => z.LehrerId.HasValue).ToLookup(z => z.LehrerId!.Value);
+        var vorwoche = d.Vertretungen.Where(x => x.VertreterId.HasValue && x.Datum >= v.Datum.AddDays(-7) && x.Datum < v.Datum && x.KlassenIds.Intersect(klassen).Any())
+            .Select(x => x.VertreterId!.Value).ToHashSet();
         foreach (var l in d.Lehrer.Where(l => !l.Ignorieren && l.Id != v.LehrerId))
         {
             if (stunden.Any(s => Vertretungen.LehrerBelegt(d, tp, l.Id, s, v) != null)) continue;
@@ -1767,11 +1773,12 @@ public static class VertretungsVorschlag
                 k.Zellen = StundenplanFenster(k.TagesZellen, v.Stunde, 3);
             }
             var _mk = Messung.Start("Vorschlag: Klasse/Fach/Vorwoche");
-            k.KenntKlasse = klassen.Count > 0 && d.Unterrichte.Any(u => u.Zeilen.Any(z => z.LehrerId == l.Id &&
-                (e.KlasseAuchFuerKlassenteil ? z.KlassenIds.Intersect(klassen).Any() : klassen.All(z.KlassenIds.Contains))));
+            var eigeneZeilen = zeilenJeLehrer[l.Id];
+            k.KenntKlasse = klassen.Count > 0 && eigeneZeilen.Any(z =>
+                e.KlasseAuchFuerKlassenteil ? z.KlassenIds.Intersect(klassen).Any() : klassen.All(z.KlassenIds.Contains));
             k.Klassenlehrer = d.Klassen.Any(c => klassen.Contains(c.Id) && c.KlassenlehrerIds.Contains(l.Id));
-            k.Fachlehrer = v.FachId is int f && (l.FaecherIds.Contains(f) || d.Unterrichte.Any(u => u.Zeilen.Any(z => z.LehrerId == l.Id && z.FachId == f)));
-            k.Vorwoche = d.Vertretungen.Any(x => x.VertreterId == l.Id && x.Datum >= v.Datum.AddDays(-7) && x.Datum < v.Datum && x.KlassenIds.Intersect(klassen).Any());
+            k.Fachlehrer = v.FachId is int f && (l.FaecherIds.Contains(f) || eigeneZeilen.Any(z => z.FachId == f));
+            k.Vorwoche = vorwoche.Contains(l.Id);
             _mk.Dispose();
             var _mz = Messung.Start("Vorschlag: Zählung");
             var z = Zaehlung.Lehrer(d, l, zVon, zBis);
@@ -2144,7 +2151,7 @@ public static class VertretungsVorschlag
                 {
                     Schritt2 = s2,
                     Randstunde = false,
-                    Beschreibung = $"Schritt 1: {s1.Beschreibung} – Schritt 2: {s2.Beschreibung}",
+                    Beschreibung = $"Schritt 1: {s1.Beschreibung}; Schritt 2: {s2.Beschreibung}",
                 });
             }
         }
@@ -2167,7 +2174,7 @@ public static class VertretungsVorschlag
             foreach (var b in zweite)
             {
                 if (a.Datum == b.Datum && a.Stunde == b.Stunde) continue;
-                res.Add(a with { Schritt2 = b, Schritt2VertretungId = v2.Id, Randstunde = a.Randstunde && b.Randstunde, Beschreibung = $"Schritt 1: {a.Beschreibung} – Schritt 2: {b.Beschreibung}" });
+                res.Add(a with { Schritt2 = b, Schritt2VertretungId = v2.Id, Randstunde = a.Randstunde && b.Randstunde, Beschreibung = $"Schritt 1: {a.Beschreibung}; Schritt 2: {b.Beschreibung}" });
                 if (res.Count >= 400) return res;
             }
         return res;

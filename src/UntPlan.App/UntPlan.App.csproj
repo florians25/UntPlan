@@ -9,7 +9,7 @@
     <AssemblyName>UntPlan</AssemblyName>
     <ApplicationIcon>..\..\build\untplan.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <AssemblyTitle>UntPlan – Stunden- und Vertretungsplanung</AssemblyTitle>
+    <AssemblyTitle>UntPlan Stunden- und Vertretungsplanung</AssemblyTitle>
     <DefineConstants>$(DefineConstants);UNTPLANDESKTOP</DefineConstants>
   </PropertyGroup>
   <ItemGroup>

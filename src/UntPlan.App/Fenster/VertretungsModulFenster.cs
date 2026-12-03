@@ -132,7 +132,7 @@ public sealed class KalenderFenster : MdiFenster
         _texte.Columns.Add(new DataGridViewTextBoxColumn
         {
             Name = "G", HeaderText = "Gültig bis", Width = 70,
-            ToolTipText = "Letzter Tag, an dem der Tagestext gilt (TT.MM.JJJJ) – eine Zahl gilt als Anzahl der Tage",
+            ToolTipText = "Letzter Tag, an dem der Tagestext gilt (TT.MM.JJJJ). Eine Zahl gilt als Anzahl der Tage.",
         });
         var textSpalte = _texte.Columns[_texte.Columns.Add("X", "Tagestext")];
         textSpalte.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
@@ -582,7 +582,7 @@ public sealed class KlausurenFenster : MdiFenster
                 default: return;
             }
         }
-        catch (Exception ex) when (ex is FormatException or ArgumentOutOfRangeException or OverflowException) { BeginInvoke(Neuaufbau); Steuerelemente.Tabellenbedienung.Ungueltig(_g, e.RowIndex, e.ColumnIndex, wert, $"Die Eingabe \"{wert}\" ist ungültig."); return; }
+        catch (Exception ex) when (ex is FormatException or ArgumentOutOfRangeException or OverflowException) { BeginInvoke(Neuaufbau); Steuerelemente.Tabellenbedienung.Ungueltig(_g, e.RowIndex, e.ColumnIndex, wert, $"Die Eingabe „{wert}“ ist ungültig."); return; }
         if (alt is null && k.KlassenIds.Count == 0 && _g.Columns[e.ColumnIndex].Name is not ("K" or "N")) return;
         Aendern(alt is null ? "Klausur anlegen" : "Klausur geändert", AenderungsArt.Vertretung, d =>
         {
@@ -810,7 +810,7 @@ public sealed class VormerkungenFenster : MdiFenster
                 var vtr = D.Vertretungen.FirstOrDefault(x => x.VormerkungId == v.Id && x.Art == VertretungsArt.Vormerkung);
                 var r = _g.Rows.Add(v.Id, v.Offen, v.Stunden, Ix.KFach(v.FachId), string.Join(",", v.LehrerIds.Select(Ix.KLehrer)), Ix.KKlassen(v.KlassenIds), Ix.KRaum(v.RaumId),
                     u?.Statistik ?? "", v.Text, vtr?.Id.ToString() ?? "", v.UnterrichtId?.ToString() ?? "", ArtText(v, D), "",
-                    v.Datum is DateOnly dd ? $"{Format.Datum(dd)} / {v.Stunde}" : "", v.GueltigVon.HasValue || v.GueltigBis.HasValue ? $"{(v.GueltigVon is DateOnly a ? Format.Datum(a) : "")} – {(v.GueltigBis is DateOnly b ? Format.Datum(b) : "")}" : "",
+                    v.Datum is DateOnly dd ? $"{Format.Datum(dd)} / {v.Stunde}" : "", v.GueltigVon.HasValue || v.GueltigBis.HasValue ? $"{(v.GueltigVon is DateOnly a ? Format.Datum(a) : "")} bis {(v.GueltigBis is DateOnly b ? Format.Datum(b) : "")}" : "",
                     string.Join(", ", v.VerplantAm.Select(Format.Datum)));
                 _g.Rows[r].Tag = v;
                 if (v.Offen == 0) _g.Rows[r].DefaultCellStyle.ForeColor = Color.Gray;
@@ -902,7 +902,7 @@ public sealed class VormerkungenFenster : MdiFenster
         switch (spalte)
         {
             case "S":
-                if (!int.TryParse(wert, out var n) || n < 1) { BeginInvoke(Neuaufbau); Steuerelemente.Tabellenbedienung.Ungueltig(_g, e.RowIndex, e.ColumnIndex, wert, $"Die Eingabe \"{wert}\" ist ungültig."); return; }
+                if (!int.TryParse(wert, out var n) || n < 1) { BeginInvoke(Neuaufbau); Steuerelemente.Tabellenbedienung.Ungueltig(_g, e.RowIndex, e.ColumnIndex, wert, $"Die Eingabe „{wert}“ ist ungültig."); return; }
                 if (n < vm.VerplantAm.Count) { Ui.Info($"Die Stundenzahl kann nur bis zur Anzahl der bereits verplanten Stunden ({vm.VerplantAm.Count}) vermindert werden."); BeginInvoke(Neuaufbau); return; }
                 vm.Stunden = n;
                 break;

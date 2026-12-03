@@ -390,7 +390,7 @@ public static class SondereinsatzDialog
                 if (g.Rows[zeile].IsNewRow) zeile = Zeile();
                 g.Rows[zeile].Cells[name].Value = string.Join(",", gewaehlt);
                 Uebertragen(zeile, name);
-            });
+            }, zeilenHoehe: 15);
         }
         Steuerelemente.MehrfachAuswahl.Anbinden(g, z => z.OwningColumn.Name is "L" or "K", MehrfachZeigen);
         bKl.Click += (_, _) =>

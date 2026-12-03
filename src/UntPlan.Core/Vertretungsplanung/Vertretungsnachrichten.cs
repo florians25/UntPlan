@@ -40,7 +40,7 @@ public static class Vertretungsnachrichten
             if (!jeLehrer.TryGetValue(l.Id, out var vs) || vs.Count == 0) continue;
             vs = vs.OrderBy(v => v.Datum).ThenBy(v => v.Stunde).ToList();
             var zeilen = string.Join("\n", vs.Select(v => Ersetzen(e.Zeile, ZeilenWerte(d, ix, v)).Trim()));
-            var datum = von == bis ? Format.Datum(von) : $"{Format.Datum(von)} – {Format.Datum(bis)}";
+            var datum = von == bis ? Format.Datum(von) : $"{Format.Datum(von)} bis {Format.Datum(bis)}";
             var werte = new Dictionary<string, string>
             {
                 ["Name"] = l.VollerName.Length > 0 ? l.VollerName : l.Kurzname, ["Kurzname"] = l.Kurzname, ["Datum"] = datum,

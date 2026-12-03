@@ -218,7 +218,7 @@ public static class Absenzverkuerzung
     }
 
     private static string VertreterText(Schuldatei d, int? vertreterId) =>
-        vertreterId is int v && Kurzname(d, v) is { Length: > 0 } k ? $" – {k} wieder frei" : "";
+        vertreterId is int v && Kurzname(d, v) is { Length: > 0 } k ? $", {k} wieder frei" : "";
 
     private static string Bezeichnung(Massnahmenart a) => a switch
     {

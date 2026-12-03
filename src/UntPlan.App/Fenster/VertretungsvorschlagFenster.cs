@@ -550,7 +550,8 @@ public sealed class VertretungsvorschlagFenster : MdiFenster
         var pause = v.Art == VertretungsArt.Pausenaufsicht;
         _block.Enabled = !pause && VertretungsVorschlag.Block(D, v).Count > 1;
         _disloz.Enabled = !pause && VertretungsVorschlag.DislozierungenDefiniert(D);
-        _dauer.Enabled = !pause && v.UnterrichtId.HasValue;
+        // Dauervertretung nur, wenn die Absenz in eine Folgewoche reicht (sonst gibt es keine weitere Stunde dieses Unterrichts zu übernehmen)
+        _dauer.Enabled = !pause && v.UnterrichtId.HasValue && v.AbwesenheitId is int aid && D.Abwesenheiten.FirstOrDefault(a => a.Id == aid) is { } abs && abs.Bis >= v.Datum.AddDays(7);
         if (pause)
         {
             PausenVorschlag(v);

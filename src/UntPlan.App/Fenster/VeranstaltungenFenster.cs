@@ -630,7 +630,7 @@ public sealed class VeranstaltungenFenster : MdiFenster
         {
             NachZellwechsel(Neuaufbau);
             Steuerelemente.Tabellenbedienung.Ungueltig(_g, e.RowIndex, e.ColumnIndex, wert,
-                ex is FormatException { Message: { Length: > 0 } m } && !m.StartsWith("Input") && !m.StartsWith("The input") ? m : $"Die Eingabe \"{wert}\" ist ungültig.");
+                ex is FormatException { Message: { Length: > 0 } m } && !m.StartsWith("Input") && !m.StartsWith("The input") ? m : $"Die Eingabe „{wert}“ ist ungültig.");
             return;
         }
         if (alt is null && string.IsNullOrWhiteSpace(v.Text) && v.KlassenIds.Count == 0 && v.KlassenteilIds.Count == 0 && v.LehrerIds.Count == 0) return;

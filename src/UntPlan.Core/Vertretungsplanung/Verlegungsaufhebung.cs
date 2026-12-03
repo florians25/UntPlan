@@ -261,7 +261,7 @@ public static class Verlegungsaufhebung
         var fach = (v.VertretungsfachId ?? v.FachId) is int f ? d.Faecher.FirstOrDefault(x => x.Id == f)?.Kurzname ?? "" : "";
         var text = $"{Tag(v.Datum)} {v.Stunde}. Std. {klassen} {fach}".TrimEnd();
         if (v.VonDatum is DateOnly von) text += $" (von {Tag(von)} {v.VonStunde}. Std.)";
-        else if (v.Art is VertretungsArt.Sondereinsatz or VertretungsArt.SondereinsatzVormerkung && v.Text.Length > 0) text += $" – {v.Text}";
+        else if (v.Art is VertretungsArt.Sondereinsatz or VertretungsArt.SondereinsatzVormerkung && v.Text.Length > 0) text += $": {v.Text}";
         return text;
     }
 
