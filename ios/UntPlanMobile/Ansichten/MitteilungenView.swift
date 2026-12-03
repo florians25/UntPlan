@@ -54,6 +54,9 @@ struct MitteilungenView: View {
     @State private var pfad: [Int] = []
     /// Liste wird (neu) geladen – Ladebalken unter der Kopfzeile
     @State private var laedt = false
+    /// Wischgeste „Löschen“: Rückfrage vor dem Löschen
+    @State private var loeschenFrage: Mitteilung? = nil
+    @FocusState private var sucheFokus: Bool
 
     private var gefiltert: [Mitteilung] {
         guard !suche.isEmpty else { return liste }
@@ -74,10 +77,6 @@ struct MitteilungenView: View {
         NavigationStack(path: $pfad) {
             VStack(spacing: 0) {
                 kopf
-                if sucheOffen {
-                    Suchleiste(text: $suche, platzhalter: "Mitteilungen durchsuchen")
-                        .transition(.opacity)
-                }
                 inhalt
             }
             .background(Farben.leiste.ignoresSafeArea())
@@ -87,7 +86,8 @@ struct MitteilungenView: View {
                 if let m = liste.first(where: { $0.id == id }) {
                     MitteilungDetailView(mitteilung: m, gesendet: ordner != .eingang, gelesen: { gelesenMarkiert($0) },
                                          antworten: { vorlage in verfassen = vorlage },
-                                         geloescht: { entfernt($0) })
+                                         geloescht: { entfernt($0) },
+                                         ungelesen: { ungelesenMarkiert($0) })
                         .environmentObject(zustand)
                 } else {
                     ContentUnavailableView("Mitteilung nicht gefunden", systemImage: "envelope")
@@ -100,6 +100,13 @@ struct MitteilungenView: View {
                 }
                 .environmentObject(zustand)
             }
+            .confirmationDialog("Mitteilung löschen?", isPresented: Binding(get: { loeschenFrage != nil }, set: { if !$0 { loeschenFrage = nil } }),
+                                titleVisibility: .visible, presenting: loeschenFrage) { m in
+                Button(ordner == .entwuerfe ? "Entwurf löschen" : "Löschen", role: .destructive) { Task { await loeschen(m) } }
+                Button("Abbrechen", role: .cancel) {}
+            } message: { m in
+                Text(m.betreff.isEmpty ? "(ohne Betreff)" : m.betreff)
+            }
         }
     }
 
@@ -110,16 +117,24 @@ struct MitteilungenView: View {
     private var kopf: some View {
         VStack(alignment: .leading, spacing: 21.5) {
             ZStack {
-                Text("Mitteilungen")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(Self.titelFarbe)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
+                if !sucheOffen {
+                    Text("Mitteilungen")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(Self.titelFarbe)
+                        .lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
+                        .transition(.opacity)
+                }
                 HStack(spacing: 12) {
-                    KontoMenue {
-                        Glasrund { KontoSymbol() }
+                    if sucheOffen {
+                        suchfeld
+                            .transition(.opacity)
+                    } else {
+                        KontoMenue {
+                            Glasrund { KontoSymbol() }
+                        }
+                        Spacer(minLength: 8)
                     }
-                    Spacer(minLength: 8)
                     sucheKnopf
                     neuKnopf
                 }
@@ -136,17 +151,43 @@ struct MitteilungenView: View {
         }
     }
 
-    /// Suche: runder Glasknopf mit Lupe (Glyphe ≈ 20,5 pt); blendet das Suchfeld ein bzw. aus.
+    /// Suchfeld an Stelle von Kontoknopf und Titel (Vorlage, 3 px/pt): Kapsel 44 pt hoch bis 12 pt vor den X-Knopf,
+    /// Lupe 13 pt vom linken Rand, Platzhalter „Inhalt oder Person suchen“ 17 pt; filtert die Liste beim Tippen.
+    private var suchfeld: some View {
+        HStack(spacing: 11) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 18, weight: .regular))
+                .foregroundStyle(Farben.tinte)
+                .accessibilityHidden(true)
+            TextField("Inhalt oder Person suchen", text: $suche)
+                .font(.system(size: 17))
+                .foregroundStyle(Farben.tinte)
+                .tint(Farben.akzent)
+                .focused($sucheFokus)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+        }
+        .padding(.leading, 13)
+        .padding(.trailing, 14)
+        .frame(maxWidth: .infinity, minHeight: Detailmass.knopf, maxHeight: Detailmass.knopf)
+        .liquidGlas(Capsule())
+        .contentShape(Capsule())
+        .onTapGesture { sucheFokus = true }
+    }
+
+    /// Suche: runder Glasknopf mit Lupe (Glyphe ≈ 20,5 pt); geöffnet wird daraus der X-Knopf, der die Suche schließt.
     private var sucheKnopf: some View {
         Button {
             withAnimation(.easeOut(duration: 0.2)) {
                 sucheOffen.toggle()
                 if !sucheOffen { suche = "" }
             }
+            sucheFokus = sucheOffen
         } label: {
             Glasrund {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 19, weight: .regular))
+                Image(systemName: sucheOffen ? "xmark" : "magnifyingglass")
+                    .font(.system(size: sucheOffen ? 20 : 19, weight: .regular))
                     .foregroundStyle(Farben.tinte)
             }
         }
@@ -222,7 +263,11 @@ struct MitteilungenView: View {
             }
             ForEach(gefiltert) { m in
                 Button {
-                    pfad.append(m.id)
+                    if ordner == .entwuerfe {
+                        verfassen = Verfassen.ausEntwurf(m, kollegium: zustand.istKollegium)
+                    } else {
+                        pfad.append(m.id)
+                    }
                 } label: {
                     Mitteilungszeile(mitteilung: m, gesendet: ordner != .eingang)
                         .contentShape(Rectangle())
@@ -232,9 +277,39 @@ struct MitteilungenView: View {
                 .listRowBackground(Farben.flaeche)
                 .listRowSeparatorTint(Farben.trennlinie)
                 .alignmentGuide(.listRowSeparatorLeading) { _ in Mitteilungszeile.textLinks }
-                .swipeActions(edge: .trailing) {
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button {
+                        loeschenFrage = m
+                    } label: {
+                        Label("Löschen", systemImage: "trash")
+                    }
+                    .tint(Farben.entfallRand)
+                }
+                .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                    if ordner == .eingang {
+                        Button {
+                            Task { await gelesenUmschalten(m) }
+                        } label: {
+                            if m.ungelesen {
+                                Label("Gelesen", systemImage: "envelope.open")
+                            } else {
+                                Label("Ungelesen", systemImage: "envelope.badge")
+                            }
+                        }
+                        .tint(Color(hexWert: 0x4E7FA8))
+                    }
+                }
+                .contextMenu {
+                    if ordner == .eingang {
+                        Button {
+                            Task { await gelesenUmschalten(m) }
+                        } label: {
+                            Label(m.ungelesen ? "Als gelesen markieren" : "Als ungelesen markieren",
+                                  systemImage: m.ungelesen ? "envelope.open" : "envelope.badge")
+                        }
+                    }
                     Button(role: .destructive) {
-                        Task { await loeschen(m) }
+                        loeschenFrage = m
                     } label: {
                         Label("Löschen", systemImage: "trash")
                     }
@@ -283,6 +358,29 @@ struct MitteilungenView: View {
         if let i = liste.firstIndex(where: { $0.id == id }), liste[i].gelesen == nil {
             liste[i].gelesen = Datumsformat.iso(Date())
             zustand.ungelesen = max(0, zustand.ungelesen - 1)
+        }
+    }
+
+    /// Im Detail als ungelesen markiert: Liste und Zähler anpassen.
+    private func ungelesenMarkiert(_ id: Int) {
+        if let i = liste.firstIndex(where: { $0.id == id }), liste[i].gelesen != nil {
+            liste[i].gelesen = nil
+            zustand.ungelesen += 1
+        }
+    }
+
+    /// Wischgeste: gelesen bzw. ungelesen markieren.
+    private func gelesenUmschalten(_ m: Mitteilung) async {
+        do {
+            if m.ungelesen {
+                try await zustand.api.alsGelesenMarkieren(m.id)
+                gelesenMarkiert(m.id)
+            } else {
+                try await zustand.api.alsUngelesenMarkieren(m.id)
+                ungelesenMarkiert(m.id)
+            }
+        } catch {
+            if let text = zustand.fehlertext(error) { fehler = text }
         }
     }
 
@@ -430,6 +528,7 @@ struct MitteilungDetailView: View {
     let gelesen: (Int) -> Void
     let antworten: (Verfassen) -> Void
     let geloescht: (Int) -> Void
+    var ungelesen: (Int) -> Void = { _ in }
     @EnvironmentObject var zustand: AppZustand
     @Environment(\.dismiss) private var zurueck
     /// Vollständige Mitteilung aus GET /mitteilungen/{id} (nil = Eintrag der Liste)
@@ -440,8 +539,12 @@ struct MitteilungDetailView: View {
     @State private var loeschenFragen = false
     @State private var bestaetigt: String? = nil
     @State private var arbeitet = false
+    @State private var lesestatusOffen = false
 
     private var m: Mitteilung { detail ?? mitteilung }
+
+    /// „Allen antworten“ nur bei mehreren Empfänger*innen.
+    private var darfAllenAntworten: Bool { darfAntworten && m.empfaenger.count > 1 }
 
     private var darfAntworten: Bool { !gesendet && m.darfAntworten && m.absenderId != 0 }
 
@@ -521,6 +624,11 @@ struct MitteilungDetailView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .quickLookPreview($vorschau)
+        .sheet(isPresented: $lesestatusOffen) {
+            LesestatusView(mitteilungId: m.id)
+                .environmentObject(zustand)
+                .presentationDetents([.medium, .large])
+        }
         .confirmationDialog("Mitteilung löschen?", isPresented: $loeschenFragen, titleVisibility: .visible) {
             Button("Löschen", role: .destructive) { Task { await loeschen() } }
             Button("Abbrechen", role: .cancel) {}
@@ -585,7 +693,7 @@ struct MitteilungDetailView: View {
         }
     }
 
-    /// Glasgruppe unten rechts: Antworten (nur wenn erlaubt) und Löschen.
+    /// Glasgruppe unten rechts: Antworten (nur wenn erlaubt), weitere Aktionen und Löschen.
     private var aktionen: some View {
         Glasgruppe {
             if darfAntworten {
@@ -593,18 +701,75 @@ struct MitteilungDetailView: View {
                     Task { await antworte() }
                 }
             }
+            Menu {
+                if darfAllenAntworten {
+                    Button {
+                        Task { await antworte(alle: true) }
+                    } label: {
+                        Label("Allen antworten", systemImage: "arrowshape.turn.up.left.2")
+                    }
+                }
+                Button {
+                    Task { await weiterleiten() }
+                } label: {
+                    Label("Weiterleiten", systemImage: "arrowshape.turn.up.right")
+                }
+                if gesendet {
+                    Button {
+                        lesestatusOffen = true
+                    } label: {
+                        Label("Gelesen von", systemImage: "checkmark.circle")
+                    }
+                } else {
+                    Button {
+                        Task { await alsUngelesen() }
+                    } label: {
+                        Label("Als ungelesen markieren", systemImage: "envelope.badge")
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 22, weight: .light))
+                    .foregroundStyle(Self.weiss)
+                    .frame(width: 54, height: 48)
+                    .contentShape(Rectangle())
+            }
+            .tint(Color.primary)
+            .accessibilityLabel("Weitere Aktionen")
             Glasgruppenknopf(symbol: "trash", text: "Löschen", farbe: Self.weiss) {
                 loeschenFragen = true
             }
         }
     }
 
-    private func antworte() async {
+    /// Weiterleiten: der Server legt einen Entwurf „WG: …“ mit den Anhängen an, der im Editor (erst Empfänger wählen) weitergeht.
+    private func weiterleiten() async {
+        arbeitet = true
+        defer { arbeitet = false }
+        do {
+            let entwurf = try await zustand.api.weiterleiten(m.id)
+            antworten(Verfassen.ausEntwurf(entwurf, kollegium: zustand.istKollegium, weiterleiten: true))
+        } catch {
+            fehler = zustand.fehlertext(error) ?? "Die Mitteilung konnte nicht weitergeleitet werden."
+        }
+    }
+
+    private func alsUngelesen() async {
+        do {
+            try await zustand.api.alsUngelesenMarkieren(m.id)
+            ungelesen(m.id)
+            zurueck()
+        } catch {
+            fehler = zustand.fehlertext(error)
+        }
+    }
+
+    private func antworte(alle: Bool = false) async {
         arbeitet = true
         defer { arbeitet = false }
         var start = Verfassen(typ: .antwort)
         start.antwortAuf = m.id
-        if let v = try? await zustand.api.antwortvorlage(m.id) {
+        if let v = try? await zustand.api.antwortvorlage(m.id, alle: alle) {
             start.empfaenger = v.empfaenger
             start.betreff = v.betreff
             start.text = v.text
@@ -655,6 +820,89 @@ struct MitteilungDetailView: View {
             vorschau = datei
         } catch {
             fehler = zustand.fehlertext(error) ?? "Der Anhang konnte nicht geladen werden."
+        }
+    }
+}
+
+/// Gesendete Mitteilung: wer hat gelesen bzw. bestätigt (nur für den Absender).
+struct LesestatusView: View {
+    let mitteilungId: Int
+    @EnvironmentObject var zustand: AppZustand
+    @Environment(\.dismiss) private var schliessen
+    @State private var daten: Lesestatusliste? = nil
+    @State private var fehler: String? = nil
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let fehler {
+                    Fehlerhinweis(text: fehler)
+                        .listRowBackground(Color.clear)
+                }
+                if let daten {
+                    Section {
+                        LabeledContent("Empfänger*innen", value: "\(daten.anzahl)")
+                        LabeledContent("Gelesen", value: "\(daten.gelesen)")
+                        LabeledContent("Lesen bestätigt", value: "\(daten.bestaetigt)")
+                    }
+                    Section {
+                        ForEach(daten.empfaenger) { e in
+                            HStack(alignment: .firstTextBaseline) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(e.name.isEmpty ? "Unbekannt" : e.name)
+                                    if !e.rolle.isEmpty {
+                                        Text(e.rolle)
+                                            .font(.footnote)
+                                            .foregroundStyle(Farben.gedaempft)
+                                    }
+                                }
+                                Spacer(minLength: 8)
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    if let b = e.bestaetigt, !b.isEmpty {
+                                        Label("Bestätigt", systemImage: "checkmark.circle.fill")
+                                            .foregroundStyle(Color(hexWert: 0x2E9D63))
+                                        Text(mitteilungsdatumLang(b))
+                                            .font(.footnote)
+                                            .foregroundStyle(Farben.gedaempft)
+                                    } else if let g = e.gelesen, !g.isEmpty {
+                                        Label("Gelesen", systemImage: "envelope.open")
+                                        Text(mitteilungsdatumLang(g))
+                                            .font(.footnote)
+                                            .foregroundStyle(Farben.gedaempft)
+                                    } else {
+                                        Text("Ungelesen")
+                                            .foregroundStyle(Farben.gedaempft)
+                                    }
+                                }
+                                .font(.subheadline)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                } else if fehler == nil {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                }
+            }
+            .navigationTitle("Gelesen von")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fertig") { schliessen() }
+                }
+            }
+            .refreshable { await laden() }
+            .task { await laden() }
+        }
+    }
+
+    private func laden() async {
+        do {
+            daten = try await zustand.api.lesestatus(mitteilungId)
+            fehler = nil
+        } catch {
+            fehler = zustand.fehlertext(error) ?? "Der Lesestatus konnte nicht geladen werden."
         }
     }
 }

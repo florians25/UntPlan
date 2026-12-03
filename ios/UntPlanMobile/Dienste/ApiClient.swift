@@ -206,6 +206,26 @@ final class ApiClient: @unchecked Sendable {
         let _: OkAntwort = try await anfrage("DELETE", "/mitteilungen/\(id)")
     }
 
+    /// POST /mitteilungen/{id}/ungelesen – wieder als ungelesen markieren.
+    func alsUngelesenMarkieren(_ id: Int) async throws {
+        let _: OkAntwort = try await anfrage("POST", "/mitteilungen/\(id)/ungelesen")
+    }
+
+    /// POST /mitteilungen/{id}/weiterleiten – legt einen Entwurf „WG: …“ mit den Anhängen an.
+    func weiterleiten(_ id: Int) async throws -> Mitteilung {
+        try await anfrage("POST", "/mitteilungen/\(id)/weiterleiten")
+    }
+
+    /// DELETE /mitteilungen/anhaenge/{id} – Anhang eines eigenen Entwurfs entfernen.
+    func anhangEntfernen(_ id: Int) async throws {
+        let _: OkAntwort = try await anfrage("DELETE", "/mitteilungen/anhaenge/\(id)")
+    }
+
+    /// GET /mitteilungen/{id}/lesebestaetigungen – Lesestatus der Empfänger*innen (nur Absender).
+    func lesestatus(_ id: Int) async throws -> Lesestatusliste {
+        try await anfrage("GET", "/mitteilungen/\(id)/lesebestaetigungen")
+    }
+
     func profil() async throws -> Profil {
         try await anfrage("GET", "/profil")
     }

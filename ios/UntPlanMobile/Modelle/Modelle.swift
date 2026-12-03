@@ -1087,10 +1087,17 @@ struct Mitteilung: Decodable, Identifiable, Sendable {
     var absenderRolle: String
     /// Kürzel des Absenders (fehlt das Feld: aus dem Namen „Name (KÜR)“ bzw. der Name selbst).
     var absenderKuerzelFeld: String
+    /// Entwurf: gewählte Empfänger als Kennungen (z. B. „benutzer:12“, „liste:3“).
+    var entwurfEmpfaenger: [String]
+    /// Gesendet: Zahl der Empfänger*innen, davon gelesen bzw. bestätigt.
+    var anzahl: Int
+    var gelesenAnzahl: Int
+    var bestaetigtAnzahl: Int
 
     enum CodingKeys: String, CodingKey {
         case id, absenderId, absender, betreff, text, erstellt, wichtig, gelesen, empfaenger, anhaenge, lesebestaetigung, bestaetigt
         case antwortErlaubt, darfAntworten, antwortAuf, empfaengerText, absenderRolle, absenderKuerzel
+        case entwurfEmpfaenger, anzahl, gelesenAnzahl, bestaetigtAnzahl
     }
 
     init(from decoder: Decoder) throws {
@@ -1115,6 +1122,10 @@ struct Mitteilung: Decodable, Identifiable, Sendable {
         empfaengerText = c.text(.empfaengerText)
         absenderRolle = c.text(.absenderRolle)
         absenderKuerzelFeld = c.text(.absenderKuerzel)
+        entwurfEmpfaenger = c.texte(.entwurfEmpfaenger)
+        anzahl = c.zahl(.anzahl) ?? 0
+        gelesenAnzahl = c.zahl(.gelesenAnzahl) ?? 0
+        bestaetigtAnzahl = c.zahl(.bestaetigtAnzahl) ?? 0
     }
 
     var ungelesen: Bool { gelesen == nil }
@@ -2129,6 +2140,45 @@ struct Mitteilungsliste: Decodable, Identifiable, Hashable, Sendable {
         id = c.text(.id)
         name = c.text(.name)
         mitglieder = c.texte(.mitglieder)
+    }
+}
+
+/// Lesestatus einer Empfängerin bzw. eines Empfängers (GET /mitteilungen/{id}/lesebestaetigungen, nur Absender).
+struct Lesestatus: Decodable, Identifiable, Sendable {
+    var benutzerId: Int
+    var name: String
+    var rolle: String
+    var gelesen: String?
+    var bestaetigt: String?
+    var id: Int { benutzerId }
+
+    enum CodingKeys: String, CodingKey { case benutzerId, name, rolle, gelesen, bestaetigt }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        benutzerId = c.zahl(.benutzerId) ?? 0
+        name = c.text(.name)
+        rolle = c.text(.rolle)
+        gelesen = c.textOderNil(.gelesen)
+        bestaetigt = c.textOderNil(.bestaetigt)
+    }
+}
+
+/// Antwort von GET /mitteilungen/{id}/lesebestaetigungen.
+struct Lesestatusliste: Decodable, Sendable {
+    var anzahl: Int
+    var gelesen: Int
+    var bestaetigt: Int
+    var empfaenger: [Lesestatus]
+
+    enum CodingKeys: String, CodingKey { case anzahl, gelesen, bestaetigt, empfaenger }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        anzahl = c.zahl(.anzahl) ?? 0
+        gelesen = c.zahl(.gelesen) ?? 0
+        bestaetigt = c.zahl(.bestaetigt) ?? 0
+        empfaenger = c.liste(.empfaenger)
     }
 }
 
