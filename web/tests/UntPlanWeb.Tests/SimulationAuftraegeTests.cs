@@ -37,27 +37,42 @@ public class SimulationAuftraegeTests
     {
         var (s, sim, admin) = await StartenAsync();
         await using var _ = s;
-        // Fortschritt: Tage, bearbeitete Tage, aktueller Tag
-        var tage = new HashSet<string>();
+        // Fortschritt: Tage, bearbeitete Tage, aktueller Tag (jeder bearbeitete Tag wird gemeldet, ohne Abfragen im Takt)
+        var tage = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var aktuell = new System.Collections.Concurrent.ConcurrentBag<string>();
+        sim.TagBearbeitet = (auftrag, tag) => { if (auftrag == "nachpflegen") { tage.Add(tag); aktuell.Add(sim.Nachpflegestatus.Tag); } };
         var st = sim.NachpflegenStarten(admin, new DateOnly(2026, 9, 2), new DateOnly(2026, 10, 14));
         Assert.True(st.Laeuft);
-        await WartenAsync(() => { if (sim.Nachpflegestatus.Tag.Length > 0) tage.Add(sim.Nachpflegestatus.Tag); return !sim.Nachpflegestatus.Laeuft; });
+        await WartenAsync(() => !sim.Nachpflegestatus.Laeuft);
         var np = sim.Nachpflegestatus;
         Assert.Equal("", np.Fehler);
         Assert.False(np.Abgebrochen);
         Assert.True(np.Tage > 20);
         Assert.Equal(np.Tage, np.Fertig);
-        Assert.True(tage.Count > 1, "der aktuelle Tag wird laufend gemeldet");
+        Assert.Equal(np.Tage, tage.Distinct().Count());
+        // der aktuelle Tag steht während der Bearbeitung im Status
+        Assert.Equal(tage.OrderBy(x => x), aktuell.OrderBy(x => x));
 
-        // Abbrechen: nach dem aktuellen Tag, bereits bearbeitete Tage bleiben
+        // Abbrechen: nach dem aktuellen Tag, bereits bearbeitete Tage bleiben. Der Auftrag hält nach dem ersten Tag an, bis der Abbruch
+        // über die Schnittstelle angekommen ist (kein Wettlauf zwischen Abbrechen und dem nächsten Tag)
+        using var ersterTag = new SemaphoreSlim(0);
+        using var weiter = new SemaphoreSlim(0);
+        sim.TagBearbeitet = (auftrag, _) =>
+        {
+            if (auftrag != "nachbessern" || sim.Nachbesserungsstatus.Fertig != 1) return;
+            ersterTag.Release();
+            weiter.Wait(TimeSpan.FromSeconds(120));
+        };
         var api = await s.AlsAsync("admin");
         await api.PostAsJsonAsync("/api/app/admin/simulation/nachbessern", new { von = "2026-09-02", bis = "2027-07-16" });
-        await WartenAsync(() => sim.Nachbesserungsstatus.Fertig >= 1 || !sim.Nachbesserungsstatus.Laeuft);
+        Assert.True(await ersterTag.WaitAsync(TimeSpan.FromSeconds(120)), "erster Tag nicht bearbeitet");
         Assert.True((await api.PostAsync("/api/app/admin/simulation/nachbessern/abbrechen", null)).IsSuccessStatusCode);
+        weiter.Release();
         await WartenAsync(() => !sim.Nachbesserungsstatus.Laeuft);
+        sim.TagBearbeitet = null;
         var nb = sim.Nachbesserungsstatus;
         Assert.True(nb.Abgebrochen);
-        Assert.True(nb.Fertig >= 1 && nb.Fertig < nb.Tage, $"{nb.Fertig} von {nb.Tage}");
+        Assert.True(nb.Fertig == 1 && nb.Fertig < nb.Tage, $"{nb.Fertig} von {nb.Tage}");
         Assert.Equal("", nb.Fehler);
         var status = await Testserver.JsonAsync(await api.GetAsync("/api/app/admin/simulation"));
         Assert.True(status["nachbessern"]!["abgebrochen"]!.GetValue<bool>());

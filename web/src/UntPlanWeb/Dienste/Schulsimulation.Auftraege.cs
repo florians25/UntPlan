@@ -12,6 +12,12 @@ public sealed partial class Schulsimulation
     private const string AuftragsSchluessel = "simulation.auftraege";
     private readonly SemaphoreSlim _auftrag = new(1, 1);
     private string _auftragName = "";
+    /// <summary>
+    /// Nach jedem bearbeiteten Tag eines Auftrags (Nachpflegen bzw. Nachbessern; Auftrag, Tag), außerhalb der Sperre des Minutenlaufs. Für Tests,
+    /// die Fortschritt und Abbrechen ohne Wartezeiten prüfen; im Betrieb nicht gesetzt.
+    /// </summary>
+    public Action<string, string>? TagBearbeitet { get; set; }
+
     private CancellationTokenSource? _abbruchNachpflegen;
     private CancellationTokenSource? _abbruchNachbessern;
     private bool _auftraegeGeladen;
