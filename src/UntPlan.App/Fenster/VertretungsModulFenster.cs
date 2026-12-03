@@ -132,7 +132,7 @@ public sealed class KalenderFenster : MdiFenster
         _texte.Columns.Add(new DataGridViewTextBoxColumn
         {
             Name = "G", HeaderText = "Gültig bis", Width = 70,
-            ToolTipText = "Letzter Tag, an dem der Tagestext gilt (TT.MM.JJJJ) – eine Zahl gilt als Anzahl der Tage",
+            ToolTipText = "Letzter Tag, an dem der Tagestext gilt (TT.MM.JJJJ). Eine Zahl gilt als Anzahl der Tage.",
         });
         var textSpalte = _texte.Columns[_texte.Columns.Add("X", "Tagestext")];
         textSpalte.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
@@ -810,7 +810,7 @@ public sealed class VormerkungenFenster : MdiFenster
                 var vtr = D.Vertretungen.FirstOrDefault(x => x.VormerkungId == v.Id && x.Art == VertretungsArt.Vormerkung);
                 var r = _g.Rows.Add(v.Id, v.Offen, v.Stunden, Ix.KFach(v.FachId), string.Join(",", v.LehrerIds.Select(Ix.KLehrer)), Ix.KKlassen(v.KlassenIds), Ix.KRaum(v.RaumId),
                     u?.Statistik ?? "", v.Text, vtr?.Id.ToString() ?? "", v.UnterrichtId?.ToString() ?? "", ArtText(v, D), "",
-                    v.Datum is DateOnly dd ? $"{Format.Datum(dd)} / {v.Stunde}" : "", v.GueltigVon.HasValue || v.GueltigBis.HasValue ? $"{(v.GueltigVon is DateOnly a ? Format.Datum(a) : "")} – {(v.GueltigBis is DateOnly b ? Format.Datum(b) : "")}" : "",
+                    v.Datum is DateOnly dd ? $"{Format.Datum(dd)} / {v.Stunde}" : "", v.GueltigVon.HasValue || v.GueltigBis.HasValue ? $"{(v.GueltigVon is DateOnly a ? Format.Datum(a) : "")} bis {(v.GueltigBis is DateOnly b ? Format.Datum(b) : "")}" : "",
                     string.Join(", ", v.VerplantAm.Select(Format.Datum)));
                 _g.Rows[r].Tag = v;
                 if (v.Offen == 0) _g.Rows[r].DefaultCellStyle.ForeColor = Color.Gray;

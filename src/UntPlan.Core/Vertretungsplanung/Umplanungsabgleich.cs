@@ -193,7 +193,7 @@ public static class Umplanungsabgleich
         var vorher = erg.Uebertragen.Where(Bearbeitet).ToList();
         foreach (var t in tage.OrderBy(x => x)) Vertretungen.Aktualisieren(d, t);
         foreach (var v in vorher.Where(v => !d.Vertretungen.Contains(v)))
-            erg.Hinweise.Add($"{Format.Datum(v.Datum)} {v.Stunde}. Std. U-Nr. {v.UnterrichtId}: Vertretung entfällt – die Ursache (z. B. Absenz) besteht zur neuen Zeit nicht mehr.");
+            erg.Hinweise.Add($"{Format.Datum(v.Datum)} {v.Stunde}. Std. U-Nr. {v.UnterrichtId}: Vertretung entfällt, die Ursache (z. B. Absenz) besteht zur neuen Zeit nicht mehr.");
         return erg;
     }
 

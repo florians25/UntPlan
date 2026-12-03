@@ -527,7 +527,7 @@ public sealed partial class HauptFenster
             foreach (var p in AppZustand.D.Perioden.OrderBy(x => x.Von))
             {
                 var id = p.Id;
-                var it = new ToolStripMenuItem($"{p.Name}  ({Format.Datum(p.Von)} – {Format.Datum(Core.Module.Perioden.Ende(AppZustand.D, p))}){(p.Fixiert ? "  fixiert" : "")}") { Checked = p.Id == AppZustand.D.AktivePeriodeId };
+                var it = new ToolStripMenuItem($"{p.Name}  ({Format.Datum(p.Von)} bis {Format.Datum(Core.Module.Perioden.Ende(AppZustand.D, p))}){(p.Fixiert ? "  fixiert" : "")}") { Checked = p.Id == AppZustand.D.AktivePeriodeId };
                 it.Click += (_, _) => AppZustand.Doc.Aendern("Periode aktivieren", AenderungsArt.Alles, d => d.AktivePeriodeId = id);
                 cm.Items.Add(it);
             }

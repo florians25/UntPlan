@@ -222,6 +222,9 @@ public static class BegruessungDialog
             AppZustand.Einstellungen.Speichern();
         };
         f.AcceptButton = offen;
+        // Esc schließt die Begrüßung wie jeden Dialog (ohne Datei zu öffnen)
+        f.KeyPreview = true;
+        f.KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) { e.Handled = true; f.Close(); } };
         f.ShowDialog(owner);
     }
 }
