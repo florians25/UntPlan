@@ -582,7 +582,7 @@ public sealed class KlausurenFenster : MdiFenster
                 default: return;
             }
         }
-        catch (Exception ex) when (ex is FormatException or ArgumentOutOfRangeException or OverflowException) { BeginInvoke(Neuaufbau); Steuerelemente.Tabellenbedienung.Ungueltig(_g, e.RowIndex, e.ColumnIndex, wert, $"Die Eingabe \"{wert}\" ist ungültig."); return; }
+        catch (Exception ex) when (ex is FormatException or ArgumentOutOfRangeException or OverflowException) { BeginInvoke(Neuaufbau); Steuerelemente.Tabellenbedienung.Ungueltig(_g, e.RowIndex, e.ColumnIndex, wert, $"Die Eingabe „{wert}“ ist ungültig."); return; }
         if (alt is null && k.KlassenIds.Count == 0 && _g.Columns[e.ColumnIndex].Name is not ("K" or "N")) return;
         Aendern(alt is null ? "Klausur anlegen" : "Klausur geändert", AenderungsArt.Vertretung, d =>
         {
@@ -902,7 +902,7 @@ public sealed class VormerkungenFenster : MdiFenster
         switch (spalte)
         {
             case "S":
-                if (!int.TryParse(wert, out var n) || n < 1) { BeginInvoke(Neuaufbau); Steuerelemente.Tabellenbedienung.Ungueltig(_g, e.RowIndex, e.ColumnIndex, wert, $"Die Eingabe \"{wert}\" ist ungültig."); return; }
+                if (!int.TryParse(wert, out var n) || n < 1) { BeginInvoke(Neuaufbau); Steuerelemente.Tabellenbedienung.Ungueltig(_g, e.RowIndex, e.ColumnIndex, wert, $"Die Eingabe „{wert}“ ist ungültig."); return; }
                 if (n < vm.VerplantAm.Count) { Ui.Info($"Die Stundenzahl kann nur bis zur Anzahl der bereits verplanten Stunden ({vm.VerplantAm.Count}) vermindert werden."); BeginInvoke(Neuaufbau); return; }
                 vm.Stunden = n;
                 break;
