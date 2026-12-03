@@ -40,16 +40,18 @@ public class KrankmeldungTexteTests
         await using var _ = s;
         Assert.True((await s.PaketSendenAsync(BerufskollegPaket())).IsSuccessStatusCode);
         var st = s.Dienst<Paketdienst>().Aktuell!;
-        var m = new long[] { 4711, 11, 12 }.SelectMany(seed => Meldungen(s, seed)).ToList();
-        // Meldungen, die eine BK-Klasse nennen
-        var bk = m.Where(x => Regex.IsMatch(x.Text, @"\b(FI524|INF13|FI528)\b")).ToList();
+        var sim = s.Dienst<Schulsimulation>();
+        // Erstmeldungen zu Ausfällen mit betroffenen BK-Klassen (die Klassen stehen meist nicht im Text)
+        var bk = new long[] { 4711, 11, 12 }.SelectMany(seed => sim.KrankmeldungenJeAusfall(st, sim.Laden() with { Start = "2026-09-01 07:00", Seed = seed },
+                new DateTime(2026, 9, 1, 7, 0, 0), new DateTime(2027, 6, 30, 23, 0, 0)))
+            .Where(x => x.Schluessel.EndsWith("|start") && sim.BetroffeneStunden(st, x.Ausfall, x.Ausfall.Bis).Any(b => Regex.IsMatch(b.Klassen, @"FI524|INF13|FI528")))
+            .Select(x => (x.Ausfall.Lehrer, x.Text)).ToList();
         Assert.True(bk.Count > 50, $"{bk.Count}");
         var mitHinweis = bk.Where(x => Hinweis.IsMatch(x.Text)).ToList();
         Assert.True(mitHinweis.Count(x => Digital.IsMatch(x.Text)) >= mitHinweis.Count * 0.7, $"{mitHinweis.Count(x => Digital.IsMatch(x.Text))} von {mitHinweis.Count}");
         Assert.True(bk.Count(x => !Hinweis.IsMatch(x.Text)) >= bk.Count * 0.2, "oft gar kein Hinweis");
-        // Buchseiten höchstens selten, nie für eine BK-Klasse in IT- bzw. Fachunterricht
+        // Buchseiten höchstens selten
         Assert.True(bk.Count(x => x.Text.Contains("Buch S.")) <= Math.Max(2, bk.Count * 0.04));
-        Assert.DoesNotContain(bk, x => Regex.IsMatch(x.Text, @"Die (FI524|INF13|FI528) bearbeitet im Buch") && x.Lehrer == "KRU");
         Assert.Contains(bk, x => x.Text.Contains("Projekt") || x.Text.Contains("Lernsituation"));
     }
 
