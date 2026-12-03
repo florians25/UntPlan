@@ -35,6 +35,40 @@ struct Verfassen: Identifiable {
     var betreff = ""
     var text = ""
     var antwortAuf: Int? = nil
+    /// Gespeicherter Entwurf (Entwürfe fortsetzen bzw. Weiterleiten): wird beim Senden bzw. Sichern aktualisiert.
+    var entwurfId: Int? = nil
+    /// Anhänge, die schon am Entwurf hängen (z. B. beim Weiterleiten übernommen).
+    var serverAnhaenge: [Anhang] = []
+    var lesebestaetigung = false
+    /// Weiterleiten: zuerst die Empfängerauswahl, obwohl schon ein Entwurf besteht.
+    var weiterleiten = false
+
+    /// Entwurf aus der Liste „Entwürfe“ bzw. von „Weiterleiten“ übernehmen.
+    static func ausEntwurf(_ m: Mitteilung, kollegium: Bool, weiterleiten: Bool = false) -> Verfassen {
+        var v = Verfassen(typ: kollegium ? .kollegium : .individuell)
+        v.entwurfId = m.id
+        v.betreff = m.betreff
+        v.text = m.text
+        v.antwortAuf = m.antwortAuf
+        v.serverAnhaenge = m.anhaenge
+        v.lesebestaetigung = m.lesebestaetigung
+        v.weiterleiten = weiterleiten
+        v.empfaenger = m.entwurfEmpfaenger.map { Empfaenger(id: $0, name: Empfaenger.vorlaeufigerName($0)) }
+        return v
+    }
+}
+
+extension Empfaenger {
+    /// Name einer Empfänger-Kennung, solange die Auswahl noch nicht geladen ist („liste:3“ → „Liste 3“).
+    static func vorlaeufigerName(_ id: String) -> String {
+        let teile = id.split(separator: ":", maxSplits: 1).map(String.init)
+        guard teile.count == 2 else { return id }
+        switch teile[0] {
+        case "liste": return "Liste \(teile[1])"
+        case "klasse": return teile[1]
+        default: return teile[1]
+        }
+    }
 }
 
 /// Datei, die beim Senden an die Mitteilung gehängt wird (Kamera, Foto, Datei).
@@ -67,6 +101,8 @@ struct MitteilungVerfassenView: View {
     @State private var lesebestaetigung = false
     @State private var antwortGesperrt = false
     @State private var anhaenge: [LokalerAnhang] = []
+    /// Anhänge, die schon am gespeicherten Entwurf hängen
+    @State private var serverAnhaenge: [Anhang]
     @State private var personen: Personenauswahl? = nil
     @State private var ladefehler: String? = nil
     @State private var sendet = false
@@ -83,10 +119,13 @@ struct MitteilungVerfassenView: View {
     init(start: Verfassen, gesendet: @escaping () -> Void) {
         self.start = start
         self.gesendet = gesendet
-        _schritt = State(initialValue: start.typ == .antwort || !start.empfaenger.isEmpty ? .editor : .auswahl)
+        let direkt = start.typ == .antwort || !start.empfaenger.isEmpty || (start.entwurfId != nil && !start.weiterleiten)
+        _schritt = State(initialValue: direkt ? .editor : .auswahl)
         _empfaenger = State(initialValue: start.empfaenger)
         _betreff = State(initialValue: start.betreff)
         _text = State(initialValue: start.text)
+        _serverAnhaenge = State(initialValue: start.serverAnhaenge)
+        _lesebestaetigung = State(initialValue: start.lesebestaetigung)
     }
 
     /// Randloses iPhone-Blatt mit eigener Animation schließen, sonst das Systemblatt.
@@ -96,7 +135,7 @@ struct MitteilungVerfassenView: View {
 
     private var bereit: Bool {
         !empfaenger.isEmpty && !betreff.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !anhaenge.isEmpty)
+            && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !anhaenge.isEmpty || !serverAnhaenge.isEmpty)
     }
 
     private var hatInhalt: Bool {
@@ -109,7 +148,7 @@ struct MitteilungVerfassenView: View {
             case .auswahl:
                 EmpfaengerauswahlView(typ: start.typ, daten: personen, fehler: ladefehler, vorher: empfaenger,
                                       abbrechen: {
-                                          if empfaenger.isEmpty && start.typ != .antwort {
+                                          if empfaenger.isEmpty && start.typ != .antwort && start.entwurfId == nil {
                                               schliessen()
                                           } else {
                                               withAnimation(.easeInOut(duration: 0.2)) { schritt = .editor }
@@ -132,8 +171,17 @@ struct MitteilungVerfassenView: View {
     private func personenLaden() async {
         guard personen == nil else { return }
         do {
-            personen = try await zustand.api.personen(typ: start.typ.apiTyp)
+            let geladen = try await zustand.api.personen(typ: start.typ.apiTyp)
+            personen = geladen
             ladefehler = nil
+            // Empfänger eines Entwurfs: Namen aus der Auswahl übernehmen
+            let bekannt = geladen.personen + geladen.gruppen
+            let listen = Dictionary(geladen.filter.listen.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+            empfaenger = empfaenger.map { e in
+                if let p = bekannt.first(where: { $0.id == e.id }) { return p }
+                if let name = listen[e.id] { return Empfaenger(id: e.id, name: name) }
+                return e
+            }
         } catch {
             ladefehler = zustand.fehlertext(error) ?? "Die Empfänger konnten nicht geladen werden."
         }
@@ -168,8 +216,13 @@ struct MitteilungVerfassenView: View {
                         .tint(Farben.akzent)
                         .lineLimit(6...)
                         .focused($fokus, equals: .text)
-                    if !anhaenge.isEmpty {
+                    if !anhaenge.isEmpty || !serverAnhaenge.isEmpty {
                         VStack(spacing: 10) {
+                            ForEach(serverAnhaenge) { a in
+                                Anhangpille(anhang: a, entfernen: {
+                                    Task { await serverAnhangEntfernen(a) }
+                                }) {}
+                            }
                             ForEach(anhaenge) { a in
                                 Anhangpille(anhang: a.anzeige, entfernen: {
                                     anhaenge.removeAll { $0.id == a.id }
@@ -391,7 +444,13 @@ struct MitteilungVerfassenView: View {
         defer { sendet = false }
         fokus = nil
         do {
-            if anhaenge.isEmpty {
+            if let eid = start.entwurfId {
+                let id = try await zustand.api.entwurfSpeichern(daten(id: eid))
+                for a in anhaenge {
+                    try await zustand.api.anhangHochladen(mitteilung: id, name: a.name, typ: a.typ, daten: a.daten)
+                }
+                try await zustand.api.entwurfSenden(id)
+            } else if anhaenge.isEmpty {
                 try await zustand.api.mitteilungSenden(daten())
             } else {
                 let id = try await zustand.api.entwurfSpeichern(daten())
@@ -407,11 +466,21 @@ struct MitteilungVerfassenView: View {
         }
     }
 
+    /// Anhang eines gespeicherten Entwurfs entfernen.
+    private func serverAnhangEntfernen(_ a: Anhang) async {
+        do {
+            try await zustand.api.anhangEntfernen(a.id)
+            serverAnhaenge.removeAll { $0.id == a.id }
+        } catch {
+            fehler = zustand.fehlertext(error) ?? "Der Anhang konnte nicht entfernt werden."
+        }
+    }
+
     private func entwurfSichern() async {
         sendet = true
         defer { sendet = false }
         do {
-            let id = try await zustand.api.entwurfSpeichern(daten())
+            let id = try await zustand.api.entwurfSpeichern(daten(id: start.entwurfId))
             for a in anhaenge {
                 try await zustand.api.anhangHochladen(mitteilung: id, name: a.name, typ: a.typ, daten: a.daten)
             }
