@@ -267,6 +267,7 @@ public sealed partial class Schulsimulation
                 }
                 _nachbessern = _nachbessern with { Fertig = _nachbessern.Fertig + 1, Geprueft = geprueft, Korrigiert = korrigiert, Entfernt = entfernt, Zusammenfassung = Zusammenfassung() };
                 AuftraegeSpeichern();
+                TagBearbeitet?.Invoke("nachbessern", Plandienst.Iso(tag));
             }
             _nachbessern = _nachbessern with { Laeuft = false, Tag = "", Geprueft = geprueft, Korrigiert = korrigiert, Entfernt = entfernt, Ende = Zeit(_uhr.Jetzt), Zusammenfassung = Zusammenfassung() };
             AuftraegeSpeichern();

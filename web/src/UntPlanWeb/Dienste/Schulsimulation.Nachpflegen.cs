@@ -127,6 +127,7 @@ public sealed partial class Schulsimulation
             }
             _nachpflegen = _nachpflegen with { Fertig = _nachpflegen.Fertig + 1, Eintraege = ok, Uebersprungen = weg };
             AuftraegeSpeichern();
+            TagBearbeitet?.Invoke("nachpflegen", Plandienst.Iso(d));
         }
         _nachpflegen = _nachpflegen with { Laeuft = false, Tag = "", Ende = Zeit(_uhr.Jetzt) };
         AuftraegeSpeichern();
