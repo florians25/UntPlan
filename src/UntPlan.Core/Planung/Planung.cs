@@ -115,9 +115,18 @@ public static class Planungsdienst
             for (var i = 0; i < u.Zeilen.Count; i++)
                 if (raeume[i] is null && ix.RaumKandidaten(u, u.Zeilen[i]).Count > 0) keinRaum = true;
         }
+        // *-Pausen: Doppelstunden und Blöcke dürfen sie nicht überspannen (außer Kennzeichen E am Unterricht bzw. Fach)
+        if (laenge > 1 && UeberspanntSternpause(d, ix, u, stunde, laenge)) verletzt = true;
         if (verletzt) return Feldstatus.VorgabeVerletzt;
         if (keinRaum) return Feldstatus.KeinRaum;
         return Feldstatus.Frei;
+    }
+
+    /// <summary>Überspannt ein Block von <paramref name="laenge"/> Stunden ab <paramref name="stunde"/> eine *-Pause (ohne Kennzeichen E)?</summary>
+    public static bool UeberspanntSternpause(Schuldatei d, DatenIndex ix, Unterricht u, int stunde, int laenge)
+    {
+        if (u.DoppelstundeUeberPause || u.FachIds.Any(f => ix.Faecher.TryGetValue(f, out var fa) && fa.DoppelstundeUeberPause)) return false;
+        return d.Zeitraster.Pausen.Any(p => p.Stern && p.NachStunde >= stunde && p.NachStunde < stunde + laenge - 1);
     }
 
     /// <summary>Setzt eine (nicht verplante) Stunde eines Unterrichts. Behindernde Stunden werden entplant, wenn gewünscht.</summary>
@@ -256,13 +265,12 @@ public static class Planungsdienst
     {
         var ix = new DatenIndex(d);
         var nicht = new List<Planstunde>();
-        var ignorieren = bewegt.Concat(partner).ToHashSet();
+        var hindern = BandHindernisse(d, ix, partner, tagVersatzZiel, stundenVersatz, bewegt).Select(x => x.Stunde).ToHashSet();
         foreach (var p in partner)
         {
             var u = ix.Unterrichte[p.UnterrichtId];
             var ziel = p.Stunde + stundenVersatz;
-            if (p.Fixiert || ziel < 1 || ziel > d.Zeitraster.StundenProTag
-                || Hindernisse(d, ix, u, tagVersatzZiel, ziel, ignorieren).Any(h => !bewegt.Contains(h.Planstunde)))
+            if (hindern.Contains(p))
             {
                 nicht.Add(p);
                 continue;
@@ -272,6 +280,27 @@ public static class Planungsdienst
             p.Raeume = RaeumeSuchen(d, ix, u, p.Tag, p.Stunde, new[] { p }, p.Raeume);
         }
         return nicht;
+    }
+
+    /// <summary>
+    /// Bandpartner, die beim Verschieben nicht mitgehen können, mit Grund (fixiert, außerhalb des Zeitrasters, Kollision am Ziel) –
+    /// für die Rückfrage vor dem Ablegen. Die Daten werden nicht verändert.
+    /// </summary>
+    public static List<(Planstunde Stunde, string Grund)> BandHindernisse(Schuldatei d, DatenIndex ix, IReadOnlyCollection<Planstunde> partner,
+        int zielTag, int stundenVersatz, IReadOnlyCollection<Planstunde> bewegt)
+    {
+        var res = new List<(Planstunde, string)>();
+        var ignorieren = bewegt.Concat(partner).ToHashSet();
+        foreach (var p in partner)
+        {
+            if (!ix.Unterrichte.TryGetValue(p.UnterrichtId, out var u)) continue;
+            var ziel = p.Stunde + stundenVersatz;
+            if (p.Fixiert) res.Add((p, $"U-Nr. {u.Id} ist fixiert"));
+            else if (ziel < 1 || ziel > d.Zeitraster.StundenProTag) res.Add((p, $"U-Nr. {u.Id} passt nicht in das Zeitraster"));
+            else if (Hindernisse(d, ix, u, zielTag, ziel, ignorieren).FirstOrDefault() is { } h)
+                res.Add((p, $"U-Nr. {u.Id}: Kollision mit U-Nr. {h.Unterricht.Id} ({h.Grund})"));
+        }
+        return res;
     }
 
     /// <summary>Weitere Stunden desselben Bandes in den Stunden <paramref name="start"/> … start+n-1 (gleichzeitiger, paralleler Unterricht).</summary>

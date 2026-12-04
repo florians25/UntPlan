@@ -499,6 +499,13 @@ public static class SondereinsatzDialog
     {
         var d = AppZustand.D;
         var ix = AppZustand.Doc.Index;
+        einsaetze = einsaetze.ToList();
+        // Lehrkraft hat in der Stunde schon einen Sondereinsatz: wie im Vorbild bleiben beide als sichtbare Kollision, aber mit Hinweis
+        var doppelt = einsaetze.SelectMany(e => Vertretungen.SondereinsaetzeDerLehrkraefte(d, e.Datum, e.Von, e.Bis, e.Lehrer)
+            .Select(v => $"{ix.KLehrer(v.VertreterId)} am {Format.Datum(v.Datum)}, {v.Stunde}. Stunde{(v.Text.Length > 0 ? $" ({v.Text})" : "")}")).Distinct().ToList();
+        if (doppelt.Count > 0)
+            Ui.Info("Hinweis: Für diese Zeit besteht bereits ein Sondereinsatz:\n\n" + string.Join("\n", doppelt.Take(12))
+                + "\n\nBeide Sondereinsätze bleiben bestehen und werden als Kollision angezeigt.");
         var kollisionen = einsaetze.SelectMany(e => Vertretungen.SondereinsatzKollisionen(d, e.Datum, e.Von, e.Bis, e.Klassen, e.Lehrer)
             .Select(k => (e.Datum, k.Stunde, k.Eintrag, k.Lehrer, k.Klasse, k.Folge))).ToList();
         if (kollisionen.Count == 0) return true;

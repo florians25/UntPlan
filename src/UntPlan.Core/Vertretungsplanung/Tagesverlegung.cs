@@ -180,13 +180,21 @@ public static class Tagesverlegung
             var lehrer = LehrerVon(q);
             var klassen = q.SelectMany(e => e.KlassenIds).Distinct().ToList();
             var h = Hindernisse(d, tp, zielStunde + i, unterrichtId, lehrer, klassen);
+            // derselbe Unterricht liegt in der Zielstunde schon (z. B. Doppelstunde an einem anderen Tag, auch als offene Stunde einer kranken
+            // Lehrkraft): außerhalb des eigenen verschobenen Blocks ist das ein Hindernis – sonst stünde der Unterricht dort zweimal
+            var imBlock = von == ziel && zielStunde + i >= vonStunde && zielStunde + i < vonStunde + Math.Max(1, laenge);
+            if (!imBlock)
+                h = h.Concat(tp.Stunde(zielStunde + i).Where(e => e.Findetstatt && (e.Unterricht?.Id ?? e.Vertretung?.UnterrichtId) == unterrichtId
+                    && e.Vertretung is not { VerlegungsId: not null, NachDatum: not null } // offener Ursprung: Zurückverlegen ist erlaubt
+                    && (zeile is null || (e.Regel?.ZeilenIndex ?? e.Vertretung?.ZeilenIndex) == zeile))).ToList();
             // bei Verschiebung im eigenen Block behindert der Unterricht sich nicht selbst
             schritte.Add(new VerlegeSchritt(vonStunde + i, zielStunde + i, h));
             abwesend |= lehrer.Any(l => Absenzen.LehrerAbwesend(d, l, ziel, zielStunde + i));
         }
         var ueberlappt = von == ziel && zielStunde < vonStunde + laenge && vonStunde < zielStunde + laenge;
+        // Tausch mit sich selbst (derselbe Unterricht in der Zielstunde, z. B. eine Woche später) ist kein Tausch
         var partner = schritte.SelectMany(s => s.Hindernisse).Select(h => h.Unterricht?.Id).Distinct().ToList();
-        var tausch = schritte.Count > 0 && !ueberlappt && schritte.All(s => s.Hindernisse.Count > 0) && partner.Count == 1 && partner[0] is int &&
+        var tausch = schritte.Count > 0 && !ueberlappt && schritte.All(s => s.Hindernisse.Count > 0) && partner.Count == 1 && partner[0] is int p && p != unterrichtId &&
                      schritte.All(s => TauschPruefen(d, tpVon, s.VonStunde, unterrichtId, s.Hindernisse.ToList()));
         return new VerlegeAnalyse(von, vonStunde, unterrichtId, zeile, ziel, zielStunde, schritte, tausch, abwesend);
     }

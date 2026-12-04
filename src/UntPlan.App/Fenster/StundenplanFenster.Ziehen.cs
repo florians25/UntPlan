@@ -25,6 +25,11 @@ public sealed partial class StundenplanFenster
         // Rückfragen wie im Vorbild: klein neben der Maus, mit „nicht mehr anzeigen“
         if (q.Any(x => x.Fixiert) && !Warnhinweis.Frage(this, "fixiert", $"Unterricht ist fixiert. Unterricht: {u.Id}\n{Planungsdienst.Tagname(D, vonTag)}-{vonStunde}\nUnterricht trotzdem entplanen ?")) return;
         if (n == 1 && FachZweimalAmTag(u, zielTag, zielStart, q[0]) && !Warnhinweis.Frage(this, "fach2x", $"Fach 2x / Tag\nTrotzdem verplanen ? (Unterricht: {u.Id})", dauerhaft: true)) return;
+        // Band (paralleler Unterricht): Partner, die nicht mitgehen können, vorher nennen
+        var bandPartner = Planungsdienst.Bandpartner(D, Ix, q);
+        if (bandPartner.Count > 0 && Planungsdienst.BandHindernisse(D, Ix, bandPartner, zielTag, zielStart - vonStunde, q) is { Count: > 0 } bh
+            && !Warnhinweis.Frage(this, "bandteilen", $"Band {u.Band}: Diese parallelen Stunden können nicht mitverschoben werden:\n" +
+                string.Join("\n", bh.Select(x => "  " + x.Grund)) + "\n\nDas Band wird dadurch getrennt. Trotzdem verschieben?")) return;
         var stellen = Enumerable.Range(zielStart, n).Select(s => (zielTag, s)).ToList();
         var behindernd = Behinderung.AnStellen(D, Ix, u, stellen, q);
         var tausch = Planungsdienst.TauschPruefen(D, Ix, q, zielTag, zielStart, out _);

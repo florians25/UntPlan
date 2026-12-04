@@ -2173,6 +2173,68 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
         return string.Format(kopf, startHtml, endHtml, startFrag, endFrag) + vor + fragment + nach;
     }
 
+    /// <summary>
+    /// Planen per Tastatur: Pfeiltasten wählen die benachbarte Stunde des Elements (links/rechts = Tag, oben/unten = Stunde),
+    /// Strg+Pfeil verschiebt die gewählte Stunde bzw. den ganzen Block um einen Tag oder eine Stunde (mit den Rückfragen wie beim Ziehen).
+    /// </summary>
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        var taste = keyData & Keys.KeyCode;
+        if (!_plan.Tagesmodus && !RegelplanNurAnzeige && taste is Keys.Left or Keys.Right or Keys.Up or Keys.Down
+            && (keyData & ~Keys.KeyCode) is Keys.None or Keys.Control && ActiveControl is not (TextBoxBase or ComboBox or ToolStrip or DataGridView)
+            && _plan.Ausgewaehlt is { } p && D.Stundenplan.Contains(p))
+        {
+            var (dt, ds) = taste switch { Keys.Left => (-1, 0), Keys.Right => (1, 0), Keys.Up => (0, -1), _ => (0, 1) };
+            if ((keyData & Keys.Control) != 0) TastaturVerschieben(p, dt, ds);
+            else TastaturWaehlen(p, dt, ds);
+            return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    /// <summary>Selbsttest: Taste wie vom Benutzer (Pfeile, Strg+Pfeile).</summary>
+    internal bool TasteSimulieren(Keys k) { var m = new Message(); return ProcessCmdKey(ref m, k); }
+
+    /// <summary>Selbsttest: gewählte Stunde setzen.</summary>
+    internal void StundeWaehlen(Planstunde? p) { _plan.Ausgewaehlt = p; ActiveControl = _plan; _plan.Invalidate(); }
+
+    internal Planstunde? GewaehlteStunde => _plan.Ausgewaehlt;
+
+    /// <summary>Selbsttest: Zustand, der die Tastaturplanung zulässt bzw. verhindert.</summary>
+    internal string TastaturZustand => $"Tagesmodus {_plan.Tagesmodus}, nur Anzeige {RegelplanNurAnzeige}, Fokus {ActiveControl?.GetType().Name ?? "keiner"}, " +
+        $"Auswahl {(_plan.Ausgewaehlt is { } p ? (D.Stundenplan.Contains(p) ? "im Plan" : "nicht im Plan") : "keine")}";
+
+    /// <summary>Stunden des angezeigten Elements (Klasse, Lehrkraft bzw. Raum).</summary>
+    private bool GehoertZumElement(Planstunde p) => Ix.Unterrichte.TryGetValue(p.UnterrichtId, out var u) && _typ switch
+    {
+        ElementTyp.Klasse => u.KlassenIds.Contains(_id),
+        ElementTyp.Lehrer => u.LehrerIds.Contains(_id),
+        ElementTyp.Raum => p.Raeume.Contains(_id),
+        ElementTyp.Fach => u.FachIds.Contains(_id),
+        _ => true,
+    };
+
+    private void TastaturWaehlen(Planstunde p, int dt, int ds)
+    {
+        var kandidaten = D.Stundenplan.Where(x => x != p && GehoertZumElement(x)).ToList();
+        Planstunde? ziel = ds != 0
+            ? kandidaten.Where(x => x.Tag == p.Tag && Math.Sign(x.Stunde - p.Stunde) == ds).OrderBy(x => Math.Abs(x.Stunde - p.Stunde)).FirstOrDefault()
+            : kandidaten.Where(x => Math.Sign(x.Tag - p.Tag) == dt).OrderBy(x => Math.Abs(x.Tag - p.Tag)).ThenBy(x => Math.Abs(x.Stunde - p.Stunde)).FirstOrDefault();
+        if (ziel is null) return;
+        _plan.Ausgewaehlt = ziel;
+        LupeFuellen(ziel);
+        _plan.Invalidate();
+    }
+
+    private void TastaturVerschieben(Planstunde p, int dt, int ds)
+    {
+        var block = Planungsdienst.BlockVon(D, p);
+        var start = block.Min(x => x.Stunde) + ds;
+        var tag = p.Tag + dt;
+        if (tag < 0 || tag >= D.Zeitraster.TageProWoche || start < 1 || start + block.Count - 1 > D.Zeitraster.StundenProTag) return;
+        BlockAblegen(block, tag, start);
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         // tagesaktueller Plan: „-“ wie in der Vertretungsliste – Stunde entfallen lassen bzw. Entfall wieder aufheben

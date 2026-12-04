@@ -33,6 +33,7 @@ public sealed class StammdatenFenster : MdiFenster, IDruckbar
     private bool _laden;
     private readonly Dictionary<string, Control> _formularEditoren = new();
     private Element? _aktuell;
+    private string _letzterSuchbegriff = "";
     private int _ziehenZeile = -1;
     /// <summary>Filterzeile zwischen Überschriften und Tabelleninhalt (Schaltfläche „Filter“); je Spalte ein Eingabefeld.</summary>
     private readonly Panel _filterLeiste = new() { Dock = DockStyle.Top, Height = 22, Visible = false, BackColor = Color.FromArgb(255, 252, 230) };
@@ -582,8 +583,9 @@ public sealed class StammdatenFenster : MdiFenster, IDruckbar
         var auswahl = _grid.SelectedCells.Cast<DataGridViewCell>().Select(c => c.OwningRow.Tag).OfType<Element>().Distinct().ToList();
         if (auswahl.Count == 0 && _aktuell != null) auswahl.Add(_aktuell);
         if (auswahl.Count == 0) return;
-        var verwendet = auswahl.Sum(e => Stammdaten.Verwendung(D, e));
-        var zusatz = (verwendet > 0 ? $"Das Element wird in {verwendet} Unterricht(en) verwendet; die Verweise werden entfernt.\n\n" : "") +
+        var abh = auswahl.Count == 1 ? Stammdaten.Abhaengigkeiten(D, auswahl[0])
+            : auswahl.Sum(e => Stammdaten.Verwendung(D, e)) is var n && n > 0 ? new List<string> { $"{n} Unterrichte" } : new List<string>();
+        var zusatz = (abh.Count > 0 ? $"Verwendet in: {string.Join(", ", abh)}. Die Verweise werden entfernt.\n\n" : "") +
                      "Hinweis: Stammdaten sollten im laufenden Schuljahr nicht gelöscht werden (Statistik).";
         if (!Ui.LoeschenBestaetigen(auswahl.Count, Ui.TypName(_typ), Ui.TypName(_typ, true), auswahl[0].Kurzname, zusatz)) return;
         _aktuell = null;
@@ -592,9 +594,11 @@ public sealed class StammdatenFenster : MdiFenster, IDruckbar
 
     private void Suchen()
     {
-        var s = Ui.Eingabe("Suchbegriff (Kurz- oder Langname):", "Suchen");
+        var s = Ui.Eingabe("Suchbegriff (Kurz- oder Langname):", "Suchen", _letzterSuchbegriff);
         if (string.IsNullOrWhiteSpace(s)) return;
-        var e = D.AlleElemente(_typ).FirstOrDefault(x => x.Kurzname.Contains(s, StringComparison.OrdinalIgnoreCase) || x.Langname.Contains(s, StringComparison.OrdinalIgnoreCase));
+        // erneutes Suchen mit demselben Begriff springt zum nächsten Treffer
+        var e = Stammdaten.Suchen(D, _typ, s, s == _letzterSuchbegriff ? _aktuell?.Id : null);
+        _letzterSuchbegriff = s;
         if (e != null) ZeileWaehlen(e);
         else Ui.Info("Nicht gefunden.");
     }

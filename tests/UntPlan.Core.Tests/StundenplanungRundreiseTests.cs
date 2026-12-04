@@ -4,12 +4,16 @@ using UntPlan.Core.Model;
 using UntPlan.Core.Optimierung;
 using UntPlan.Core.Planung;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace UntPlan.Core.Tests;
 
 /// <summary>Stundenplanung: Speichern/Laden ohne Datenverlust, Rückgängig/Wiederholen, Optimierung gültig, Grenzfälle.</summary>
 public class StundenplanungRundreiseTests
 {
+    private readonly ITestOutputHelper _out;
+    public StundenplanungRundreiseTests(ITestOutputHelper o) => _out = o;
+
     private static string Json(Schuldatei d) => JsonSerializer.Serialize(d, Dokument.JsonOptionen);
 
     [Fact]
@@ -114,5 +118,24 @@ public class StundenplanungRundreiseTests
         var erg = Optimierer.Optimieren(d, new OptimierungsOptionen { Strategie = Strategie.A, AnzahlPlaene = 1, Schritte = 1, Seed = 2 });
         Assert.Equal(0, erg[0].Kennzahlen.Kollisionen);
         _ = Diagnose.Eingabedaten(d); _ = Diagnose.Stundenplan(d);
+    }
+
+    [Fact]
+    public void Optimierung_grosse_Schule_laeuft_in_vertretbarer_Zeit_und_laesst_sich_abbrechen()
+    {
+        var d = GrosseSchule.Erzeugen();
+        d.Stundenplan.Clear();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var erg = Optimierer.Optimieren(d, new OptimierungsOptionen { Strategie = Strategie.A, AnzahlPlaene = 1, Schritte = 1, Seed = 1 });
+        var dauer = sw.ElapsedMilliseconds;
+        _out.WriteLine($"Große Schule (120 Lehrkräfte, 60 Klassen): {dauer} ms, Kollisionen {erg[0].Kennzahlen.Kollisionen}, nicht verplant {erg[0].Kennzahlen.NichtVerplant}");
+        Assert.Equal(0, erg[0].Kennzahlen.Kollisionen);
+        Assert.True(dauer < 120_000, $"{dauer} ms");
+        using var cts = new CancellationTokenSource(200);
+        sw.Restart();
+        try { Optimierer.Optimieren(d, new OptimierungsOptionen { Strategie = Strategie.A, AnzahlPlaene = 4, Schritte = 5, Seed = 2 }, null, cts.Token); }
+        catch (OperationCanceledException) { }
+        _out.WriteLine($"Abbrechen nach 200 ms: Ende nach {sw.ElapsedMilliseconds} ms");
+        Assert.True(sw.ElapsedMilliseconds < 15_000, $"Abbrechen dauerte {sw.ElapsedMilliseconds} ms");
     }
 }
