@@ -19,7 +19,9 @@ const BEREICHE = [
   ['krankmeldungen', 'Krankmeldungen', 'Lehrkräfte melden sich an der Verteilerliste krank, je Schultag einige neue Meldungen nach Größe des Kollegiums'],
   ['anfragen', 'Anfragen an die Vertretungsplanung', 'Lehrkräfte melden Exkursionen, Fortbildungen, Stundentausch oder Raumwünsche einige Tage bis Wochen im Voraus an die Verteilerliste'],
   ['pruefungen', 'Prüfungen', 'Eine Klassenarbeit bzw. Klausur je Fach und Halbjahr, einige Wochen im Voraus. Sie werden wie echte Prüfungen an UntPlan übergeben.'],
-  ['sprechtag', 'Sprechtag', 'Einladungen der Lehrkräfte und Buchungen der Erziehungsberechtigten'],
+  ['sprechtag', 'Sprechtag', 'Einladungen der Lehrkräfte, Buchungen der Erziehungsberechtigten, gelegentlich Absagen und Umbuchungen'],
+  ['antworten', 'Antworten auf Mitteilungen', 'Simulierte Lehrkräfte antworten nach einiger Zeit kurz auf Mitteilungen, z. B. auf Rückfragen der Vertretungsplanung'],
+  ['klassentermine', 'Klassentermine', 'Exkursionen, Klassen- und Studienfahrten, Praktika, Wandertag, Sportfest, Projekttage und Unterrichtsgänge im Klassenbuch'],
   ['lehreraktionen', 'Lehreraktionen', 'Gelegentliche Raumänderungen (nur freie passende Räume), Lehrstoff schon am Vorabend, Hinweise an die Klasse'],
 ];
 

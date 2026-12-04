@@ -3,8 +3,8 @@
   "slots": {
     "stoerung": [
       "den Unterricht durch Zwischenrufe gestört",
-      "wiederholt dazwischengeredet",
-      "mehrfach den Unterricht unterbrochen",
+      "immer wieder dazwischengeredet",
+      "den Unterricht mit Zwischenfragen abseits des Themas unterbrochen",
       "laut mit dem Nachbarn geredet",
       "während der Arbeitsphase andere vom Arbeiten abgehalten",
       "mit Papierkugeln geworfen",
@@ -12,7 +12,7 @@
       "den Unterricht durch Herumlaufen gestört",
       "sich respektlos gegenüber Mitschülerinnen und Mitschülern geäußert",
       "die Gruppenarbeit durch Albernheiten gestört",
-      "mehrfach ohne Erlaubnis den Platz verlassen"
+      "ohne Erlaubnis den Platz verlassen"
     ],
     "nachdruck": [
       "",
@@ -109,11 +109,11 @@
     "abholung": [
       "von der Mutter abgeholt",
       "vom Vater abgeholt",
-      "nach Rücksprache mit den Eltern nach Hause gegangen",
+      "nach Rücksprache mit den Eltern nach Hause geschickt",
       "von den Großeltern abgeholt"
     ],
     "abholungvolljaehrig": [
-      "nach Absprache nach Hause gegangen",
+      "ist nach Absprache nach Hause gegangen",
       "hat sich im Sekretariat abgemeldet und ist nach Hause gegangen",
       "ist nach Rücksprache zum Arzt gegangen"
     ],
@@ -145,6 +145,149 @@
       " zu Beginn der Stunde",
       " in der Stillarbeit",
       " kurz vor Stundenende"
+    ],
+    "zielsek": [
+      "Zoo, Thema Tiere und ihre Lebensräume",
+      "Planetarium",
+      "Freilichtmuseum",
+      "Archäologischer Park",
+      "Naturschutzzentrum am See",
+      "Bergbaumuseum",
+      "Theaterbesuch im Stadttheater",
+      "Wasserwerk der Stadtwerke",
+      "Kläranlage",
+      "Schulbauernhof",
+      "Kunstmuseum, Führung zur Moderne",
+      "Science Center",
+      "Gedenkstätte, Führung mit Workshop",
+      "Landesmuseum, Abteilung Römerzeit"
+    ],
+    "zieloberstufe": [
+      "Landtag in Düsseldorf",
+      "Gedenkstätte, Studientag",
+      "Universität, Schnuppertag für Studieninteressierte",
+      "Kunstmuseum, Führung zur aktuellen Ausstellung",
+      "Theaterbesuch mit Nachgespräch",
+      "Forschungszentrum, Schülerlabor",
+      "Amtsgericht, Besuch einer öffentlichen Verhandlung",
+      "Berufsinformationszentrum der Arbeitsagentur",
+      "Haus der Geschichte",
+      "Schülerlabor der Hochschule"
+    ],
+    "zielbk": [
+      "Fachmesse der Branche",
+      "Ausbildungsbetrieb, Betriebsbesichtigung",
+      "Berufsinformationszentrum der Arbeitsagentur",
+      "Hochschule, Informationstag",
+      "Landtag in Düsseldorf",
+      "Rechenzentrum der Stadtwerke, Führung",
+      "Handwerkskammer, Bildungszentrum",
+      "Amtsgericht, Besuch einer öffentlichen Verhandlung",
+      "Gedenkstätte, Führung",
+      "Industriemuseum"
+    ],
+    "fahrtunter": [
+      "in die Jugendherberge am Möhnesee",
+      "ins Schullandheim im Sauerland",
+      "in die Jugendherberge in der Eifel",
+      "auf den Erlebnisbauernhof",
+      "in die Jugendherberge an der Nordsee",
+      "in die Jugendherberge im Teutoburger Wald"
+    ],
+    "fahrtmitte": [
+      "nach Berlin",
+      "nach Hamburg",
+      "an die Ostsee",
+      "nach Xanten",
+      "ins Kletterzentrum im Harz",
+      "nach Amsterdam",
+      "in die Jugendherberge an der Mosel",
+      "nach Münster"
+    ],
+    "studienfahrt": [
+      "nach Rom",
+      "nach Prag",
+      "nach Krakau",
+      "nach London",
+      "nach Barcelona",
+      "nach Wien",
+      "nach Berlin",
+      "nach Paris"
+    ],
+    "projekt": [
+      "Start in den Projektgruppen",
+      "Arbeit in den Projektgruppen, Vorbereitung der Präsentation",
+      "Präsentation der Ergebnisse in den Projektgruppen"
+    ],
+    "ugbio": [
+      "zum Teich im Stadtpark, Wasserproben",
+      "in den Schulgarten, Bestimmung von Pflanzen",
+      "in den nahen Wald, Laubstreu untersuchen",
+      "zur Streuobstwiese"
+    ],
+    "ugerdkunde": [
+      "in die Innenstadt, Kartierung der Nutzungen",
+      "zum Fluss, Messung der Fließgeschwindigkeit",
+      "ins Gewerbegebiet, Standortfaktoren erkunden"
+    ],
+    "uggeschichte": [
+      "zu den Stolpersteinen im Viertel",
+      "ins Stadtarchiv",
+      "zum Denkmal am Marktplatz",
+      "ins Heimatmuseum"
+    ],
+    "ugreligion": [
+      "in die Kirche nebenan",
+      "in die Moschee im Stadtteil",
+      "zur Synagoge, Führung"
+    ],
+    "ugkunst": [
+      "in die Innenstadt, Architekturskizzen",
+      "zur Galerie in der Altstadt",
+      "zum Skulpturenpfad im Park"
+    ],
+    "ugdeutsch": [
+      "in die Stadtbibliothek",
+      "zur Lesung in der Stadtbibliothek",
+      "in die Buchhandlung, Lesetipps sammeln"
+    ],
+    "ugpolitik": [
+      "ins Rathaus, Gespräch mit Ratsmitgliedern",
+      "zur Sitzung des Jugendrats",
+      "zum Wochenmarkt, Befragung zu Preisen"
+    ],
+    "verschoben": [
+      "nächsten Dienstag",
+      "die Woche nach den Ferien",
+      "Donnerstag nächster Woche",
+      "den nächsten Montag",
+      "übernächsten Mittwoch"
+    ],
+    "verschiebegrund": [
+      "da die halbe Klasse erkrankt ist",
+      "wegen der Klassenfahrt der Parallelklasse",
+      "wegen einer Lehrerkonferenz",
+      "da der Stoff noch nicht abgeschlossen ist",
+      "wegen des Projekttags"
+    ],
+    "nachschreib": [
+      "am Freitag in der 7. Stunde",
+      "beim Sammeltermin am Samstag",
+      "am Mittwoch nach der 6. Stunde",
+      "beim nächsten Nachschreibtermin der Schule"
+    ],
+    "zeitstunde": [
+      "2.",
+      "3.",
+      "4.",
+      "5."
+    ],
+    "abgemeldet": [
+      "Eltern telefonisch informiert",
+      "Mutter hat abgeholt",
+      "Sekretariat informiert",
+      "mit Einverständnis der Eltern allein nach Hause",
+      "Vater hat abgeholt"
     ]
   },
   "vermerke": [
@@ -236,7 +379,7 @@
         "itsysteme"
       ],
       "vorlagen": [
-        "Kein Taschenrechner dabei.",
+        "{n} hatte keinen Taschenrechner dabei.",
         "{n} ohne Taschenrechner und Geodreieck.",
         "{n} hatte den Taschenrechner vergessen."
       ]
@@ -366,6 +509,58 @@
         "Beratungsgespräch mit {n} zum Leistungsstand geführt.",
         "{n} auf die Fehlzeiten angesprochen, Rückmeldung bis Freitag vereinbart."
       ]
+    },
+    {
+      "art": "Vermerk",
+      "schueler": false,
+      "gewicht": 0.25,
+      "bg": [
+        "sek1o",
+        "sek2",
+        "bk",
+        "bfs",
+        "bg",
+        "fos12",
+        "fos13",
+        "fs",
+        "av"
+      ],
+      "vorlagen": [
+        "Klassenarbeit auf {verschoben} verschoben, {verschiebegrund}.",
+        "Klausur verschoben auf {verschoben}, {verschiebegrund}.",
+        "Termin der schriftlichen Überprüfung auf {verschoben} verlegt, {verschiebegrund}."
+      ]
+    },
+    {
+      "art": "Vermerk",
+      "schueler": true,
+      "gewicht": 0.35,
+      "bg": [
+        "sek1o",
+        "sek2",
+        "bk",
+        "bfs",
+        "bg",
+        "fos12",
+        "fos13",
+        "fs",
+        "av"
+      ],
+      "vorlagen": [
+        "{n} schreibt die versäumte Klassenarbeit {nachschreib} nach.",
+        "Nachschreibtermin für {n}: {nachschreib}, im Raum der Oberstufe.",
+        "{n} hat die versäumte Arbeit heute nachgeschrieben.",
+        "{n} nimmt am Nachschreibtermin {nachschreib} teil, Attest liegt vor."
+      ]
+    },
+    {
+      "art": "Vermerk",
+      "schueler": true,
+      "gewicht": 0.3,
+      "vorlagen": [
+        "{n} hat sich in der {zeitstunde} Stunde krank abgemeldet, {abgemeldet}.",
+        "{n} nach der {zeitstunde} Stunde wegen Unwohlsein nach Hause gegangen, {abgemeldet}."
+      ]
     }
   ],
   "entschuldigungen": {
@@ -377,7 +572,7 @@
       "{krankheit}, Entschuldigung über das Elternportal.",
       "Krank, Entschuldigung der Eltern.",
       "Entschuldigungszettel der Mutter abgegeben ({krankheit}).",
-      "Die Eltern haben {krankheit} schriftlich bestätigt.",
+      "Die Eltern haben die Erkrankung schriftlich bestätigt ({krankheit}).",
       "Krankmeldung der Eltern, Entschuldigung im Hausaufgabenheft."
     ],
     "selbst_krank": [
@@ -526,7 +721,12 @@
     "Rückläufer der Einverständniserklärungen einsammeln",
     "Sitzplan geändert",
     "Fachraum war belegt, im Klassenraum unterrichtet",
-    "Laptopwagen nicht geladen, Arbeitsblätter genutzt"
+    "Laptopwagen nicht geladen, Arbeitsblätter genutzt",
+    "Beamer defekt, Hausmeister informiert",
+    "Beamer ausgefallen, Ersatzgerät beim Hausmeister angefragt",
+    "Smartboard reagiert nicht, Meldung an den Medienbeauftragten",
+    "Raum zu warm, Fenster und Tür offen",
+    "Heizung im Raum ausgefallen, Hausmeister informiert"
   ],
   "krankmeldungen": {
     "erkaeltung": {
