@@ -67,15 +67,30 @@ public static class Planungsdienst
     }
 
     /// <summary>Ermittelt freie Räume je Kopplungszeile (Wunschraum, Ausweichraum-Ring, Raumgruppe).</summary>
-    public static List<int?> RaeumeSuchen(Schuldatei d, DatenIndex ix, Unterricht u, int tag, int stunde, ICollection<Planstunde>? ignorieren = null)
+    public static List<int?> RaeumeSuchen(Schuldatei d, DatenIndex ix, Unterricht u, int tag, int stunde, ICollection<Planstunde>? ignorieren = null,
+        IReadOnlyList<int?>? bisher = null)
     {
         var belegt = new HashSet<int>();
         foreach (var p in d.Stundenplan)
             if (p.Tag == tag && p.Stunde == stunde && p.UnterrichtId != u.Id && (ignorieren == null || !ignorieren.Contains(p)))
                 foreach (var r in p.Raeume) if (r.HasValue) belegt.Add(r.Value);
         var res = new List<int?>();
+        // Beim Verschieben bleibt der bisherige (auch von Hand zugeordnete) Raum erhalten, wenn er zur neuen Zeit frei ist
+        var res0 = new List<int?>();
+        for (var i = 0; i < u.Zeilen.Count; i++)
+        {
+            if (bisher != null && i < bisher.Count && bisher[i] is int x && !belegt.Contains(x) && ix.Raeume.TryGetValue(x, out var rr) && !rr.Zeitwuensche.Gesperrt(tag, stunde))
+            {
+                belegt.Add(x);
+                res0.Add(x);
+            }
+            else res0.Add(null);
+        }
+        var zeilenNr = -1;
         foreach (var z in u.Zeilen)
         {
+            zeilenNr++;
+            if (res0[zeilenNr] is int beibehalten) { res.Add(beibehalten); continue; }
             int? gewaehlt = null;
             foreach (var r in ix.RaumKandidaten(u, z))
                 if (!belegt.Contains(r) && !ix.Raeume[r].Zeitwuensche.Gesperrt(tag, stunde)) { gewaehlt = r; break; }
@@ -127,22 +142,23 @@ public static class Planungsdienst
             Tauschen(d, geprueft);
             return;
         }
-        if (tauschen && hind.Count == 1)
+        // Einfacher 2er-Tausch nur, wenn der Partner nicht fixiert ist und an der frei werdenden Stelle keine Kollision entsteht
+        if (tauschen && hind.Count == 1 && hind[0].Planstunde is { Fixiert: false } q && !p.Fixiert
+            && Hindernisse(d, ix, hind[0].Unterricht, p.Tag, p.Stunde, new[] { p, q }).Count == 0)
         {
-            var q = hind[0].Planstunde;
             int qt = q.Tag, qs = q.Stunde;
             q.Tag = p.Tag;
             q.Stunde = p.Stunde;
             p.Tag = qt;
             p.Stunde = qs;
-            q.Raeume = RaeumeSuchen(d, ix, ix.Unterrichte[q.UnterrichtId], q.Tag, q.Stunde, new[] { q });
-            p.Raeume = RaeumeSuchen(d, ix, u, p.Tag, p.Stunde, new[] { p });
+            q.Raeume = RaeumeSuchen(d, ix, ix.Unterrichte[q.UnterrichtId], q.Tag, q.Stunde, new[] { q, p }, q.Raeume);
+            p.Raeume = RaeumeSuchen(d, ix, u, p.Tag, p.Stunde, new[] { p }, p.Raeume);
             return;
         }
         if (behinderndeEntplanen) foreach (var h in hind) d.Stundenplan.Remove(h.Planstunde);
         p.Tag = tag;
         p.Stunde = stunde;
-        p.Raeume = RaeumeSuchen(d, ix, u, tag, stunde, new[] { p });
+        p.Raeume = RaeumeSuchen(d, ix, u, tag, stunde, new[] { p }, p.Raeume);
     }
 
     /// <summary>
