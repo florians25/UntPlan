@@ -110,6 +110,25 @@ public class PushTests
     }
 
     [Fact]
+    public void Benachrichtigungstexte_wie_im_Vorbild()
+    {
+        static PlanAenderung A(string art, string raum = "") => new("2022-08-03", 4, 4, "D", "1b", "geaendert", "10:45", "11:30", art, raum);
+        Assert.Equal(("Neue Vertretung am 03.08.22", "10:45 - 11:30 | 1b | D: Stunde wurde Ihnen zugewiesen"), Pushdienst.Einzeln(A("vertretung")));
+        Assert.Equal(("Entfall am 03.08.22", "10:45 - 11:30 | 1b | D: Stunde entfällt"), Pushdienst.Einzeln(A("entfall")));
+        Assert.Equal(("Raumänderung am 03.08.22", "10:45 - 11:30 | 1b | D: Raum geändert auf B117"), Pushdienst.Einzeln(A("raum", "B117")));
+        Assert.Equal(("Verlegung am 03.08.22", "10:45 - 11:30 | 1b | D: Stunde wurde verlegt"), Pushdienst.Einzeln(A("verlegung")));
+        Assert.Equal(("Klausuraufsicht am 03.08.22", "10:45 - 11:30 | 1b | D: Sie führen die Klausuraufsicht"), Pushdienst.Einzeln(A("klausur")));
+        // ohne Zeiten: Stunde statt Uhrzeit
+        Assert.Equal("3. Stunde | 1b | D: Stunde entfällt", Pushdienst.Einzeln(new PlanAenderung("2022-08-03", 3, 3, "D", "1b", "entfall", Art: "entfall")).Text);
+        // bis drei Änderungen einzeln, ab vier gebündelt
+        Assert.Equal(3, Pushdienst.Nachrichten(new[] { A("vertretung"), A("entfall"), A("raum", "B1") }).Count);
+        var vier = Enumerable.Repeat(A("vertretung"), 4).ToList();
+        Assert.Equal("Stundenplan geändert", Assert.Single(Pushdienst.Nachrichten(vier)).Titel);
+        foreach (var t in new[] { A("vertretung"), A("entfall") }.Select(Pushdienst.Einzeln).SelectMany(x => new[] { x.Titel, x.Text }))
+            Assert.DoesNotContain(" – ", t);
+    }
+
+    [Fact]
     public async Task Aenderungen_nach_dem_Import_werden_je_Lehrkraft_ermittelt_und_gesendet()
     {
         await using var s = await Testserver.StartenAsync();
@@ -127,12 +146,15 @@ public class PushTests
         Assert.Equal("entfall", a.Status);
         Assert.Empty(push.Aenderungen(alt, alt, new[] { lehrer }, new DateOnly(2026, 10, 14)));
         Assert.Empty(push.Aenderungen(null, neu, new[] { lehrer }, new DateOnly(2026, 10, 14)));
-        var (titel, text) = Pushdienst.Nachricht(liste);
-        Assert.Equal("Änderung im Stundenplan", titel);
-        Assert.StartsWith($"Do {stunde}.", text);
-        Assert.Contains($"{fach} {klasse} entfällt", text);
+        Assert.Equal("entfall", a.Art);
+        var (titel, text, datum) = Assert.Single(Pushdienst.Nachrichten(new[] { a }));
+        Assert.Equal("Entfall am 15.10.26", titel);
+        Assert.Equal("2026-10-15", datum);
+        Assert.Equal($"{a.Beginn} - {a.Ende} | {klasse} | {fach}: Stunde entfällt", text);
+        Assert.Matches(@"^\d\d:\d\d - \d\d:\d\d \| ", text);
         var viele = Enumerable.Range(1, 5).Select(i => new PlanAenderung("2026-10-16", i, i, "D", "7a", "geaendert")).ToList();
-        Assert.Equal(("Änderungen im Stundenplan", "5 Änderungen ab Fr 16.10., bitte prüfen Sie den Stundenplan."), Pushdienst.Nachricht(viele));
+        Assert.Equal(("Stundenplan geändert", "Prüfen Sie bitte Ihren Stundenplan, für die kommenden 2 Wochen gibt es 5 Änderungen", "2026-10-16"),
+            Assert.Single(Pushdienst.Nachrichten(viele)));
 
         // Versand nach dem Import (APNs simuliert), ungültige Tokens werden entfernt
         var apns = new Apns { Status = r => r.RequestUri!.AbsolutePath.EndsWith(Token2) ? HttpStatusCode.Gone : HttpStatusCode.OK };
@@ -156,7 +178,7 @@ public class PushTests
         Assert.Equal("alert", anfrage.Headers.GetValues("apns-push-type").Single());
         var json = JsonNode.Parse(inhalt)!;
         Assert.Equal("2026-10-15", json["datum"]!.GetValue<string>());
-        Assert.Equal("Änderung im Stundenplan", json["aps"]!["alert"]!["title"]!.GetValue<string>());
+        Assert.Equal("Entfall am 15.10.26", json["aps"]!["alert"]!["title"]!.GetValue<string>());
         Assert.Contains(apns.Anfragen, x => x.Anfrage.RequestUri!.Host == "api.push.apple.com");
         Assert.DoesNotContain(push.Geraete(), g => g.Token == Token2);   // 410 → entfernt
         Assert.Contains(push.Geraete(), g => g.Token == Token1);

@@ -1111,6 +1111,9 @@ struct KlassenleitungAbwesenheitenView: View {
 
     @EnvironmentObject var zustand: AppZustand
     @Environment(\.horizontalSizeClass) private var groessenklasse
+    @Environment(\.dismiss) private var zurueck
+    @Environment(\.isPresented) private var eingeblendet
+    @FocusState private var sucheFokus: Bool
     @State private var abwesenheiten: [EntschuldigungsAbwesenheit]? = nil
     @State private var fehler: String? = nil
     @State private var suche = ""
@@ -1148,8 +1151,17 @@ struct KlassenleitungAbwesenheitenView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Suchleiste(text: $suche, platzhalter: "Suchen")
-            filterleiste
+            // Kopf, Suche und Filter auf einer Fläche wie Mitteilungen und Stundenplan
+            VStack(spacing: 14) {
+                kopf
+                suchfeld
+                filterleiste
+            }
+            .padding(.bottom, 12)
+            .background(Farben.leiste)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Farben.linie).frame(height: 0.5)
+            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if let fehler {
@@ -1181,21 +1193,7 @@ struct KlassenleitungAbwesenheitenView: View {
         }
         .background(Farben.grund.ignoresSafeArea())
         .navigationTitle("Abwesenheiten")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .principal) { KlassenleitungKopf(titel: titel, von: zeitraum.von) }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(buendeln ? "Fertig" : "Bündeln") {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        buendeln.toggle()
-                        auswahl = []
-                    }
-                }
-                .font(.system(size: 16))
-                .tint(Farben.akzent)
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
         .detailPraesentation(item: $auftrag, breit: groessenklasse == .regular, art: .formular) { a in
             EntschuldigenView(auftrag: a) {
                 Task { await laden() }
@@ -1205,6 +1203,97 @@ struct KlassenleitungAbwesenheitenView: View {
         .refreshable { await laden() }
         .task { if abwesenheiten == nil { await laden() } }
         .onChange(of: zeitraum) { _, _ in Task { await laden() } }
+    }
+
+    // MARK: Kopf
+
+    /// Kopf wie Mitteilungen und Stundenplan: links der runde Glasknopf „Zurück“, mittig Titel (18 pt Medium) und Zeitraum,
+    /// rechts „Bündeln“ bzw. „Fertig“ als Glaskapsel.
+    private var kopf: some View {
+        ZStack {
+            VStack(spacing: 2) {
+                Text(titel)
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(MitteilungenView.titelFarbe)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text("\(Datumsformat.anzeige(zeitraum.von, "dd.MM.yyyy")) bis \(Datumsformat.anzeige(Date(), "dd.MM.yyyy"))")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Farben.gedaempft)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 64 + 34)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 12) {
+                if eingeblendet {
+                    Button {
+                        zurueck()
+                    } label: {
+                        Glasrund {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 19, weight: .regular))
+                                .foregroundStyle(Farben.tinte)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Zurück")
+                }
+                Spacer(minLength: 8)
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        buendeln.toggle()
+                        auswahl = []
+                    }
+                } label: {
+                    Text(buendeln ? "Fertig" : "Bündeln")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(Farben.akzent)
+                        .padding(.horizontal, 18)
+                        .frame(height: Detailmass.knopf)
+                        .liquidGlas(Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Mehrere Abwesenheiten einer Person zusammenfassen")
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    /// Suchfeld als Glaskapsel wie in den Mitteilungen (44 pt, Lupe 13 pt vom Rand, 17 pt).
+    private var suchfeld: some View {
+        HStack(spacing: 11) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 18, weight: .regular))
+                .foregroundStyle(Farben.gedaempft)
+                .accessibilityHidden(true)
+            TextField("Name, Klasse oder Grund suchen", text: $suche)
+                .font(.system(size: 17))
+                .foregroundStyle(Farben.tinte)
+                .tint(Farben.akzent)
+                .focused($sucheFokus)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+            if !suche.isEmpty {
+                Button {
+                    suche = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Farben.gedaempft)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Suche leeren")
+            }
+        }
+        .padding(.leading, 13)
+        .padding(.trailing, 14)
+        .frame(maxWidth: .infinity, minHeight: Detailmass.knopf, maxHeight: Detailmass.knopf)
+        .liquidGlas(Capsule())
+        .contentShape(Capsule())
+        .onTapGesture { sucheFokus = true }
+        .padding(.horizontal, 16)
     }
 
     // MARK: Filter
@@ -1232,8 +1321,6 @@ struct KlassenleitungAbwesenheitenView: View {
         }
         .tint(Color.primary)
         .padding(.horizontal, 16)
-        .padding(.top, 4)
-        .padding(.bottom, 10)
     }
 
     private func filterKapsel(_ text: String, aktiv: Bool) -> some View {
@@ -1306,6 +1393,22 @@ struct KlassenleitungAbwesenheitenView: View {
         }
     }
 
+    private func statusText(_ s: Entschuldigungsstatus) -> String {
+        switch s {
+        case .offen: return "offen"
+        case .unentschuldigt: return "nicht entschuldigt"
+        case .entschuldigt: return "entschuldigt"
+        }
+    }
+
+    private func statusFarbe(_ s: Entschuldigungsstatus) -> Color {
+        switch s {
+        case .offen: return Color(hell: 0xB07800, dunkel: 0xF2C14E)
+        case .unentschuldigt: return Farben.markerRot
+        case .entschuldigt: return Farben.markerGruen
+        }
+    }
+
     /// Farbiger Rand rechts: rot unentschuldigt, grün entschuldigt, offen ohne Rand.
     private func randfarbe(_ a: EntschuldigungsAbwesenheit) -> Color {
         switch a.stand {
@@ -1341,6 +1444,9 @@ struct KlassenleitungAbwesenheitenView: View {
                                 .foregroundStyle(Farben.gedaempft)
                         }
                     }
+                    Spacer(minLength: 6)
+                    // Status wie im Web: offen gelb, nicht entschuldigt rot, entschuldigt grün
+                    Plakette(text: statusText(a.stand), farbe: statusFarbe(a.stand))
                 }
                 HStack(alignment: .top, spacing: 0) {
                     Image(systemName: "clock")

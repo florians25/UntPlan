@@ -123,7 +123,7 @@ enum Planmitteilungen {
         if liste.count <= 3 {
             for a in liste {
                 let inhalt = UNMutableNotificationContent()
-                inhalt.title = "Stundenplan geändert"
+                inhalt.title = a.titel
                 inhalt.body = a.text
                 inhalt.sound = .default
                 inhalt.threadIdentifier = "planaenderungen"
@@ -134,10 +134,9 @@ enum Planmitteilungen {
             }
         } else {
             let inhalt = UNMutableNotificationContent()
-            inhalt.title = "\(liste.count) Änderungen im Stundenplan"
-            var zeilen = liste.prefix(4).map(\.text)
-            if liste.count > 4 { zeilen.append("+ \(liste.count - 4) weitere") }
-            inhalt.body = zeilen.joined(separator: "\n")
+            // Wie im Vorbild: „Stundenplan geändert“ mit der Zahl der Änderungen
+            inhalt.title = "Stundenplan geändert"
+            inhalt.body = "Prüfen Sie bitte Ihren Stundenplan, für die kommenden 2 Wochen gibt es \(liste.count) Änderungen"
             inhalt.sound = .default
             inhalt.threadIdentifier = "planaenderungen"
             inhalt.userInfo = [datumSchluessel: liste[0].datum]
@@ -235,6 +234,8 @@ struct Stundeneintrag: Codable, Equatable {
     var datum: String
     var von: Int
     var bis: Int
+    /// Beginn der Stunde (ältere gespeicherte Stände ohne Feld: nil)
+    var beginn: String?
     var ende: String
     var status: String
     var fach: String
@@ -249,6 +250,7 @@ struct Stundeneintrag: Codable, Equatable {
         datum = k.datum
         von = k.von
         bis = k.bis
+        beginn = k.beginn
         ende = k.ende
         status = k.status
         fach = k.fach
@@ -328,6 +330,8 @@ struct Planaenderung: Equatable {
     var datum: String
     var von: Int
     var text: String
+    /// Titel der Einzelmitteilung („Entfall am 03.08.22“)
+    var titel: String = "Stundenplan geändert"
 }
 
 enum Planvergleich {
@@ -344,16 +348,21 @@ enum Planvergleich {
             if e.datum == heute, let ende = Rasterzeit.minuten(e.ende), ende <= minute { return false }
             return true
         }
+        _ = (dieseWoche, naechsteWoche)
+        /// Wie die Mitteilungen des Servers (Vorbild): Titel „Entfall am 03.08.22“, Text „10:45 - 11:30 | 1b | D: Entfall“.
         func zeile(_ e: Stundeneintrag, _ beschreibung: String) -> Planaenderung {
-            var tag = Datumsformat.anzeige(e.datum, "EE").replacingOccurrences(of: ".", with: "")
-            // Nächste Woche (und später) mit Datum, damit „Mo“ eindeutig bleibt
-            if e.datum >= naechsteWoche || e.datum < dieseWoche {
-                tag += " " + Datumsformat.anzeige(e.datum, "d.M.")
+            let datum = Datumsformat.anzeige(e.datum, "dd.MM.yy")
+            let zeit: String
+            if let b = e.beginn, !b.isEmpty, !e.ende.isEmpty {
+                zeit = "\(b) - \(e.ende)"
+            } else {
+                zeit = e.bis > e.von ? "\(e.von). bis \(e.bis). Stunde" : "\(e.von). Stunde"
             }
-            let stunde = e.bis > e.von ? "\(e.von).–\(e.bis). Std." : "\(e.von). Std."
-            let wer = [e.fach, e.klassen.joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: " ")
-            let kopf = wer.isEmpty ? "\(tag) \(stunde)" : "\(tag) \(stunde) \(wer)"
-            return Planaenderung(datum: e.datum, von: e.von, text: "\(kopf): \(beschreibung)")
+            var teile = [zeit]
+            if !e.klassen.isEmpty { teile.append(e.klassen.joined(separator: ", ")) }
+            let fach = e.fach.isEmpty ? "" : "\(e.fach): "
+            return Planaenderung(datum: e.datum, von: e.von, text: teile.joined(separator: " | ") + " | " + fach + beschreibung,
+                                 titel: "\(titelwort(beschreibung)) am \(datum)")
         }
 
         var ergebnis: [(sortierung: String, aenderung: Planaenderung)] = []
@@ -386,6 +395,15 @@ enum Planvergleich {
             for a in alte where !a.entfaellt { melden(a, "nicht mehr im Plan") }
         }
         return ergebnis.sorted { $0.sortierung < $1.sortierung }.map(\.aenderung)
+    }
+
+    /// Art der Änderung als Titelwort der Mitteilung.
+    static func titelwort(_ beschreibung: String) -> String {
+        if beschreibung.hasPrefix("Entfall") || beschreibung == "nicht mehr im Plan" { return "Entfall" }
+        if beschreibung.hasPrefix("Prüfung") { return "Prüfung" }
+        if beschreibung.hasPrefix("Vertretung") || beschreibung.hasPrefix("wird vertreten") { return "Vertretung" }
+        if beschreibung.hasPrefix("Raum") { return "Raumänderung" }
+        return "Änderung"
     }
 
     private static func liste(_ werte: [String]) -> String {

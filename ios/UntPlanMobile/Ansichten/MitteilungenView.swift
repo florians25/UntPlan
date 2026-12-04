@@ -559,6 +559,8 @@ struct MitteilungDetailView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Zurück")
                 Spacer()
+                // Aktionen oben neben „Zurück“: nie von der Tab-Leiste oder der Tastatur verdeckt (alle iPhone-Größen)
+                aktionen
             }
             .padding(.horizontal, 16)
             .padding(.top, 0)
@@ -610,18 +612,11 @@ struct MitteilungDetailView: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 24)
-                .padding(.bottom, 110)
+                .padding(.bottom, 40)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .background(Farben.blatt.ignoresSafeArea())
-        // Glasgruppe 28 pt vom rechten und unteren Bildschirmrand (Vorlage 145)
-        .overlay(alignment: .bottomTrailing) {
-            aktionen
-                .padding(.trailing, 28)
-                .padding(.bottom, 28)
-                .ignoresSafeArea(.container, edges: .bottom)
-        }
         .toolbar(.hidden, for: .navigationBar)
         .quickLookPreview($vorschau)
         .sheet(isPresented: $lesestatusOffen) {

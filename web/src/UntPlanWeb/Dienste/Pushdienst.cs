@@ -17,14 +17,18 @@ public sealed record PushKonfiguration(string Schluessel, string KeyId, string T
 }
 
 /// <summary>Geänderte Stunde einer Lehrkraft (für die Benachrichtigung).</summary>
-public sealed record PlanAenderung(string Datum, int Von, int Bis, string Fach, string Klassen, string Status);
+/// <param name="Art">Art der Änderung für die Lehrkraft: vertretung (neu zugewiesen), entfall, raum, verlegung, klausur, vertreten, aenderung.</param>
+/// <param name="Raum">Neuer Raum bei einer Raumänderung.</param>
+public sealed record PlanAenderung(string Datum, int Von, int Bis, string Fach, string Klassen, string Status,
+    string Beginn = "", string Ende = "", string Art = "", string Raum = "");
 
 /// <summary>
 /// Sofort-Benachrichtigungen an die iOS-App über den Apple Push Notification service (APNs, HTTP/2, Token-Authentifizierung mit ES256).
 /// <list type="bullet">
 /// <item>Geräte melden ihr Token über <c>POST /api/app/push/geraet</c> an; ein Token kann mehreren Konten gehören.</item>
 /// <item>Nach jedem Paket aus UntPlan werden die Karten der aktuellen und der nächsten Woche der Lehrkräfte mit registrierten Geräten
-///   mit dem vorherigen Paket verglichen; geänderte Stunden gehen als sichtbare Benachrichtigung hinaus (ab vier Änderungen gebündelt).</item>
+///   mit dem vorherigen Paket verglichen; geänderte Stunden gehen als sichtbare Benachrichtigung hinaus: bis drei Änderungen einzeln
+///   („Neue Vertretung am 03.08.22“, „10:45 - 11:30 | 1b | D: Stunde wurde Ihnen zugewiesen“), ab vier gebündelt („Stundenplan geändert“).</item>
 /// <item>Der Versand läuft im Hintergrund und lässt den Import nie scheitern. Ohne vollständige APNs-Konfiguration geschieht nichts.</item>
 /// <item>Abgelaufene bzw. ungültige Tokens (410, BadDeviceToken, Unregistered) werden entfernt.</item>
 /// </list>
@@ -234,8 +238,7 @@ public sealed class Pushdienst
                 var a = vorher.Select(Signatur).ToHashSet();
                 var n = nachher.Select(Signatur).ToHashSet();
                 var geaendert = nachher.Where(k => !a.Contains(Signatur(k))).Concat(vorher.Where(k => !n.Contains(Signatur(k)) && !nachher.Any(x => x.Von <= k.Bis && x.Bis >= k.Von)))
-                    .Select(k => new PlanAenderung(k.Datum, k.Von, k.Bis, k.Fach, string.Join(",", k.Klassen.Select(w => w.K.Length > 0 ? w.K : w.Alt ?? "").Where(x => x.Length > 0)),
-                        nachher.Contains(k) ? k.Status : "weg"))
+                    .Select(k => Aenderung(k, l, nachher.Contains(k)))
                     .DistinctBy(x => (x.Datum, x.Von)).OrderBy(x => x.Von);
                 liste.AddRange(geaendert);
             }
@@ -244,18 +247,73 @@ public sealed class Pushdienst
         return res;
     }
 
-    /// <summary>Text der Benachrichtigung: bis drei Stunden einzeln („Mo 3. Std. D 7a entfällt“), sonst gebündelt.</summary>
-    public static (string Titel, string Text) Nachricht(IReadOnlyList<PlanAenderung> liste)
+    /// <summary>Geänderte Karte aus Sicht der Lehrkraft <paramref name="lehrer"/> mit Art der Änderung.</summary>
+    private static PlanAenderung Aenderung(Karte k, string lehrer, bool vorhanden)
     {
-        static string Tag(string iso) => DateOnly.TryParse(iso, out var d) ? Tage[((int)d.DayOfWeek + 6) % 7] : "";
-        static string Kurz(PlanAenderung a) =>
-            $"{Tag(a.Datum)} {(a.Von == a.Bis ? $"{a.Von}." : $"{a.Von}.–{a.Bis}.")} Std. {string.Join(" ", new[] { a.Fach, a.Klassen }.Where(x => x.Length > 0))}"
-            + (a.Status is "entfall" or "weg" ? " entfällt" : a.Status == "abwesend" ? " wird vertreten" : "");
+        var klassen = string.Join(", ", k.Klassen.Select(w => w.K.Length > 0 ? w.K : w.Alt ?? "").Where(x => x.Length > 0));
+        var status = vorhanden ? k.Status : "weg";
+        var neuerRaum = k.Raeume.FirstOrDefault(w => w.K.Length > 0 && (w.Plus || (!string.IsNullOrEmpty(w.Alt) && !Ci.Equals(w.Alt, w.K))));
+        var ichNeu = k.Lehrer.Any(w => Ci.Equals(w.K, lehrer) && (w.Neu || (!string.IsNullOrEmpty(w.Alt) && !Ci.Equals(w.Alt, lehrer))));
+        var art = status switch
+        {
+            "weg" or "entfall" => "entfall",
+            "klausur" => "klausur",
+            "abwesend" => "vertreten",
+            _ when k.Verlegung is not null => "verlegung",
+            _ when ichNeu || (k.Vertretung is not null && status is "geaendert" or "vertretung" or "zusaetzlich") => "vertretung",
+            _ when neuerRaum is not null => "raum",
+            _ => "aenderung",
+        };
+        return new PlanAenderung(k.Datum, k.Von, k.Bis, k.Fach, klassen, status, k.Beginn, k.Ende, art, neuerRaum?.K ?? "");
+    }
+
+    /// <summary>Titel einer Einzelbenachrichtigung je Art („Neue Vertretung am 03.08.22“).</summary>
+    private static string Titelwort(string art) => art switch
+    {
+        "vertretung" => "Neue Vertretung",
+        "entfall" => "Entfall",
+        "raum" => "Raumänderung",
+        "verlegung" => "Verlegung",
+        "klausur" => "Klausuraufsicht",
+        "vertreten" => "Vertretung Ihrer Stunde",
+        _ => "Änderung",
+    };
+
+    /// <summary>Beschreibung hinter „Fach:“ je Art.</summary>
+    private static string Beschreibung(PlanAenderung a) => a.Art switch
+    {
+        "vertretung" => "Stunde wurde Ihnen zugewiesen",
+        "entfall" => "Stunde entfällt",
+        "raum" => a.Raum.Length > 0 ? $"Raum geändert auf {a.Raum}" : "Raum geändert",
+        "verlegung" => "Stunde wurde verlegt",
+        "klausur" => "Sie führen die Klausuraufsicht",
+        "vertreten" => "Stunde wird vertreten",
+        _ => "Stunde wurde geändert",
+    };
+
+    /// <summary>Eine Änderung als Benachrichtigung: Titel „Neue Vertretung am 03.08.22“, Text „10:45 - 11:30 | 1b | D: Stunde wurde Ihnen zugewiesen“.</summary>
+    public static (string Titel, string Text) Einzeln(PlanAenderung a)
+    {
+        var tag = DateOnly.TryParse(a.Datum, out var d) ? d.ToString("dd.MM.yy") : a.Datum;
+        var zeit = a.Beginn.Length > 0 && a.Ende.Length > 0 ? $"{a.Beginn} - {a.Ende}" : a.Von == a.Bis ? $"{a.Von}. Stunde" : $"{a.Von}. bis {a.Bis}. Stunde";
+        var teile = new List<string> { zeit };
+        if (a.Klassen.Length > 0) teile.Add(a.Klassen);
+        var fach = a.Fach.Length > 0 ? $"{a.Fach}: " : "";
+        return ($"{Titelwort(a.Art)} am {tag}", $"{string.Join(" | ", teile)} | {fach}{Beschreibung(a)}");
+    }
+
+    /// <summary>Gebündelte Benachrichtigung bei mehreren Änderungen.</summary>
+    public static (string Titel, string Text) Gebuendelt(int anzahl) =>
+        ("Stundenplan geändert", $"Prüfen Sie bitte Ihren Stundenplan, für die kommenden 2 Wochen gibt es {anzahl} {(anzahl == 1 ? "Änderung" : "Änderungen")}");
+
+    /// <summary>Benachrichtigungen zu den Änderungen einer Lehrkraft: bis drei Änderungen je eine eigene Benachrichtigung, sonst eine gebündelte.</summary>
+    public static List<(string Titel, string Text, string Datum)> Nachrichten(IReadOnlyList<PlanAenderung> liste)
+    {
+        if (liste.Count == 0) return new();
         if (liste.Count <= 3)
-            return ("Änderung im Stundenplan", string.Join("; ", liste.Select(Kurz)));
-        var erste = liste.Min(a => a.Datum)!;
-        var d = DateOnly.Parse(erste);
-        return ("Änderungen im Stundenplan", $"{liste.Count} Änderungen ab {Tag(erste)} {d:dd.MM.}, bitte prüfen Sie den Stundenplan.");
+            return liste.OrderBy(a => a.Datum, StringComparer.Ordinal).ThenBy(a => a.Von).Select(a => { var (t, x) = Einzeln(a); return (t, x, a.Datum); }).ToList();
+        var (titel, text) = Gebuendelt(liste.Count);
+        return new() { (titel, text, liste.Min(a => a.Datum)!) };
     }
 
     /// <summary>Nach einem Paket-Import: Änderungen ermitteln und im Hintergrund senden (nie blockierend, Fehler werden nur protokolliert).</summary>
@@ -279,8 +337,9 @@ public sealed class Pushdienst
                     var aenderungen = Aenderungen(alt, neu, konten.Select(x => x.Kuerzel!), heute);
                     foreach (var (kuerzel, liste) in aenderungen)
                     {
-                        var (titel, text) = Nachricht(liste);
-                        await SendenAsync(konten.Where(x => Ci.Equals(x.Kuerzel, kuerzel)).Select(x => x.Id), titel, text, liste.Min(a => a.Datum)!);
+                        var ziele = konten.Where(x => Ci.Equals(x.Kuerzel, kuerzel)).Select(x => x.Id).ToList();
+                        foreach (var (titel, text, datum) in Nachrichten(liste))
+                            await SendenAsync(ziele, titel, text, datum);
                     }
                 }
                 catch (Exception ex) { _log.LogWarning(ex, "Benachrichtigungen nach dem Import fehlgeschlagen"); }
