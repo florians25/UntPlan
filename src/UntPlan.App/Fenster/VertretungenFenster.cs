@@ -38,7 +38,10 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
     private readonly DateTimePicker _von = new() { Format = DateTimePickerFormat.Custom, CustomFormat = "ddd dd.MM.yyyy", Width = 118 };
     private readonly DateTimePicker _bis = new() { Format = DateTimePickerFormat.Custom, CustomFormat = "ddd dd.MM.yyyy", Width = 118 };
     private readonly CheckBox _offen = new() { Text = "Offene Vertretungen", AutoSize = true };
-    /// <summary>Bei Filter („Offene Vertretungen“, „Kollisionen“, Element): gerade bearbeitete Zeilen bleiben sichtbar, bis eine andere Zeile gewählt wird.</summary>
+    /// <summary>
+    /// Bei Filter („Offene Vertretungen“, „Kollisionen“, Element): bearbeitete Zeilen bleiben sichtbar, auch nach einem Zeilenwechsel,
+    /// bis der Filter erneut angewendet wird (Häkchen umschalten, Filter, Zeitraum, Element, Ansicht oder Aktualisieren), wie im Vorbild.
+    /// </summary>
     private readonly ZeilenBehalten _behalten = new();
     /// <summary>Neuaufbau wurde während einer Eingabe aufgeschoben (wird beim Verlassen der Zelle nachgeholt).</summary>
     private bool _neuaufbauAusstehend;
@@ -141,7 +144,7 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
             ToolTipText = "Ansicht fixieren: die Liste folgt nicht der Auswahl (Vertretung, Datum) in anderen Fenstern" };
         fixieren.CheckedChanged += (_, _) => _ansichtFixiert = fixieren.Checked;
         var seitenlayout = Knopf("Seitenlayout", "l_seitenlayout", () => Druck.SeitenlayoutFenster.Zeigen(this, Von, Bis, LehrerSicht));
-        var aktualisieren = Knopf("Aktualisieren (F5)", "l_aktualisieren", Neuaufbau);
+        var aktualisieren = Knopf("Aktualisieren (F5)", "l_aktualisieren", () => { _behalten.Leeren(); Neuaufbau(); });
         foreach (var k in new ToolStripItem[] { normalform, felder, entfall, vorschlag, vormerkung, planung, raum, automatik, diagnose, teilen, filterKnopf, sortieren, _inhalt, farbigKnopf, fixieren, seitenlayout, aktualisieren })
             ts.Items.Add(k);
         // eigene Befehle ohne Gegenstück in der Übersicht (über den Überlauf » erreichbar)
@@ -345,11 +348,8 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
             _auswahlTimer.Start();
         };
         Ui.Spaltenhilfe(_g, c => Spaltenhilfen.GetValueOrDefault(c.Name));
-        // erst beim Wechsel in eine andere Zeile verschwinden bearbeitete Zeilen, die nicht mehr zum Filter passen
-        _g.CurrentCellChanged += (_, _) =>
-        {
-            if (!_laedt && _g.CurrentRow?.Tag is Vertretung cur && _behalten.Zeilenwechsel(cur.Id)) NachZellwechsel(Neuaufbau);
-        };
+        // wie im Vorbild bleiben bearbeitete Zeilen, die nicht mehr zum Filter passen, auch nach einem Zeilenwechsel stehen (es können
+        // noch Texte ergänzt werden); sie verschwinden erst, wenn der Filter erneut angewendet wird
         _g.CellDoubleClick += (_, e) =>
         {
             if (e.RowIndex < 0) return;
@@ -960,7 +960,7 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
         _plaene.Clear();
         _kollisionen2.Clear();
         // Änderung – egal aus welchem Fenster (Vertretungsvorschlag, Stundenplan, Kopplung …): unter einem Filter verschwindet
-        // keine sichtbare Zeile, solange der Benutzer in der aktuellen Zeile bleibt; erst ein Zeilenwechsel räumt auf
+        // keine sichtbare Zeile; erst das erneute Anwenden des Filters räumt auf
         if (FilterAktiv) ZeilenFesthalten();
         Neuaufbau();
     }
@@ -969,7 +969,7 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
     private List<int> SichtbareIds() =>
         Erweitern(_g.Rows.Cast<DataGridViewRow>().Select(r => r.Tag).OfType<Vertretung>()).Select(v => v.Id).ToList();
 
-    /// <summary>Aktuelle und markierte Zeile(n) als bearbeitet merken, alle übrigen sichtbaren Zeilen bleiben bis zum Zeilenwechsel mit stehen.</summary>
+    /// <summary>Aktuelle und markierte Zeile(n) als bearbeitet merken, alle übrigen sichtbaren Zeilen bleiben bis zum erneuten Anwenden des Filters mit stehen.</summary>
     private void ZeilenFesthalten()
     {
         if (_g.CurrentRow?.Tag is not Vertretung { Id: not 0 } cur) return;
@@ -992,7 +992,6 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
     private void FremdGewaehlt(Vertretung? v)
     {
         if (v is null || _ansichtFixiert || _laedt || IsDisposed || ContainsFocus || _g.IsCurrentCellInEditMode) return;
-        if (_behalten.Zeilenwechsel(v.Id)) Neuaufbau();
         foreach (DataGridViewRow r in _g.Rows)
             if (r.Tag is Vertretung x && x.Id == v.Id)
             {
@@ -1098,7 +1097,7 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
     {
         // Ansicht „Pausenaufsichten“ zeigt nur diese; in den übrigen Ansichten stehen sie wie im Vorbild mit in der Liste
         if (PausenSicht && v.Art != VertretungsArt.Pausenaufsicht) return false;
-        // gerade bearbeitete Zeile bleibt bis zum Zeilenwechsel sichtbar, auch wenn sie nicht mehr zum Filter passt
+        // bearbeitete Zeilen bleiben sichtbar, auch wenn sie nicht mehr zum Filter passen, bis der Filter erneut angewendet wird
         var behalten = _behalten.Enthaelt(v.Id);
         if (_offen.Checked && !v.OffenOderRaumOffen && !behalten) return false;
         if (_kollisionen.Checked && KollisionEinzeln(v) is null && !behalten) return false;
@@ -1125,7 +1124,7 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
 
     private static string? Schluessel(DataGridViewRow r) => r.Tag is Vertretung v ? Schluessel(v) : null;
 
-    /// <summary>Filter, unter dem eine bearbeitete Zeile verschwinden könnte (dann bleibt sie bis zum Zeilenwechsel stehen).</summary>
+    /// <summary>Filter, unter dem eine bearbeitete Zeile verschwinden könnte (dann bleibt sie stehen, bis der Filter erneut angewendet wird).</summary>
     private bool FilterAktiv => _offen.Checked || _kollisionen.Checked || _element.SelectedItem is Eintrag { Id: not null } || DruckSicht;
 
     /// <summary>
@@ -1366,7 +1365,7 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
     /// </summary>
     private bool Veranstaltungsfolge(Vertretung v) =>
         v.VeranstaltungId.HasValue && v.Quelle == VertretungsQuelle.Veranstaltung && v.Art is VertretungsArt.Entfall or VertretungsArt.Freisetzung
-        && !v.Fixiert && v.NachDatum is null && !_behalten.Enthaelt(v.Id);
+        && !v.Fixiert && v.NachDatum is null && !_behalten.Ids.Contains(v.Id);
 
     /// <summary>Anzeige einer zusammengefassten Zeile: Klassen und Lehrkräfte als „Alle …“ bzw. Liste, Fach/Raum nur, wenn überall gleich.</summary>
     private void SammelWerte(object?[] werte, Vertretung v, List<Vertretung> gruppe)
@@ -1405,7 +1404,7 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
     private List<Vertretung> TauschZusammenfassen(List<Vertretung> liste)
     {
         // Vorziehung (Handbuch Kap. 3.5): auch die gefüllte offene Stunde der Absenz steht mit der vorgezogenen Stunde in einer Zeile „Verlegung“
-        var paare = Vertretungen.ZusammengefassteZeilen(liste, q => _behalten.Enthaelt(q.Id));
+        var paare = Vertretungen.ZusammengefassteZeilen(liste, q => _behalten.Ids.Contains(q.Id));
         if (paare.Count == 0) return liste;
         foreach (var (z, q) in paare) _weg[z] = q;
         var versteckt = paare.Values.Select(q => q.Id).ToHashSet();
@@ -1536,6 +1535,7 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
         var text = Ui.Eingabe("Nur Vertretungen anzeigen, die Folgendes enthalten (leer = alle):", "Filter", _filterText);
         if (text is null) return;
         _filterText = text.Trim();
+        _behalten.Leeren();
         Neuaufbau();
     }
 
@@ -2043,7 +2043,7 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
     }
 
     /// <summary>
-    /// Änderung auf mehrere Vertretungen (per Id) anwenden. Die Zeilen bleiben bis zum nächsten Zeilenwechsel sichtbar, auch wenn
+    /// Änderung auf mehrere Vertretungen (per Id) anwenden. Die Zeilen bleiben sichtbar, bis der Filter erneut angewendet wird, auch wenn
     /// sie nicht mehr zum Filter passen, und erhalten das Kennzeichen „Neue Vertretung“.
     /// </summary>
     private void Ausfuehren(string text, IReadOnlyCollection<int> ids, Action<Schuldatei, Vertretung> aktion)
@@ -2317,8 +2317,8 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
 
     /// <summary>
     /// Selbsttest der Bearbeitung unter dem Filter „Offene Vertretungen“: Vertreter eintragen – Zeile bleibt sichtbar und aktuell,
-    /// Text in derselben Zeile sofort eingeben, Neuaufbau während einer Eingabe wird aufgeschoben, erst beim Zeilenwechsel
-    /// verschwindet die Zeile. Wirft bei einer Abweichung.
+    /// Text in derselben Zeile sofort eingeben, Neuaufbau während einer Eingabe wird aufgeschoben, auch nach einem Zeilenwechsel
+    /// bleibt die Zeile stehen, erst das erneute Anwenden des Filters blendet sie aus. Wirft bei einer Abweichung.
     /// </summary>
     /// <summary>Selbsttest: die Auswahlliste „Vertreter“ öffnet breit genug für Kurz- und Langnamen (nie in Spaltenbreite).</summary>
     /// <summary>Selbsttest: ein Stundentausch steht wie im Vorbild je Position in einer Zeile „Tausch“ mit magenta hinterlegten geänderten Feldern.</summary>
@@ -2612,9 +2612,9 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
         _g.EndEdit();
         warten();
         if (_neuaufbauAusstehend) throw new InvalidOperationException("Aufgeschobener Neuaufbau wurde nicht nachgeholt.");
-        // Zeilenwechsel: jetzt verschwindet die nicht mehr offene Zeile
+        // Zeilenwechsel: die nicht mehr offene Zeile bleibt stehen (wie im Vorbild), erst das erneute Anwenden des Filters blendet sie aus
         var behalten = _behalten.Ids.ToHashSet();
-        if (!behalten.Contains(id)) throw new InvalidOperationException("Bearbeitete Zeile wurde nicht bis zum Zeilenwechsel behalten.");
+        if (!behalten.Contains(id)) throw new InvalidOperationException("Bearbeitete Zeile wurde nicht behalten.");
         var andere = _g.Rows.Cast<DataGridViewRow>().FirstOrDefault(r => r.Tag is Vertretung x && x.Id != 0 && !behalten.Contains(x.Id));
         if (andere != null)
         {
@@ -2622,9 +2622,14 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
             andere.Selected = true;
             _g.CurrentCell = andere.Cells["Nr"];
             warten();
-            if (_g.Rows.Cast<DataGridViewRow>().Any(r => r.Tag is Vertretung { OffenOderRaumOffen: false } x && behalten.Contains(x.Id))) throw new InvalidOperationException("Bearbeitete Zeile(n) verschwinden beim Zeilenwechsel nicht.");
+            Zeile();
         }
-        return $"Vertretung {id}: Vertreter {lehrer.Kurzname} und Text eingegeben, Zeile blieb bis zum Zeilenwechsel";
+        _offen.Checked = false;
+        _offen.Checked = true;
+        warten();
+        if (_g.Rows.Cast<DataGridViewRow>().Any(r => r.Tag is Vertretung { OffenOderRaumOffen: false } x && x.Id == id))
+            throw new InvalidOperationException("Bearbeitete Zeile verschwindet beim erneuten Anwenden des Filters nicht.");
+        return $"Vertretung {id}: Vertreter {lehrer.Kurzname} und Text eingegeben, Zeile blieb nach dem Zeilenwechsel bis zum erneuten Filtern stehen";
     }
 
     /// <summary>Selbsttest (Handbuch-Abläufe): angezeigte Zeile mit Werten je Spaltenname und Schriftfarbe nach der Formatierung.</summary>

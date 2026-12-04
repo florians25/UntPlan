@@ -46,6 +46,13 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
     private Abwesenheit? _letzteGespeicherte;
     /// <summary>Nach dem Speichern auf diese Absenz springen.</summary>
     private int? _springeZu;
+    /// <summary>
+    /// Absenz der Zeile, in der gerade eingegeben wird: sie bleibt beim Abgleich an ihrem Platz (eine neue Absenz springt nicht schon
+    /// nach der Wahl des Elements an ihre sortierte Stelle), bis der Benutzer die Zeile verlässt.
+    /// </summary>
+    private int? _festeId;
+    /// <summary>Beim nächsten Neuaufbau die Sortierung herstellen (die festgehaltene Zeile wurde verlassen).</summary>
+    private bool _neuSortieren;
     /// <summary>Fensterverknüpfung: in einem anderen Fenster gewähltes Element – seine Absenzen werden markiert.</summary>
     private (ElementTyp Typ, int Id)? _markiert;
     private bool _zuMarkierungSpringen;
@@ -200,11 +207,20 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
         // Zeilenwechsel: Esc nimmt danach nicht mehr die Eingaben der vorherigen Zeile zurück
         _g.CurrentCellChanged += (_, _) =>
         {
+            // Zeile mit der eben eingegebenen Absenz verlassen: jetzt an ihre sortierte Stelle (der Fokus bleibt in der neuen Zeile)
+            if (!_laedt && _festeId is int fest && _g.CurrentRow is { } neueZeile && !(neueZeile.Tag is Abwesenheit fa && fa.Id == fest))
+            {
+                _festeId = null;
+                _neuSortieren = true;
+                NachZellwechsel(NachholenNachZeilenwechsel);
+            }
             if (_laedt || _zeilenstand is not { } st) return;
             if (_g.CurrentRow is { } r && (r.Tag is Abwesenheit x ? x.Id == st.Id : r.Index == _entwurfZeile)) return;
             _zeilenstand = null;
         };
         _g.CellBeginEdit += (_, e) => { if (e.RowIndex >= 0 && _g.Rows[e.RowIndex].Tag is Veranstaltung) e.Cancel = true; };
+        // nach dem Verlassen der Eingabezeile direkt in einer anderen Zelle weitergeschrieben: Einsortieren nach dieser Eingabe nachholen
+        _g.CellEndEdit += (_, _) => { if (_neuSortieren && _entwurf is null) NachZellwechsel(NachholenNachZeilenwechsel); };
         _g.RowValidated += (_, e) => { if (e.RowIndex == _entwurfZeile) EntwurfUebernehmen(); };
         // Entwurf nicht verlieren: beim Verlassen des Fensters und beim Schließen sofort (nicht verzögert) speichern
         if (AppZustand.Haupt != null)
@@ -666,11 +682,34 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
         // Veranstaltungen zur Information (Einstellungen „Veranstaltungen anzeigen“)
         if (_vaZeigen.Checked)
             eintraege.AddRange(D.Veranstaltungen.Where(v => v.Bis >= von && v.Von <= bis && VeranstaltungsElemente(v).Length > 0).OrderBy(v => v.Von));
+        // Zeile, in der gerade eingegeben wird: bleibt an ihrem Platz, bis sie verlassen wird (dann sortiert der nächste Neuaufbau)
+        var neuSortieren = _neuSortieren;
+        if (_festeId is int fest)
+        {
+            var festeZeile = _g.CurrentRow is { Tag: Abwesenheit fa } cr && fa.Id == fest ? cr : null;
+            var fi = eintraege.FindIndex(o => o is Abwesenheit x && x.Id == fest);
+            if (festeZeile is null || fi < 0 || neuAufbauen) { _festeId = null; neuSortieren = true; }
+            else
+            {
+                // hinter ihren Vorgänger in der Tabelle, damit auch neu hinzukommende Zeilen (die Eingabezeile) nicht davor rutschen
+                var eintrag = eintraege[fi];
+                eintraege.RemoveAt(fi);
+                var pos = 0;
+                for (var r = festeZeile.Index - 1; r >= 0 && pos == 0; r--)
+                {
+                    var k = Schluessel(_g.Rows[r]);
+                    var j = k is null or "neu" ? -1 : eintraege.FindIndex(o => Schluessel(o) == k);
+                    if (j >= 0) pos = j + 1;
+                }
+                eintraege.Insert(pos, eintrag);
+            }
+        }
+        _neuSortieren = false;
         eintraege.Add(EingabeZeile);
         if (_zuMarkierungSpringen && _markiert is { } mk && eintraege.OfType<Abwesenheit>().FirstOrDefault(ab => ab.ElementId == mk.Id && mk.Typ == typ) is { } ziel)
             springe = "A" + ziel.Id;
         _zuMarkierungSpringen = false;
-        try { Steuerelemente.TabellenAbgleich.Anwenden(_g, eintraege, Schluessel, Schluessel, ZeileSetzen, aktuell: springe); }
+        try { Steuerelemente.TabellenAbgleich.Anwenden(_g, eintraege, Schluessel, Schluessel, ZeileSetzen, neuSortieren, aktuell: springe); }
         finally { _laedt = false; }
         SummeAktualisieren();
         for (var i = 0; i < 3; i++)
@@ -678,6 +717,13 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
             var art = (AbwesenheitsArt)i;
             _tabs.TextSetzen(i, $"{Reiter[i]} ({D.Abwesenheiten.Count(a => a.Art == art && a.Bis >= von && a.Von <= bis)})");
         }
+    }
+
+    /// <summary>Einsortieren nach dem Verlassen der Eingabezeile, sobald keine Eingabe bzw. kein Entwurf mehr läuft.</summary>
+    private void NachholenNachZeilenwechsel()
+    {
+        if (!_neuSortieren || IsDisposed || _g.IsCurrentCellInEditMode || _entwurf != null) return;
+        Neuaufbau();
     }
 
     /// <summary>Elemente einer Veranstaltung im aktuellen Reiter kompakt („Alle Lehrkräfte“, „Alle Klassen außer 5a“).</summary>
@@ -990,7 +1036,8 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
         {
             // Stand vor der Zeilenbearbeitung merken (Esc nimmt alle in dieser Zeile gespeicherten Eingaben zurück)
             var weiter = _zeilenstand is { } bisher && alt != null && alt.Id == bisher.Id ? bisher : null;
-            if (Speichern(new[] { a }, alt is null ? Array.Empty<Abwesenheit>() : new[] { alt }, text) && _letzteGespeicherte is { } neuGespeichert)
+            var gespeichert = Speichern(new[] { a }, alt is null ? Array.Empty<Abwesenheit>() : new[] { alt }, text);
+            if (gespeichert && _letzteGespeicherte is { } neuGespeichert)
             {
                 var stand = weiter ?? new Zeilenstand();
                 foreach (var ersetzt in _letzteErsetzte)
@@ -999,14 +1046,27 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
                 _zeilenstand = stand;
             }
             else _zeilenstand = null;
-            // Tabelle ist schon in der nächsten Zelle im Bearbeitungsmodus (Neuaufbau wird nachgeholt): die Eingabezeile gehört
-            // jetzt zur gespeicherten Absenz – weitere Eingaben in dieser Zeile ändern sie, statt eine zweite anzulegen
-            if (_neuaufbauAusstehend && _letzteGespeicherte is { } g && zeile >= 0 && zeile < _g.Rows.Count && (_g.Rows[zeile].Tag is null || _g.Rows[zeile].Tag is Abwesenheit x && x.Id == g.Id) && !_g.Rows[zeile].IsNewRow)
+            // die Eingabezeile gehört jetzt zur gespeicherten Absenz: weitere Eingaben in dieser Zeile ändern sie, statt eine zweite
+            // anzulegen. Solange der Benutzer in der Zeile bleibt, bleibt sie an ihrem Platz (kein Sprung an die sortierte Stelle,
+            // die Zelle mit dem Fokus bleibt); einsortiert wird erst beim Verlassen der Zeile
+            var inZeile = !sofort && zeile >= 0 && zeile < _g.Rows.Count && _g.CurrentCell?.RowIndex == zeile;
+            var umgehaengt = false;
+            if (gespeichert && _letzteGespeicherte is { } g && zeile >= 0 && zeile < _g.Rows.Count && !_g.Rows[zeile].IsNewRow && (inZeile || _neuaufbauAusstehend) &&
+                (_g.Rows[zeile].Tag is null || _g.Rows[zeile].Tag is Abwesenheit x && (x.Id == g.Id || alt != null && x.Id == alt.Id)))
             {
                 _g.Rows[zeile].Tag = g;
                 _laedt = true;
                 _g.Rows[zeile].Cells["Nr"].Value = g.Id;
                 _laedt = false;
+                umgehaengt = true;
+            }
+            if (inZeile && umgehaengt) _festeId = _letzteGespeicherte!.Id;
+            else if (!sofort && !inZeile)
+            {
+                // Zeile schon verlassen (z. B. Bis oder Grund beim Zeilenwechsel gespeichert): jetzt einsortieren, der Fokus bleibt
+                // in der Zeile, in die der Benutzer gewechselt hat (kein Sprung zurück zur gespeicherten Absenz)
+                _springeZu = null;
+                _neuSortieren = true;
             }
         }
         if (sofort || !IsHandleCreated || IsDisposed) Ausfuehren();

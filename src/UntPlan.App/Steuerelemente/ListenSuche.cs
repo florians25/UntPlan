@@ -34,6 +34,12 @@ public static class ListenSuche
         /// <summary>Anzahl der Meldungen „Auswahl geändert“ insgesamt bzw. beim Merken des Ausgangswerts (stille Änderungen erkennen).</summary>
         public int Meldungen;
         public int MeldungenBeiVorher;
+        /// <summary>Liste beim Tippen auf die passenden Einträge eingrenzen (Auswahllisten in Tabellenzellen, wie im Vorbild).</summary>
+        public bool Filtern;
+        /// <summary>Alle Einträge, solange die Liste eingegrenzt ist (sonst null).</summary>
+        public object[]? Alle;
+        /// <summary>Die Einträge werden gerade ausgetauscht (keine Meldung „Auswahl geändert“ zählen).</summary>
+        public bool Umbau;
     }
 
     /// <summary>Zahl der Einträge, die eine geöffnete Liste höchstens zeigt (überall gleich, danach Rollbalken).</summary>
@@ -99,6 +105,7 @@ public static class ListenSuche
     /// <summary>Vorherigen Wert wiederherstellen (Escape, Klick neben die Liste, ungültige Eingabe).</summary>
     private static void Zuruecksetzen(ComboBox cb, Zustand z)
     {
+        FilterAufheben(cb, z);
         z.Getippt = false;
         z.Markiert = -1;
         if (z.VorherIndex >= 0 && z.VorherIndex < cb.Items.Count)
@@ -151,6 +158,15 @@ public static class ListenSuche
         if (i < 0 && z.Getippt && cb.Text.Trim().Length == 0)
             for (var k = 0; k < cb.Items.Count && i < 0; k++) if ((cb.GetItemText(cb.Items[k]) ?? "").Length == 0) i = k;
         if (i < 0 || i >= cb.Items.Count) return false;
+        // eingegrenzte Liste: den gewählten Eintrag in der vollständigen Liste wiederfinden
+        if (z.Alle != null)
+        {
+            var eintrag = cb.Items[i];
+            Schliessen(cb);
+            FilterAufheben(cb, z);
+            i = cb.Items.IndexOf(eintrag);
+            if (i < 0) return false;
+        }
         z.Getippt = false;
         z.Markiert = -1;
         Schliessen(cb);
@@ -394,6 +410,9 @@ public static class ListenSuche
             // Tabellenzellen setzen beim Öffnen Stil und Ergänzung zurück
             z.Stil = stil;
             z.Langname = langname;
+            // die Tabelle hat die Einträge für diese Zelle neu gefüllt: keine Eingrenzung mehr
+            z.Alle = null;
+            z.Filtern = !z.Frei && cb is IDataGridViewEditingControl;
             cb.MaxDropDownItems = SichtbareEintraege;
             if (cb.DropDownStyle == ComboBoxStyle.DropDownList) cb.DropDownStyle = ComboBoxStyle.DropDown;
             cb.AutoCompleteMode = AutoCompleteMode.None;
@@ -403,7 +422,7 @@ public static class ListenSuche
             VorherMerken(cb, z);
             return;
         }
-        z = new Zustand { Stil = stil, Langname = langname, Frei = frei };
+        z = new Zustand { Stil = stil, Langname = langname, Frei = frei, Filtern = !frei && cb is IDataGridViewEditingControl };
         Zustaende.Add(cb, z);
         cb.MaxDropDownItems = SichtbareEintraege;
         var auswahl = cb.SelectedIndex;
@@ -420,11 +439,12 @@ public static class ListenSuche
         VorherMerken(cb, z);
         cb.Enter += (_, _) => VorherMerken(cb, z);
         // Wert ohne Tippen geändert (Programm, Durchschalter, Klick in die Liste): neuer Ausgangswert
-        cb.SelectedIndexChanged += (_, _) => { z.Meldungen++; if (!z.Getippt && !cb.DroppedDown) VorherMerken(cb, z); };
+        cb.SelectedIndexChanged += (_, _) => { if (z.Umbau) return; z.Meldungen++; if (!z.Getippt && !cb.DroppedDown) VorherMerken(cb, z); };
         cb.SelectionChangeCommitted += (_, _) => { if (cb.SelectedIndex >= 0) { z.Getippt = false; z.Markiert = -1; } };
         cb.DropDown += (_, _) =>
         {
             LangnamenNeu();
+            KompakteZeilen(cb);
             Breite(cb, z);
             NachUnten(cb);
             Schatten(cb);
@@ -445,8 +465,10 @@ public static class ListenSuche
             cb.BeginInvoke(() =>
             {
                 // Tabellen-Editor: Bearbeitung inzwischen beendet bzw. andere Zelle – nichts mehr ändern
-                if (!Bedienbar(cb)) { z.Getippt = false; return; }
+                if (!Bedienbar(cb)) { z.Getippt = false; FilterAufheben(cb, z); return; }
                 if (cb.DroppedDown) return;
+                // eingegrenzte Liste wieder vollständig (Treffer und Ausgangswert beziehen sich auf alle Einträge)
+                FilterAufheben(cb, z);
                 if (z.Getippt && !IstEintrag(cb, cb.Text.Trim())) { Ablehnen(cb, z); return; }
                 // genau einen Eintrag getippt und daneben geklickt: übernehmen wie mit Enter (mit Meldung, nie still)
                 if (z.Getippt && !z.Frei) { if (!Uebernehmen(cb, z)) Ablehnen(cb, z); return; }
@@ -662,6 +684,7 @@ public static class ListenSuche
             cb.SelectionStart = Math.Min(pos, text.Length);
             cb.SelectionLength = 0;
         }
+        Eingrenzen(cb, z);
         z.Markiert = Treffer(cb, text, z);
         ListeMarkieren(cb, z.Markiert);
         ListeNeuZeichnen(cb);
@@ -732,9 +755,10 @@ public static class ListenSuche
         var flaeche = Screen.FromControl(cb).WorkingArea;
         var platzUnten = flaeche.Bottom - feld.Bottom - 6;
         var platzOben = feld.Top - flaeche.Top - 6;
-        var gewuenscht = Math.Max(1, cb.Items.Count) * cb.ItemHeight + 4;
-        var max = Math.Min(gewuenscht, SichtbareEintraege * cb.ItemHeight + 4);
-        var mindest = Math.Min(max, cb.ItemHeight * 3 + 4);
+        var zh = ListenZeilenHoehe(cb);
+        var gewuenscht = Math.Max(1, cb.Items.Count) * zh + 4;
+        var max = Math.Min(gewuenscht, SichtbareEintraege * zh + 4);
+        var mindest = Math.Min(max, zh * 3 + 4);
         var hoehe = platzUnten >= max || platzUnten >= platzOben
             ? Math.Max(mindest, Math.Min(max, platzUnten))
             : Math.Max(mindest, Math.Min(max, platzOben));
@@ -898,6 +922,121 @@ public static class ListenSuche
         Application.DoEvents();
     }
 
+    /// <summary>Zeilenhöhe der Listen in Tabellenzellen wie im Vorbild (kompakt, 16 Pixel bei 100 %).</summary>
+    private const int TabellenZeilenHoehe = 16;
+
+    /// <summary>Höhe eines Listeneintrags: in Tabellenzellen kompakt, sonst die des Auswahlfelds.</summary>
+    private static int ListenZeilenHoehe(ComboBox cb) =>
+        cb is IDataGridViewEditingControl ? cb.LogicalToDeviceUnits(TabellenZeilenHoehe) : cb.ItemHeight;
+
+    /// <summary>Listeneinträge in Tabellenzellen kompakt (nur die Liste; das Eingabefeld behält seine Höhe).</summary>
+    private static void KompakteZeilen(ComboBox cb)
+    {
+        if (cb is not IDataGridViewEditingControl || !cb.IsHandleCreated) return;
+        try { SendMessage(cb.Handle, 0x0153 /* CB_SETITEMHEIGHT */, IntPtr.Zero, (IntPtr)ListenZeilenHoehe(cb)); }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
+    }
+
+    /// <summary>Text eines Eintrags für die Eingrenzung: Kurzname und Langname (bzw. Zusatztext des Fensters).</summary>
+    private static bool PasstZurSuche(ComboBox cb, Zustand z, object eintrag, string such)
+    {
+        var kurz = cb.GetItemText(eintrag) ?? "";
+        if (Aufklappliste.Stelle(kurz, such).Laenge > 0) return true;
+        if (Zusatz(eintrag, kurz, z.Langname) is { Length: > 0 } lang && Aufklappliste.Stelle(lang, such).Laenge > 0) return true;
+        return z.Stil?.Invoke(kurz)?.Zusatz is { Length: > 0 } zusatz && Aufklappliste.Stelle(zusatz, such).Laenge > 0;
+    }
+
+    /// <summary>
+    /// Suche beim Tippen in Tabellenzellen (wie im Vorbild): die offene Liste zeigt nur die Einträge, deren Kurz- oder Langname den
+    /// getippten Text enthält. Passt nichts, bleibt die ganze Liste sichtbar (ohne Markierung, Enter lehnt dann ab).
+    /// </summary>
+    private static void Eingrenzen(ComboBox cb, Zustand z)
+    {
+        if (!z.Filtern) return;
+        var alle = z.Alle ?? cb.Items.Cast<object>().ToArray();
+        var such = cb.Text.Trim();
+        var passend = such.Length == 0 ? alle : alle.Where(o => PasstZurSuche(cb, z, o, such)).ToArray();
+        if (passend.Length == 0) passend = alle;
+        if (z.Alle is null && passend.Length == alle.Length) return;
+        z.Alle = alle;
+        if (passend.Length == cb.Items.Count && passend.Select((o, i) => ReferenceEquals(o, cb.Items[i]) || Equals(o, cb.Items[i])).All(x => x)) return;
+        EintraegeErsetzen(cb, z, passend);
+        HoeheAnpassen(cb);
+    }
+
+    /// <summary>Eingegrenzte Liste wieder vollständig machen; der gewählte Eintrag und der Text bleiben.</summary>
+    private static void FilterAufheben(ComboBox cb, Zustand z)
+    {
+        if (z.Alle is not { } alle || cb.IsDisposed) { z.Alle = null; return; }
+        z.Alle = null;
+        var gewaehlt = cb.SelectedIndex >= 0 && cb.SelectedIndex < cb.Items.Count ? cb.Items[cb.SelectedIndex] : null;
+        EintraegeErsetzen(cb, z, alle);
+        if (gewaehlt != null && Array.IndexOf(alle, gewaehlt) is var i and >= 0 && cb.SelectedIndex != i) StillSetzen(cb, i);
+        if (cb.DroppedDown) HoeheAnpassen(cb);
+    }
+
+    /// <summary>Eingrenzung aufheben (vor der Prüfung einer Tabellenzelle: Werte und Treffer beziehen sich auf alle Einträge).</summary>
+    public static void FilterAufheben(ComboBox cb)
+    {
+        if (Zustaende.TryGetValue(cb, out var z)) FilterAufheben(cb, z);
+    }
+
+    /// <summary>Einträge austauschen, ohne den getippten Text, die Schreibmarke oder den Wert der Zelle zu verändern.</summary>
+    private static void EintraegeErsetzen(ComboBox cb, Zustand z, object[] eintraege)
+    {
+        var text = cb.Text;
+        var start = cb.SelectionStart;
+        var laenge = cb.SelectionLength;
+        z.Umbau = true;
+        cb.BeginUpdate();
+        try
+        {
+            cb.Items.Clear();
+            cb.Items.AddRange(eintraege);
+        }
+        finally
+        {
+            cb.EndUpdate();
+            z.Umbau = false;
+        }
+        if (cb.Text != text && cb.IsHandleCreated)
+        {
+            // direkt in das Eingabefeld (die Eigenschaft Text würde einen gleichnamigen Eintrag wählen und die Schreibweise ändern)
+            var p = Marshal.StringToHGlobalUni(text);
+            try { SendMessage(cb.Handle, 0x000C /* WM_SETTEXT */, IntPtr.Zero, p); }
+            finally { Marshal.FreeHGlobal(p); }
+        }
+        if (cb.DropDownStyle != ComboBoxStyle.DropDownList && cb.Focused)
+        {
+            cb.SelectionStart = Math.Min(start, cb.Text.Length);
+            cb.SelectionLength = Math.Min(laenge, cb.Text.Length - cb.SelectionStart);
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr nach, int x, int y, int cx, int cy, uint flags);
+
+    /// <summary>Höhe der offenen Liste an die Zahl der (eingegrenzten) Einträge anpassen; öffnet sie nach oben, bleibt sie am Feld.</summary>
+    private static void HoeheAnpassen(ComboBox cb)
+    {
+        if (!cb.DroppedDown || Info(cb) is not { hwndList: var l } || l == IntPtr.Zero || !GetWindowRect(l, out var r)) return;
+        try
+        {
+            var zh = (int)SendMessage(l, 0x01A1 /* LB_GETITEMHEIGHT */, IntPtr.Zero, IntPtr.Zero);
+            if (zh <= 0) zh = ListenZeilenHoehe(cb);
+            var hoehe = Math.Clamp(cb.Items.Count, 1, SichtbareEintraege) * zh + 2;
+            if (hoehe == r.Bottom - r.Top) return;
+            var feld = cb.RectangleToScreen(cb.ClientRectangle);
+            var oben = r.Bottom <= feld.Top + 2 ? r.Bottom - hoehe : r.Top;
+            const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010;
+            SetWindowPos(l, IntPtr.Zero, r.Left, oben, r.Right - r.Left, hoehe, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
+    }
+
+    /// <summary>Eingabefeld (Fensterhandle) eines Auswahlfelds mit Eingabe, IntPtr.Zero ohne.</summary>
+    internal static IntPtr EingabeFenster(ComboBox cb) => Info(cb) is { hwndItem: var e } ? e : IntPtr.Zero;
+
     /// <summary>Treffer in der offenen Liste markieren, ohne den getippten Text oder die Auswahl zu ändern.</summary>
     private static void ListeMarkieren(ComboBox cb, int index)
     {
@@ -935,14 +1074,16 @@ public static class ListenSuche
         var s = z?.Stil?.Invoke(text);
         var zusatz = !string.IsNullOrEmpty(s?.Zusatz) ? s.Value.Zusatz : Zusatz(cb.Items[e.Index], text, z?.Langname);
         var ausgewaehlt = (e.State & DrawItemState.Selected) != 0;
-        var hinter = ausgewaehlt ? Aufklappliste.AuswahlHintergrund : s?.Hintergrund is Color h && h != Color.Empty ? h : cb.BackColor;
+        // Tabellenzellen: Liste wie im Vorbild immer weiß (nicht in der Farbe der Zeile bzw. einer Fehlermarkierung)
+        var grund = cb is IDataGridViewEditingControl ? Color.White : cb.BackColor;
+        var hinter = ausgewaehlt ? Aufklappliste.AuswahlHintergrund : s?.Hintergrund is Color h && h != Color.Empty ? h : grund;
         var vorder = ausgewaehlt ? Aufklappliste.AuswahlText : s?.Text is Color t && t != Color.Empty ? t : cb.ForeColor;
         using (var b = new SolidBrush(hinter)) e.Graphics.FillRectangle(b, e.Bounds);
         var r = e.Bounds;
         // Symbol vor dem Kurznamen (z. B. Lehrersymbol in der Vertreterliste wie im Vorbild)
         if (s?.Symbol is { } sym)
         {
-            var g = Math.Min(16, r.Height - 2);
+            var g = r.Height >= 16 ? 16 : Math.Max(8, r.Height - 2);
             e.Graphics.DrawImage(sym, new Rectangle(r.X + 3, r.Y + (r.Height - g) / 2, g, g));
             r = new Rectangle(r.X + g + 5, r.Y, Math.Max(0, r.Width - g - 5), r.Height);
         }

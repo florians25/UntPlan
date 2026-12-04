@@ -786,7 +786,7 @@ public sealed partial class HauptFenster
         }, -1);
         Schritt("17a_Vertretungen_Eingabe_Offene", () =>
         {
-            // Vertreter und Text unter dem Filter „Offene Vertretungen“ eingeben: Zeile bleibt bis zum Zeilenwechsel, Fokus bleibt
+            // Vertreter und Text unter dem Filter „Offene Vertretungen“ eingeben: Zeile bleibt auch nach dem Zeilenwechsel bis zum erneuten Filtern, Fokus bleibt
             var f = Max(FensterOeffnen("vertr")!) as VertretungenFenster ?? throw new InvalidOperationException("Vertretungsfenster fehlt");
             Warten(400);
             log.Add("INFO  " + f.SelbsttestBearbeiten(() => Warten(400)));
