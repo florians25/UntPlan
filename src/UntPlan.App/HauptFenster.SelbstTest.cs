@@ -209,6 +209,7 @@ public sealed partial class HauptFenster
         {
             if (schrittFilter != null && !schrittFilter.IsMatch(name)) return;
             var vorher = log.Count;
+            var uhr = System.Diagnostics.Stopwatch.StartNew();
             File.AppendAllText(logPfad, $"START {name}{Environment.NewLine}");
             try
             {
@@ -236,6 +237,8 @@ public sealed partial class HauptFenster
                 log.Add($"FEHLER {name}: {ex}");
             }
             foreach (var f in Application.OpenForms.Cast<Form>().Where(f => f != this && f.Owner == this && !f.IsMdiChild).ToList()) f.Close();
+            // Laufzeit langer Schritte (Build-Selbsttest muss deutlich unter 20 Minuten bleiben)
+            if (uhr.Elapsed.TotalSeconds >= 10) log.Add($"ZEIT  {name}: {uhr.Elapsed.TotalSeconds:0} s");
             // schrittweise mitschreiben, damit bei einem Absturz sichtbar bleibt, wo er passierte
             File.AppendAllLines(logPfad, log.Skip(vorher));
         }
