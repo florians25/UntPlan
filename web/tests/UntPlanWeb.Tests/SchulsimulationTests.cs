@@ -937,7 +937,7 @@ public class SchulsimulationTests
             Assert.Equal(1, Zahl($"SELECT COUNT(*) FROM vermerke WHERE id = {eigen.Id}"));
             // idempotent
             var zweiter = sim.Nachbessern(stand, sim.Laden(), new DateOnly(2026, 9, 2), new DateOnly(2027, 7, 16));
-            Assert.Equal(0, zweiter.Entfernt + zweiter.Korrigiert);
+            Assert.True(zweiter.Entfernt + zweiter.Korrigiert == 0, string.Join("; ", zweiter.Zusammenfassung));
             // über die Oberfläche als Hintergrundauftrag
             var api = await s.AlsAsync("admin");
             var gestartet = await Testserver.JsonAsync(await api.PostAsJsonAsync("/api/app/admin/simulation/nachbessern", new { }));

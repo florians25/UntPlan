@@ -96,7 +96,7 @@ public sealed partial class Schulsimulation
                 liste.AddRange(Verspaetungsereignisse(s, e, w, d));
                 if (e.Entschuldigungen)
                 {
-                    liste.AddRange(w.Schuelerausfaelle.Where(a => a.Bis == d).Select(a => Entschuldigung(s, e, w, a)).OfType<Ereignis>());
+                    liste.AddRange(Klassenleitungsdurchgaenge(s, e, w, d));
                     liste.AddRange(w.Schuelerausfaelle.Where(a => a.Von == d).Select(a => Schuelerkrankmeldung(s, e, w, a)).OfType<Ereignis>());
                 }
                 var vermerke = new List<(string, string, string)>();
