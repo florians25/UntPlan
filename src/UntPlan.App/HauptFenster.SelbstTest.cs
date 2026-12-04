@@ -5132,6 +5132,61 @@ public sealed partial class HauptFenster
             Max(StundenplanFenster.Neu(ElementTyp.Klasse, AppZustand.D.Klassen.First().Id, false));
             log.Add($"INFO  R3D Stundenplanung: verschoben {(ziel.HasValue ? "ja" : "nein")}, getauscht {(tausch.t != null ? "ja" : "nein")}, entplant ja, alles rückgängig");
         }, -1);
+        // R3E: Planungsfolge bei offenen Fenstern (Vertretungen, Absenzen, Vertretungsvorschlag, Lehrerplan): Absenzen anlegen und löschen,
+        // Vertretung zuweisen und entfernen, Entfall, Rückgängig und Wiederholen; jede Aktualisierung der Fenster ohne Ausnahme
+        Schritt("R3E_Planungsfolge_offene_Fenster", () =>
+        {
+            ModusFuerBild(true);
+            AppZustand.DatumSetzen(tag);
+            var sicherung = Dokument.Klonen(AppZustand.D);
+            try
+            {
+                foreach (var s in new[] { "vertr", "abw", "vorschlag" }) FensterOeffnen(s);
+                var r = new Random(7);
+                var schritte = 0;
+                for (var i = 0; i < 40; i++)
+                {
+                    var d0 = AppZustand.D;
+                    switch (r.Next(6))
+                    {
+                        case 0:
+                            var l = d0.Lehrer[r.Next(d0.Lehrer.Count)].Id;
+                            AppZustand.Doc.Aendern("R3E Absenz", AenderungsArt.Vertretung, x => Core.Vertretungsplanung.AbsenzVerwaltung.Speichern(x,
+                                new[] { new Abwesenheit { Art = AbwesenheitsArt.Lehrer, ElementId = l, Von = tag, Bis = tag.AddDays(r.Next(3)) } }, Array.Empty<Abwesenheit>()));
+                            break;
+                        case 1 when d0.Abwesenheiten.Count > 0:
+                            var aid = d0.Abwesenheiten[r.Next(d0.Abwesenheiten.Count)].Id;
+                            AppZustand.Doc.Aendern("R3E Absenz löschen", AenderungsArt.Vertretung, x => Core.Vertretungsplanung.AbsenzVerwaltung.Speichern(x, Array.Empty<Abwesenheit>(), new[] { x.Abwesenheiten.First(a => a.Id == aid) }));
+                            break;
+                        case 2:
+                            if (d0.Vertretungen.FirstOrDefault(v => v.Offen && v.Datum == tag) is { } ov && Core.Vertretungsplanung.VertretungsVorschlag.Berechnen(d0, ov).FirstOrDefault() is { } k)
+                            {
+                                                                AppZustand.VertretungWaehlen(ov);
+                                AppZustand.Doc.Aendern("R3E Vertretung", AenderungsArt.Vertretung, x => Core.Vertretungsplanung.Vertretungen.VertreterSetzen(x, x.Vertretungen.First(v => v.Id == ov.Id), k.Lehrer.Id));
+                            }
+                            break;
+                        case 3:
+                            if (d0.Vertretungen.FirstOrDefault(v => v.Offen && v.Art == VertretungsArt.Vertretung) is { } ev)
+                                AppZustand.Doc.Aendern("R3E Entfall", AenderungsArt.Vertretung, x => Core.Vertretungsplanung.Vertretungen.EntfallUmschalten(x, x.Vertretungen.First(v => v.Id == ev.Id)));
+                            break;
+                        case 4 when AppZustand.Doc.KannRueckgaengig:
+                            AppZustand.Doc.Rueckgaengig();
+                            break;
+                        default:
+                            AppZustand.Doc.Wiederholen();
+                            break;
+                    }
+                    schritte++;
+                    Warten(120);
+                }
+                log.Add($"INFO  R3E Planungsfolge: {schritte} Schritte bei offenen Fenstern, {AppZustand.D.Vertretungen.Count(v => v.Datum == tag)} Zeilen am Tag");
+            }
+            finally
+            {
+                AlleSchliessen();
+                AppZustand.Setzen(new Dokument(Dokument.Klonen(sicherung)), false);
+            }
+        }, -1);
         Schritt("R3D_Einstellungen_Rundreise", () =>
         {
             // Benutzereinstellungen (einstellungen.json, gleiche Optionen wie Speichern/Laden): jedes Feld mit Nicht-Standardwert übersteht die Rundreise
