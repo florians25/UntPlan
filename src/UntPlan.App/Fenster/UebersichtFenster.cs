@@ -219,7 +219,27 @@ public sealed partial class UebersichtFenster : MdiFenster, IDruckbar
                 });
             }
             else if (h.Value.Zeile == zeile)
-                AppZustand.Doc.Aendern("Stunde verschieben", AenderungsArt.Stundenplan, dd => Planungsdienst.Verschieben(dd, dd.Stundenplan[idx], h.Value.Tag, h.Value.Stunde, true, false));
+            {
+                // Band (paralleler Unterricht) wandert mit; was nicht mitkann, wird vorher genannt
+                var ix = AppZustand.Doc.Index;
+                var band = Planungsdienst.Bandpartner(d, ix, new[] { p });
+                var versatz = h.Value.Stunde - p.Stunde;
+                if (band.Count > 0 && Planungsdienst.BandHindernisse(d, ix, band, h.Value.Tag, versatz, new[] { p }) is { Count: > 0 } bh
+                    && !Ui.Frage("Diese parallelen Stunden des Bandes können nicht mitverschoben werden:\n" + string.Join("\n", bh.Select(x => "  " + x.Grund)) +
+                        "\n\nDas Band wird dadurch getrennt. Trotzdem verschieben?", "Band", FindForm()))
+                    return;
+                var bandIdx = band.Select(x => d.Stundenplan.IndexOf(x)).Where(i => i >= 0).ToList();
+                AppZustand.Doc.Aendern("Stunde verschieben", AenderungsArt.Stundenplan, dd =>
+                {
+                    var ps = dd.Stundenplan[idx];
+                    var partner = bandIdx.Select(i => dd.Stundenplan[i]).ToList();
+                    var (vt, vs) = (ps.Tag, ps.Stunde);
+                    Planungsdienst.Verschieben(dd, ps, h.Value.Tag, h.Value.Stunde, true, false);
+                    // nur bei echtem Verschieben (nicht beim Tausch) das Band mitnehmen
+                    if (partner.Count > 0 && (ps.Tag, ps.Stunde) == (h.Value.Tag, h.Value.Stunde) && (vt, vs) != (ps.Tag, ps.Stunde))
+                        Planungsdienst.BandMitverschieben(dd, partner.Where(x => x.Tag == vt && x.Stunde == vs).ToList(), h.Value.Tag, h.Value.Stunde - vs, new[] { ps });
+                });
+            }
             Invalidate();
         }
     }

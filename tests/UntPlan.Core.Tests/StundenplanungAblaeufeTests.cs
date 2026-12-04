@@ -136,4 +136,28 @@ public class StundenplanungAblaeufeTests
         Assert.Equal((0, 2), (p.Tag, p.Stunde));
         Assert.Equal(r2.Id, p.Raeume[0]);
     }
+
+    [Fact]
+    public void Bandhindernisse_nennen_Grund_fuer_Partner_die_nicht_mitkoennen()
+    {
+        var (d, a, b, _, _) = Kleine();
+        var k2 = (Klasse)Stammdaten.Neu(d, ElementTyp.Klasse, "5b");
+        b.Zeilen[0].KlassenIds.Clear();
+        b.Zeilen[0].KlassenIds.Add(k2.Id);
+        a.Band = b.Band = "K1";
+        var p = Planungsdienst.Verplanen(d, a, 0, 1, false);
+        var q = Planungsdienst.Verplanen(d, b, 0, 1, false);
+        // am Ziel hat Lehrkraft von b schon Unterricht (dritter Unterricht mit Lehrkraft BBB)
+        var l2 = b.Zeilen[0].LehrerId;
+        var c = new Unterricht { Id = d.NeueId(), Wochenstunden = 1, Zeilen = { new Kopplungszeile { LehrerId = l2, FachId = b.Zeilen[0].FachId } } };
+        d.Unterrichte.Add(c);
+        Planungsdienst.Verplanen(d, c, 2, 3, false);
+        var ix = new DatenIndex(d);
+        var band = Planungsdienst.Bandpartner(d, ix, new[] { p });
+        var h = Planungsdienst.BandHindernisse(d, ix, band, 2, 2, new[] { p });
+        Assert.Single(h);
+        Assert.Same(q, h[0].Stunde);
+        Assert.Contains("Kollision", h[0].Grund);
+        Assert.Empty(Planungsdienst.BandHindernisse(d, ix, band, 3, 2, new[] { p }));
+    }
 }

@@ -5187,6 +5187,43 @@ public sealed partial class HauptFenster
                 AppZustand.Setzen(new Dokument(Dokument.Klonen(sicherung)), false);
             }
         }, -1);
+        // Planen per Tastatur: Pfeil wählt die Nachbarstunde, Strg+Pfeil verschiebt in ein freies Feld, Rückgängig stellt her
+        Schritt("R3D_Tastaturplanung", () =>
+        {
+            var dd = AppZustand.D;
+            if (dd.AktivePeriode.Fixiert || dd.Stundenplan.Count == 0) { log.Add("INFO  R3D Tastatur: kein verplanter Unterricht"); return; }
+            var ix = AppZustand.Doc.Index;
+            foreach (var k in dd.Klassen)
+            {
+                var stunden = dd.Stundenplan.Where(p => ix.Unterrichte.TryGetValue(p.UnterrichtId, out var u) && u.KlassenIds.Contains(k.Id) && !p.Fixiert
+                                                        && Core.Planung.Planungsdienst.BlockVon(dd, p).Count == 1).ToList();
+                foreach (var p in stunden)
+                {
+                    var u = ix.Unterrichte[p.UnterrichtId];
+                    var s = p.Stunde + 1;
+                    if (s > dd.Zeitraster.StundenProTag || Core.Planung.Planungsdienst.Status(dd, ix, u, p.Tag, s, 1, new[] { p }) != Core.Planung.Feldstatus.Frei) continue;
+                    if (dd.Stundenplan.Any(x => x.UnterrichtId == u.Id && x.Tag == p.Tag && x != p)) continue;
+                    var f = StundenplanFenster.Neu(ElementTyp.Klasse, k.Id, false);
+                    Max(f);
+                    var idx = dd.Stundenplan.IndexOf(p);
+                    f.StundeWaehlen(p);
+                    if (!f.TasteSimulieren(Keys.Control | Keys.Down)) throw new InvalidOperationException("Strg+Pfeil wurde nicht ausgewertet.");
+                    var q = AppZustand.D.Stundenplan[idx];
+                    if ((q.Tag, q.Stunde) != (p.Tag, s)) throw new InvalidOperationException($"Strg+Pfeil hat die Stunde nicht verschoben ({q.Tag}/{q.Stunde} statt {p.Tag}/{s}).");
+                    AppZustand.Doc.Rueckgaengig();
+                    // Pfeil ohne Strg wählt eine andere Stunde der Klasse
+                    var f2 = StundenplanFenster.Neu(ElementTyp.Klasse, k.Id, false);
+                    var erste = AppZustand.D.Stundenplan.First(x => ix.Unterrichte.TryGetValue(x.UnterrichtId, out var uu) && uu.KlassenIds.Contains(k.Id));
+                    f2.StundeWaehlen(erste);
+                    f2.TasteSimulieren(Keys.Right);
+                    f2.TasteSimulieren(Keys.Down);
+                    log.Add($"INFO  R3D Tastatur: {k.Kurzname} U{u.Id} mit Strg+Pfeil verschoben und zurückgenommen, Auswahl per Pfeil: U{f2.GewaehlteStunde?.UnterrichtId}");
+                    AlleSchliessen();
+                    return;
+                }
+            }
+            log.Add("INFO  R3D Tastatur: keine frei verschiebbare Stunde gefunden");
+        }, -1);
         Schritt("R3D_Einstellungen_Rundreise", () =>
         {
             // Benutzereinstellungen (einstellungen.json, gleiche Optionen wie Speichern/Laden): jedes Feld mit Nicht-Standardwert übersteht die Rundreise
