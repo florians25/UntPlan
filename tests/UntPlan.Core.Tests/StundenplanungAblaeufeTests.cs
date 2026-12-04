@@ -85,4 +85,41 @@ public class StundenplanungAblaeufeTests
         ix = new DatenIndex(d);
         Assert.Empty(Planungsdienst.Hindernisse(d, ix, b, 2, 4));
     }
+
+    [Fact]
+    public void Band_wandert_beim_Verschieben_mit()
+    {
+        var (d, a, b, _, _) = Kleine();
+        // a und b bilden ein Band (paralleler Unterricht, z. B. Kurse) mit verschiedenen Klassen
+        var k2 = (Klasse)Stammdaten.Neu(d, ElementTyp.Klasse, "5b");
+        b.Zeilen[0].KlassenIds.Clear();
+        b.Zeilen[0].KlassenIds.Add(k2.Id);
+        a.Band = "K1";
+        b.Band = "K1";
+        var p = Planungsdienst.Verplanen(d, a, 0, 1, false);
+        var q = Planungsdienst.Verplanen(d, b, 0, 1, false);
+        var ix = new DatenIndex(d);
+        var band = Planungsdienst.Bandpartner(d, ix, new[] { p });
+        Assert.Equal(new[] { q }, band);
+        Planungsdienst.Verschieben(d, p, 2, 3, false, false);
+        var nicht = Planungsdienst.BandMitverschieben(d, band, 2, 2, new[] { p });
+        Assert.Empty(nicht);
+        Assert.Equal((2, 3), (q.Tag, q.Stunde));
+    }
+
+    [Fact]
+    public void Fixierter_Bandpartner_bleibt_stehen()
+    {
+        var (d, a, b, _, _) = Kleine();
+        var k2 = (Klasse)Stammdaten.Neu(d, ElementTyp.Klasse, "5b");
+        b.Zeilen[0].KlassenIds.Clear();
+        b.Zeilen[0].KlassenIds.Add(k2.Id);
+        a.Band = b.Band = "K1";
+        var p = Planungsdienst.Verplanen(d, a, 0, 1, false);
+        var q = Planungsdienst.Verplanen(d, b, 0, 1, false, fixieren: true);
+        var band = Planungsdienst.Bandpartner(d, new DatenIndex(d), new[] { p });
+        Planungsdienst.Verschieben(d, p, 2, 3, false, false);
+        Assert.Equal(new[] { q }, Planungsdienst.BandMitverschieben(d, band, 2, 2, new[] { p }));
+        Assert.Equal((0, 1), (q.Tag, q.Stunde));
+    }
 }

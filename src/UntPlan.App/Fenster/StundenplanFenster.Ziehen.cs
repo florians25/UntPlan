@@ -68,8 +68,11 @@ public sealed partial class StundenplanFenster
                 {
                     var stunden = idxs.Select(i => d.Stundenplan[i]).ToList();
                     var entfernen = weg.Select(i => d.Stundenplan[i]).ToList();
+                    // Band (paralleler Unterricht) wandert als Ganzes mit, soweit am Ziel frei
+                    var band = Planungsdienst.Bandpartner(d, new DatenIndex(d), stunden).Where(x => !entfernen.Contains(x)).ToList();
                     foreach (var x in entfernen) d.Stundenplan.Remove(x);
                     for (var i = 0; i < stunden.Count; i++) Planungsdienst.Verschieben(d, stunden[i], zielTag, zielStart + i, false, false);
+                    if (band.Count > 0) Planungsdienst.BandMitverschieben(d, band, zielTag, zielStart - vonStunde, stunden);
                     if (raumKollision)
                     {
                         var ix = new DatenIndex(d);

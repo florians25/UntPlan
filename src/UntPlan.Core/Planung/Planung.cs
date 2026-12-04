@@ -237,6 +237,43 @@ public static class Planungsdienst
         return new Stundentausch(quelle, partnerAlle, tag, von, zielTag, zielStunde, n, text);
     }
 
+    /// <summary>
+    /// Stunden desselben Bandes (paralleler Unterricht), die zu den gezogenen Stunden gleichzeitig liegen. Beim Verschieben wandert das Band
+    /// als Ganzes, wie beim Tausch.
+    /// </summary>
+    public static List<Planstunde> Bandpartner(Schuldatei d, DatenIndex ix, IReadOnlyCollection<Planstunde> gezogen)
+    {
+        var q = gezogen.OrderBy(p => p.Stunde).ToList();
+        if (q.Count == 0 || !ix.Unterrichte.TryGetValue(q[0].UnterrichtId, out var u)) return new();
+        return BandStunden(d, ix, u, q[0].Tag, q[0].Stunde, q.Count, q);
+    }
+
+    /// <summary>
+    /// Verschiebt die Bandpartner mit (gleicher Versatz wie die gezogenen Stunden), soweit sie am Ziel nicht fixiert und ohne Kollision
+    /// sind. Liefert die Partner, die nicht mitgehen konnten.
+    /// </summary>
+    public static List<Planstunde> BandMitverschieben(Schuldatei d, List<Planstunde> partner, int tagVersatzZiel, int stundenVersatz, IReadOnlyCollection<Planstunde> bewegt)
+    {
+        var ix = new DatenIndex(d);
+        var nicht = new List<Planstunde>();
+        var ignorieren = bewegt.Concat(partner).ToHashSet();
+        foreach (var p in partner)
+        {
+            var u = ix.Unterrichte[p.UnterrichtId];
+            var ziel = p.Stunde + stundenVersatz;
+            if (p.Fixiert || ziel < 1 || ziel > d.Zeitraster.StundenProTag
+                || Hindernisse(d, ix, u, tagVersatzZiel, ziel, ignorieren).Any(h => !bewegt.Contains(h.Planstunde)))
+            {
+                nicht.Add(p);
+                continue;
+            }
+            p.Tag = tagVersatzZiel;
+            p.Stunde = ziel;
+            p.Raeume = RaeumeSuchen(d, ix, u, p.Tag, p.Stunde, new[] { p }, p.Raeume);
+        }
+        return nicht;
+    }
+
     /// <summary>Weitere Stunden desselben Bandes in den Stunden <paramref name="start"/> … start+n-1 (gleichzeitiger, paralleler Unterricht).</summary>
     private static List<Planstunde> BandStunden(Schuldatei d, DatenIndex ix, Unterricht u, int tag, int start, int n, ICollection<Planstunde> ohne)
     {
