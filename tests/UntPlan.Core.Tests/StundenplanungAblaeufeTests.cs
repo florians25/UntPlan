@@ -160,4 +160,16 @@ public class StundenplanungAblaeufeTests
         Assert.Contains("Kollision", h[0].Grund);
         Assert.Empty(Planungsdienst.BandHindernisse(d, ix, band, 3, 2, new[] { p }));
     }
+
+    [Fact]
+    public void Doppelstunde_ueber_Sternpause_gilt_als_Vorgabeverletzung()
+    {
+        var (d, a, _, _, _) = Kleine();
+        d.Zeitraster.Pausen.Add(new Pause { NachStunde = 2, Stern = true, DauerMinuten = 20 });
+        var ix = new DatenIndex(d);
+        Assert.Equal(Feldstatus.VorgabeVerletzt, Planungsdienst.Status(d, ix, a, 0, 2, 2));
+        Assert.NotEqual(Feldstatus.VorgabeVerletzt, Planungsdienst.Status(d, ix, a, 0, 3, 2));
+        a.DoppelstundeUeberPause = true;
+        Assert.NotEqual(Feldstatus.VorgabeVerletzt, Planungsdienst.Status(d, ix, a, 0, 2, 2));
+    }
 }

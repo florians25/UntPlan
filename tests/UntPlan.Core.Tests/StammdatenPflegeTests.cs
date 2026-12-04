@@ -47,4 +47,27 @@ public class StammdatenPflegeTests
         var neu = Stammdaten.Neu(Dokument.Klonen(d), ElementTyp.Lehrer, "QQ9");
         Assert.Empty(Stammdaten.Abhaengigkeiten(d, neu));
     }
+
+    [Fact]
+    public void Unterricht_loeschen_laesst_abweichenden_Unterricht_der_Tochterperiode_samt_Plan_stehen()
+    {
+        var doc = new Dokument(Dokument.Klonen(StundenplanungVerweiseTests.Verplant())) { PlanaenderungenAbgleichen = false };
+        var d = doc.Daten;
+        var mutterId = d.AktivePeriodeId;
+        var u = d.Stundenplan.First().UnterrichtId;
+        Periode? t = null;
+        doc.Aendern("neu", AenderungsArt.Alles, x => t = Module.Perioden.Neu(x, x.AktivePeriode, "P2", x.Einstellungen.SchuljahrVon.AddDays(60), null));
+        // in der Tochter abweichend (Text geändert)
+        doc.Aendern("aktiv", AenderungsArt.Alles, x => x.AktivePeriodeId = t!.Id);
+        doc.Aendern("abw", AenderungsArt.Unterricht, x => x.Unterrichte.First(y => y.Id == u).Text = "eigener Text");
+        var planTochter = doc.Daten.Perioden.First(p => p.Id == t!.Id).Plan.Count(p => p.UnterrichtId == u);
+        Assert.True(planTochter > 0);
+        // in der Mutter löschen
+        doc.Aendern("aktiv", AenderungsArt.Alles, x => x.AktivePeriodeId = mutterId);
+        doc.Aendern("löschen", AenderungsArt.Unterricht, x => Stammdaten.UnterrichtLoeschen(x, u));
+        var tochter = doc.Daten.Perioden.First(p => p.Id == t!.Id);
+        Assert.Contains(tochter.Unterrichte!, y => y.Id == u);
+        Assert.Equal(planTochter, tochter.Plan.Count(p => p.UnterrichtId == u));
+        Assert.DoesNotContain(doc.Daten.AktivePeriode.Plan, p => p.UnterrichtId == u);
+    }
 }

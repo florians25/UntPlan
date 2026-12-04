@@ -206,10 +206,16 @@ public static class Stammdaten
     public static void UnterrichtLoeschen(Schuldatei d, int unterrichtId)
     {
         d.Unterrichte.RemoveAll(u => u.Id == unterrichtId);
-        foreach (var p in d.Perioden) p.Plan.RemoveAll(x => x.UnterrichtId == unterrichtId);
-        foreach (var s in d.Schueler) s.KurswahlIds.Remove(unterrichtId);
-        foreach (var per in d.Perioden) per.Unterrichtsfolgen?.ForEach(f => f.UnterrichtIds.Remove(unterrichtId));
-        foreach (var per in d.Perioden) per.Unterrichtsfolgen?.RemoveAll(f => f.UnterrichtIds.Count == 0);
+        // Plan und Unterrichtsfolgen nur in Perioden bereinigen, in denen es den Unterricht nicht mehr gibt (andere Perioden behalten
+        // ihren eigenen Unterricht samt Stunden; das Weitergeben an Tochterperioden regelt Module.Perioden.Weitergeben)
+        foreach (var per in d.Perioden.Where(per => per.Unterrichte?.Any(u => u.Id == unterrichtId) != true))
+        {
+            per.Plan.RemoveAll(x => x.UnterrichtId == unterrichtId);
+            per.Unterrichtsfolgen?.ForEach(f => f.UnterrichtIds.Remove(unterrichtId));
+            per.Unterrichtsfolgen?.RemoveAll(f => f.UnterrichtIds.Count == 0);
+        }
+        if (!d.AlleUnterrichte.Any(u => u.Id == unterrichtId))
+            foreach (var s in d.Schueler) s.KurswahlIds.Remove(unterrichtId);
         d.Vertretungen.RemoveAll(v => v.UnterrichtId == unterrichtId && Vertretungsplanung.Vertretungen.IstAbgeleitet(v));
     }
 

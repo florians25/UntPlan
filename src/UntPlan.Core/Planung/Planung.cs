@@ -115,9 +115,18 @@ public static class Planungsdienst
             for (var i = 0; i < u.Zeilen.Count; i++)
                 if (raeume[i] is null && ix.RaumKandidaten(u, u.Zeilen[i]).Count > 0) keinRaum = true;
         }
+        // *-Pausen: Doppelstunden und Blöcke dürfen sie nicht überspannen (außer Kennzeichen E am Unterricht bzw. Fach)
+        if (laenge > 1 && UeberspanntSternpause(d, ix, u, stunde, laenge)) verletzt = true;
         if (verletzt) return Feldstatus.VorgabeVerletzt;
         if (keinRaum) return Feldstatus.KeinRaum;
         return Feldstatus.Frei;
+    }
+
+    /// <summary>Überspannt ein Block von <paramref name="laenge"/> Stunden ab <paramref name="stunde"/> eine *-Pause (ohne Kennzeichen E)?</summary>
+    public static bool UeberspanntSternpause(Schuldatei d, DatenIndex ix, Unterricht u, int stunde, int laenge)
+    {
+        if (u.DoppelstundeUeberPause || u.FachIds.Any(f => ix.Faecher.TryGetValue(f, out var fa) && fa.DoppelstundeUeberPause)) return false;
+        return d.Zeitraster.Pausen.Any(p => p.Stern && p.NachStunde >= stunde && p.NachStunde < stunde + laenge - 1);
     }
 
     /// <summary>Setzt eine (nicht verplante) Stunde eines Unterrichts. Behindernde Stunden werden entplant, wenn gewünscht.</summary>
