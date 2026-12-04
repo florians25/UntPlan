@@ -21,6 +21,8 @@
     <!-- Unterrichtsreihen der Schulsimulation (eingebettet, nicht als Datei ausgeliefert) -->
     <Content Remove="Dienste\Simulation\lehrstoff.json" />
     <EmbeddedResource Include="Dienste\Simulation\lehrstoff.json" LogicalName="UntPlanWeb.Simulation.lehrstoff.json" />
+    <Content Remove="Dienste\Simulation\texte.json" />
+    <EmbeddedResource Include="Dienste\Simulation\texte.json" LogicalName="UntPlanWeb.Simulation.texte.json" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="..\..\demo\beispiel-paket.json" Link="demo\beispiel-paket.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

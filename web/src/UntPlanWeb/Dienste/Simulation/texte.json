@@ -1,0 +1,664 @@
+{
+  "beschreibung": "Textbausteine der Schulsimulation. Platzhalter in geschweiften Klammern: {n} Vorname, {s} {a} {b} Zahlen, andere Namen aus 'slots' (zufällige Wahl, auch verschachtelt). Alle Texte ohne Gedankenstriche.",
+  "slots": {
+    "stoerung": [
+      "den Unterricht durch Zwischenrufe gestört",
+      "wiederholt dazwischengeredet",
+      "mehrfach den Unterricht unterbrochen",
+      "laut mit dem Nachbarn geredet",
+      "während der Arbeitsphase andere vom Arbeiten abgehalten",
+      "mit Papierkugeln geworfen",
+      "die Arbeitsanweisungen ignoriert",
+      "den Unterricht durch Herumlaufen gestört",
+      "sich respektlos gegenüber Mitschülerinnen und Mitschülern geäußert",
+      "die Gruppenarbeit durch Albernheiten gestört",
+      "mehrfach ohne Erlaubnis den Platz verlassen"
+    ],
+    "nachdruck": [
+      "",
+      " trotz Ermahnung",
+      " trotz mehrfacher Ermahnung",
+      " auch nach Ansprache",
+      " nach einer Verwarnung erneut"
+    ],
+    "folge": [
+      "",
+      " Gespräch nach der Stunde geführt.",
+      " Platzwechsel angeordnet.",
+      " Wird mit der Klassenleitung besprochen.",
+      " Eintrag ins Hausaufgabenheft zur Kenntnisnahme."
+    ],
+    "handy": [
+      "das Handy benutzt",
+      "mit dem Handy gespielt",
+      "Nachrichten auf dem Handy geschrieben",
+      "mit dem Smartphone Musik gehört",
+      "das Handy trotz Verbots auf dem Tisch liegen lassen"
+    ],
+    "handyfolge": [
+      "",
+      " Handy bis Stundenende eingesammelt.",
+      " Handy im Sekretariat abgegeben, Abholung nach Unterrichtsschluss.",
+      " Erste Ermahnung."
+    ],
+    "lobgrund": [
+      "sehr engagiert mitgearbeitet",
+      "eine ausgezeichnete Präsentation gehalten",
+      "einer Mitschülerin bei den Aufgaben geholfen",
+      "die Gruppe sehr umsichtig geleitet",
+      "ein besonders gelungenes Ergebnis vorgestellt",
+      "sehr gute Fragen gestellt",
+      "die Hausaufgabe besonders sorgfältig angefertigt",
+      "freiwillig ein Zusatzreferat übernommen",
+      "beim Aufräumen des Fachraums geholfen",
+      "sich vorbildlich um eine neue Mitschülerin gekümmert",
+      "die Stunde mit einem eigenen Beispiel bereichert",
+      "deutliche Fortschritte gezeigt",
+      "die Ergebnisse der Gruppe souverän vorgestellt",
+      "in der Diskussion überzeugend argumentiert",
+      "eine knifflige Aufgabe als Erste gelöst",
+      "sehr strukturiert gearbeitet"
+    ],
+    "lobklasse": [
+      "Sehr konzentrierte Arbeitsatmosphäre in der Klasse.",
+      "Die Klasse hat in der Gruppenarbeit sehr gut zusammengearbeitet.",
+      "Ruhige und produktive Stunde.",
+      "Die Präsentationen waren durchweg gut vorbereitet.",
+      "Die Klasse hat die Vertretungsaufgaben vollständig bearbeitet.",
+      "Sehr gute Mitarbeit der ganzen Klasse."
+    ],
+    "unruhe": [
+      "Die Klasse war heute sehr unruhig, Arbeitsauftrag nicht beendet.",
+      "Unruhige Stunde, der Stoff muss nächste Woche nachgeholt werden.",
+      "Die Klasse kam erst nach zehn Minuten zur Ruhe.",
+      "Viele Schülerinnen und Schüler ohne Material, Arbeitsphase verkürzt.",
+      "Sehr unruhig nach der Pause, Ergebnissicherung verschoben.",
+      "Mehrere Schülerinnen und Schüler kamen verspätet aus der Pause."
+    ],
+    "material": [
+      "das Arbeitsheft",
+      "das Buch",
+      "die Mappe",
+      "das Heft",
+      "die Arbeitsblätter der letzten Stunde",
+      "das Schreibzeug",
+      "den Ordner",
+      "die Lektüre"
+    ],
+    "hausaufgabefehlt": [
+      "{n} hat die Hausaufgabe nicht angefertigt.",
+      "Hausaufgabe nicht vorgelegt, wird nachgereicht.",
+      "{n} hat die Hausaufgabe vergessen.",
+      "{n} hat die Hausaufgabe nur unvollständig.",
+      "{n} hat die Hausaufgabe zum zweiten Mal in Folge nicht.",
+      "Hausaufgabe fehlt, {n} reicht sie bis morgen nach."
+    ],
+    "toilette": [
+      "war zwölf Minuten auf der Toilette",
+      "ist während der Stunde zweimal zur Toilette gegangen",
+      "kam erst nach 15 Minuten von der Toilette zurück"
+    ],
+    "unwohl": [
+      "klagte über Bauchschmerzen",
+      "hatte starke Kopfschmerzen",
+      "fühlte sich nicht wohl",
+      "hat sich übergeben",
+      "hatte Fieber",
+      "war sehr blass und hat über Übelkeit geklagt"
+    ],
+    "abholung": [
+      "von der Mutter abgeholt",
+      "vom Vater abgeholt",
+      "nach Rücksprache mit den Eltern nach Hause gegangen",
+      "von den Großeltern abgeholt"
+    ],
+    "abholungvolljaehrig": [
+      "nach Absprache nach Hause gegangen",
+      "hat sich im Sekretariat abgemeldet und ist nach Hause gegangen",
+      "ist nach Rücksprache zum Arzt gegangen"
+    ],
+    "verletzung": [
+      "ist im Sportunterricht umgeknickt",
+      "hat sich beim Ballspiel den Finger verstaucht",
+      "ist auf dem Schulhof gestürzt",
+      "hat sich am Knie verletzt",
+      "hat einen Ball ins Gesicht bekommen",
+      "hat sich beim Aufbau an der Hand verletzt"
+    ],
+    "versorgung": [
+      "Sanitätsdienst hat gekühlt",
+      "vom Schulsanitätsdienst versorgt",
+      "Erstversorgung im Sanitätsraum",
+      "Kühlpack und Pause im Sanitätsraum"
+    ],
+    "verletzungfolge": [
+      "",
+      ", Eltern informiert",
+      ", Unfallanzeige an das Sekretariat",
+      ", ging danach wieder in den Unterricht",
+      ", wurde abgeholt, Unfallanzeige folgt"
+    ],
+    "zeitpunkt": [
+      "",
+      " in der Arbeitsphase",
+      " während der Präsentationen",
+      " zu Beginn der Stunde",
+      " in der Stillarbeit",
+      " kurz vor Stundenende"
+    ]
+  },
+  "vermerke": [
+    {
+      "art": "Vermerk",
+      "schueler": true,
+      "gewicht": 3.0,
+      "vorlagen": [
+        "{n} hat{zeitpunkt} {stoerung}{nachdruck}.{folge}"
+      ]
+    },
+    {
+      "art": "Vermerk",
+      "schueler": true,
+      "gewicht": 2.0,
+      "vorlagen": [
+        "{n} hat{zeitpunkt}{nachdruck} {handy}.{handyfolge}"
+      ]
+    },
+    {
+      "art": "Vermerk",
+      "schueler": false,
+      "gewicht": 1.5,
+      "vorlagen": [
+        "{unruhe}"
+      ]
+    },
+    {
+      "art": "Vermerk",
+      "schueler": false,
+      "gewicht": 1.0,
+      "vorlagen": [
+        "{lobklasse}"
+      ]
+    },
+    {
+      "art": "Lob",
+      "schueler": true,
+      "gewicht": 2.5,
+      "vorlagen": [
+        "{n} hat {lobgrund}.",
+        "{n} hat heute {lobgrund}.",
+        "Lob für {n}: {lobgrund}."
+      ]
+    },
+    {
+      "art": "Hausaufgabe fehlt",
+      "schueler": true,
+      "gewicht": 6.0,
+      "nichtBg": [
+        "bs"
+      ],
+      "vorlagen": [
+        "{hausaufgabefehlt}"
+      ]
+    },
+    {
+      "art": "Material vergessen",
+      "schueler": true,
+      "gewicht": 4.0,
+      "vorlagen": [
+        "{n} hat {material} vergessen.",
+        "{n} ohne {material}.",
+        "{n} hatte {material} nicht dabei."
+      ]
+    },
+    {
+      "art": "Material vergessen",
+      "schueler": true,
+      "gewicht": 1.0,
+      "gruppen": [
+        "sport"
+      ],
+      "vorlagen": [
+        "Sportzeug vergessen.",
+        "{n} ohne Sportkleidung, hat beim Aufbau geholfen.",
+        "{n} ohne Hallenschuhe, Zuschauer."
+      ]
+    },
+    {
+      "art": "Material vergessen",
+      "schueler": true,
+      "gewicht": 1.0,
+      "gruppen": [
+        "mathe",
+        "physik",
+        "chemie",
+        "elektrotechnik",
+        "itsysteme"
+      ],
+      "vorlagen": [
+        "Kein Taschenrechner dabei.",
+        "{n} ohne Taschenrechner und Geodreieck.",
+        "{n} hatte den Taschenrechner vergessen."
+      ]
+    },
+    {
+      "art": "Vermerk",
+      "schueler": true,
+      "gewicht": 0.8,
+      "vorlagen": [
+        "{n} {toilette}.",
+        "{n} {toilette}, Hinweis gegeben."
+      ]
+    },
+    {
+      "art": "Vermerk",
+      "schueler": true,
+      "gewicht": 0.6,
+      "bg": [
+        "sek1u",
+        "sek1o"
+      ],
+      "vorlagen": [
+        "{n} {unwohl} und wurde {abholung}."
+      ]
+    },
+    {
+      "art": "Vermerk",
+      "schueler": true,
+      "gewicht": 0.4,
+      "nichtBg": [
+        "sek1u",
+        "sek1o"
+      ],
+      "vorlagen": [
+        "{n} {unwohl} und {abholungvolljaehrig}."
+      ]
+    },
+    {
+      "art": "Vermerk",
+      "schueler": true,
+      "gewicht": 0.5,
+      "gruppen": [
+        "sport"
+      ],
+      "vorlagen": [
+        "{n} {verletzung}, {versorgung}{verletzungfolge}."
+      ]
+    },
+    {
+      "art": "Vermerk",
+      "schueler": false,
+      "gewicht": 0.15,
+      "vorlagen": [
+        "Feueralarm-Probe in dieser Stunde, Unterricht um 20 Minuten verkürzt.",
+        "Probealarm, Sammelplatz in vier Minuten erreicht, Klasse vollständig.",
+        "Räumungsübung während der Stunde, anschließend Besprechung des Ablaufs."
+      ]
+    },
+    {
+      "art": "Vermerk",
+      "schueler": true,
+      "gewicht": 0.3,
+      "bg": [
+        "sek1u",
+        "sek1o"
+      ],
+      "vorlagen": [
+        "{n} wurde in der Pause vom Arzttermin abgeholt, Bescheinigung folgt.",
+        "{n} wurde nach der 2. Stunde zum Kieferorthopäden abgeholt."
+      ]
+    },
+    {
+      "art": "Elterngespräch",
+      "schueler": true,
+      "gewicht": 0.6,
+      "bg": [
+        "sek1u",
+        "sek1o",
+        "sek2"
+      ],
+      "vorlagen": [
+        "Telefonat mit den Eltern von {n} wegen der Mitarbeit.",
+        "Telefonat mit der Mutter von {n} wegen fehlender Hausaufgaben.",
+        "Gespräch mit dem Vater von {n} nach der Stunde wegen der Leistungen.",
+        "Elterngespräch zu {n} vereinbart, Termin nächste Woche."
+      ]
+    },
+    {
+      "art": "Erzieherische Maßnahme",
+      "schueler": true,
+      "gewicht": 0.4,
+      "bg": [
+        "sek1u",
+        "sek1o"
+      ],
+      "vorlagen": [
+        "{n} muss die versäumte Aufgabe in der Pause nacharbeiten.",
+        "{n} schreibt eine Ausarbeitung zum Thema der Stunde nach.",
+        "{n} hilft eine Woche beim Aufräumen des Klassenraums."
+      ]
+    },
+    {
+      "art": "Vermerk",
+      "schueler": true,
+      "gewicht": 0.6,
+      "bg": [
+        "bs"
+      ],
+      "vorlagen": [
+        "Rücksprache mit dem Ausbildungsbetrieb von {n} wegen der Mitarbeit.",
+        "Ausbilderin von {n} telefonisch über die Fehlzeiten informiert.",
+        "Rückmeldung an den Ausbildungsbetrieb von {n} zur Mitarbeit gegeben."
+      ]
+    },
+    {
+      "art": "Vermerk",
+      "schueler": true,
+      "gewicht": 0.5,
+      "nichtBg": [
+        "sek1u",
+        "sek1o",
+        "sek2",
+        "bs"
+      ],
+      "vorlagen": [
+        "Gespräch mit {n} wegen der Mitarbeit, Vereinbarung getroffen.",
+        "Beratungsgespräch mit {n} zum Leistungsstand geführt.",
+        "{n} auf die Fehlzeiten angesprochen, Rückmeldung bis Freitag vereinbart."
+      ]
+    }
+  ],
+  "entschuldigungen": {
+    "eltern_krank": [
+      "Entschuldigung der Eltern liegt vor ({krankheit}).",
+      "Schriftliche Entschuldigung, {krankheit}.",
+      "Telefonische Krankmeldung der Mutter, schriftliche Entschuldigung nachgereicht.",
+      "Entschuldigung per E-Mail durch den Vater ({krankheit}).",
+      "{krankheit}, Entschuldigung über das Elternportal.",
+      "Krank, Entschuldigung der Eltern.",
+      "Entschuldigungszettel der Mutter abgegeben ({krankheit}).",
+      "Die Eltern haben {krankheit} schriftlich bestätigt.",
+      "Krankmeldung der Eltern, Entschuldigung im Hausaufgabenheft."
+    ],
+    "selbst_krank": [
+      "Eigene schriftliche Entschuldigung (volljährig).",
+      "Krankmeldung per E-Mail, eigene Entschuldigung nachgereicht.",
+      "Eigene Entschuldigung, {krankheit}.",
+      "Selbst schriftlich entschuldigt ({krankheit}).",
+      "Eigene Krankmeldung, Entschuldigung über das Portal nachgereicht."
+    ],
+    "betrieb_krank": [
+      "Entschuldigung vom Ausbildungsbetrieb gegengezeichnet.",
+      "Krankmeldung vor Unterrichtsbeginn, Bestätigung des Ausbildungsbetriebs liegt vor.",
+      "Eigene schriftliche Entschuldigung, vom Betrieb abgezeichnet.",
+      "Der Ausbildungsbetrieb hat die Krankmeldung bestätigt ({krankheit})."
+    ],
+    "attest": [
+      "Ärztliches Attest liegt vor.",
+      "Attest vorgelegt.",
+      "Ärztliche Bescheinigung liegt vor.",
+      "Arbeitsunfähigkeitsbescheinigung liegt vor.",
+      "Attest der Hausarztpraxis abgegeben."
+    ],
+    "eltern_arzt": [
+      "Arzttermin, Bescheinigung liegt vor.",
+      "Kieferorthopäde, Terminbestätigung abgegeben.",
+      "Termin beim Facharzt, Entschuldigung der Eltern.",
+      "Zahnarzttermin, Bestätigung der Praxis liegt vor.",
+      "Augenarzttermin, die Eltern haben sich gemeldet."
+    ],
+    "selbst_arzt": [
+      "Arzttermin, Bescheinigung liegt vor.",
+      "Termin beim Facharzt, Terminbestätigung abgegeben.",
+      "Zahnarzttermin, Bestätigung der Praxis vorgelegt."
+    ],
+    "eltern_bahn": [
+      "Bus verspätet, Bestätigung der Eltern.",
+      "Zugausfall, Mitteilung der Mutter.",
+      "Der Schulbus kam nicht, die Eltern haben angerufen.",
+      "Busverspätung wegen Baustelle, Mitteilung der Eltern."
+    ],
+    "selbst_bahn": [
+      "Zugausfall, Verspätungsbescheinigung der Bahn vorgelegt.",
+      "Bus verspätet, selbst schriftlich entschuldigt.",
+      "Stellwerksstörung, Bescheinigung der Bahn vorgelegt.",
+      "Bus ausgefallen, selbst entschuldigt."
+    ],
+    "eltern_spaet": [
+      "Verschlafen, Eltern haben sich gemeldet.",
+      "Arzttermin am Morgen, Bescheinigung liegt vor.",
+      "Familiärer Termin am Morgen, Entschuldigung der Eltern."
+    ],
+    "selbst_spaet": [
+      "Verschlafen, selbst gemeldet.",
+      "Arzttermin am Morgen, Bescheinigung liegt vor.",
+      "Termin bei einer Behörde, Bestätigung vorgelegt."
+    ],
+    "familie": [
+      "Familiäre Gründe, Entschuldigung der Eltern liegt vor.",
+      "Trauerfall in der Familie, die Eltern haben sich gemeldet.",
+      "Wichtiger familiärer Termin, schriftliche Entschuldigung der Eltern."
+    ],
+    "unentschuldigt": [
+      "Keine Entschuldigung eingegangen, Frist abgelaufen.",
+      "Trotz Erinnerung keine Entschuldigung abgegeben.",
+      "Entschuldigung zu spät eingereicht, nicht anerkannt.",
+      "Keine Rückmeldung trotz Nachfrage."
+    ]
+  },
+  "krankheiten": [
+    "Erkältung",
+    "Fieber",
+    "Magen-Darm-Infekt",
+    "Grippe",
+    "Kopfschmerzen",
+    "Bauchschmerzen",
+    "Halsentzündung",
+    "Migräne",
+    "Bronchitis",
+    "Infekt"
+  ],
+  "hausaufgaben": {
+    "allgemein": [
+      "Arbeitsblatt fertigstellen",
+      "Buch S. {s} Nr. {a} und {b}",
+      "Buch S. {s} Nr. {a}",
+      "Text lesen und die Fragen 1 bis 3 beantworten",
+      "Merksätze ins Heft übertragen",
+      "Aufgaben aus der Stunde zu Ende bearbeiten",
+      "Wiederholung für den Test",
+      "Kurze Zusammenfassung schreiben",
+      "Material für die nächste Stunde mitbringen",
+      "Recherche zum Referatsthema",
+      "Tabelle aus der Stunde vervollständigen",
+      "Mindmap zum Thema erstellen",
+      "Drei eigene Beispiele notieren",
+      "Hefteintrag ergänzen",
+      "Buch S. {s} lesen und Stichpunkte machen",
+      "Arbeitsblatt Nr. {a} bearbeiten",
+      "Lernplakat in der Gruppe fertigstellen",
+      "Fragen zum Text in ganzen Sätzen beantworten"
+    ],
+    "sprachen": [
+      "Vokabeln Unit {a} lernen",
+      "Workbook p. {s} ex. {a} and {b}",
+      "Write a short text (about 100 words)",
+      "Vokabeln der Lektion lernen",
+      "Text lesen und unbekannte Wörter notieren",
+      "Workbook p. {s} ex. {a}",
+      "Write an email to a friend (about 80 words)",
+      "Vokabeln S. {s} wiederholen",
+      "Grammatikübung im Buch S. {s} Nr. {a}",
+      "Dialog aus der Stunde auswendig lernen"
+    ],
+    "mathe": [
+      "Buch S. {s} Nr. {a} a bis d",
+      "Buch S. {s} Nr. {a} und {b}",
+      "Übungsblatt bearbeiten",
+      "Aufgaben {a} bis {b} im Arbeitsheft",
+      "Lösungsweg zu Nr. {a} aufschreiben",
+      "Drei Textaufgaben aus dem Buch S. {s} rechnen",
+      "Formeln aus der Stunde ins Regelheft übertragen",
+      "Fehler im Test berichtigen"
+    ],
+    "deutsch": [
+      "Lektüre bis Kapitel {a} lesen",
+      "Inhaltsangabe zum Text schreiben",
+      "Buch S. {s} Nr. {a}",
+      "Gedicht abschreiben und gestalten",
+      "Erörterung zu Ende schreiben",
+      "Stichpunkte zur Charakterisierung sammeln",
+      "Berichtigung der Klassenarbeit",
+      "Textstelle S. {s} markieren und erläutern"
+    ]
+  },
+  "notizen": [
+    "Arbeitsblätter für die nächste Stunde kopieren",
+    "Test nächste Woche angekündigt",
+    "Raum war nicht aufgeschlossen, 5 Minuten Verspätung",
+    "Beamer defekt",
+    "Dokumentenkamera ging nicht, Tafel genutzt",
+    "WLAN im Raum gestört, Recherche verschoben",
+    "Präsentationen nächste Stunde fortsetzen",
+    "Klausurtermin bekanntgegeben",
+    "Material für die Gruppenarbeit vorbereiten",
+    "Elternbrief zur Exkursion ausgeteilt",
+    "Rückläufer der Einverständniserklärungen einsammeln",
+    "Sitzplan geändert",
+    "Fachraum war belegt, im Klassenraum unterrichtet",
+    "Laptopwagen nicht geladen, Arbeitsblätter genutzt"
+  ],
+  "krankmeldungen": {
+    "erkaeltung": {
+      "saetze": [
+        "mich hat ein heftiger Schnupfen erwischt",
+        "ich bin total verschnupft und heiser",
+        "meine Stimme ist komplett weg",
+        "ich habe eine dicke Erkältung mit Husten",
+        "mich hat die Erkältungswelle jetzt auch erwischt"
+      ],
+      "lang": [
+        "Gestern Abend fing es mit Halskratzen an, heute ist die Stimme weg.",
+        "Seit dem Wochenende schleppe ich eine Erkältung mit mir herum, jetzt geht es nicht mehr.",
+        "Der Husten ist über Nacht so schlimm geworden, dass ich kaum sprechen kann."
+      ],
+      "kurz": [
+        "Schnupfen und Husten",
+        "heiser"
+      ]
+    },
+    "fieber": {
+      "saetze": [
+        "ich habe seit gestern Abend über 38 Grad Fieber",
+        "mich hat ein fieberhafter Infekt erwischt",
+        "ich liege mit hohem Fieber flach"
+      ],
+      "lang": [
+        "In der Nacht ist das Fieber gestiegen, ich bin völlig erledigt.",
+        "Das Fieber geht trotz Medikamenten nicht herunter."
+      ],
+      "kurz": [
+        "Fieber und Schüttelfrost"
+      ]
+    },
+    "infekt": {
+      "saetze": [
+        "mich hat ein Infekt mit Husten und Fieber erwischt",
+        "ich habe eine Bronchitis",
+        "ich habe eine Nasennebenhöhlenentzündung",
+        "die Ärztin hat eine Bronchitis festgestellt"
+      ],
+      "lang": [
+        "Seit Tagen kämpfe ich mit einem Infekt, jetzt hat mich die Ärztin aus dem Verkehr gezogen.",
+        "Aus der Erkältung ist eine Bronchitis geworden."
+      ],
+      "kurz": [
+        "Bronchitis",
+        "Nebenhöhlenentzündung"
+      ]
+    },
+    "magen": {
+      "saetze": [
+        "ich habe mir einen Magen-Darm-Virus eingefangen",
+        "mir ist seit dem Abend schlecht, vermutlich ein Magen-Darm-Infekt",
+        "bei uns zu Hause geht ein Magen-Darm-Infekt um, jetzt hat es mich auch erwischt"
+      ],
+      "lang": [
+        "In der Familie geht gerade ein Magen-Darm-Infekt um, jetzt hat es mich auch erwischt.",
+        "Mir geht es seit der Nacht sehr schlecht, an Unterricht ist nicht zu denken."
+      ],
+      "kurz": [
+        "Magen-Darm-Virus"
+      ]
+    },
+    "migraene": {
+      "saetze": [
+        "ich habe eine schwere Migräne mit Sehstörungen",
+        "mich hat eine Migräneattacke erwischt, ich kann kein Licht ertragen"
+      ],
+      "lang": [
+        "Die Migräne hat am Abend begonnen und lässt nicht nach.",
+        "Ich liege mit einer Migräne im abgedunkelten Zimmer."
+      ],
+      "kurz": [
+        "starke Migräne"
+      ]
+    },
+    "ruecken": {
+      "saetze": [
+        "ich habe mir beim Tragen den Rücken verrissen",
+        "ich habe einen akuten Bandscheibenvorfall",
+        "mein Ischias macht mir zu schaffen"
+      ],
+      "lang": [
+        "Mein Rücken ist seit dem Wochenende blockiert, die Orthopädin hat mich krankgeschrieben.",
+        "Beim Aufstehen ist es mir in den Rücken geschossen."
+      ],
+      "kurz": [
+        "Ischias",
+        "Bandscheibe"
+      ]
+    },
+    "kind": {
+      "saetze": [
+        "mein Sohn hat Fieber und muss zu Hause bleiben",
+        "meine Tochter hat Magen-Darm und kann nicht in die Schule",
+        "die Kita hat meinen Sohn mit Fieber nach Hause geschickt"
+      ],
+      "lang": [
+        "Mein Partner ist auf Dienstreise und die Großeltern sind nicht erreichbar, ich muss die Betreuung übernehmen.",
+        "Die Kita hat wegen eines Infekts in der Gruppe die Kinder nach Hause geschickt."
+      ],
+      "kurz": [
+        "Kind mit Fieber"
+      ]
+    },
+    "pflege": {
+      "saetze": [
+        "meine Mutter ist gestürzt und muss versorgt werden",
+        "mein Vater wird aus dem Krankenhaus entlassen und ich muss die Pflege organisieren"
+      ],
+      "lang": [
+        "Meine Mutter ist gestürzt, bis der Pflegedienst übernehmen kann, muss ich mich kümmern."
+      ],
+      "kurz": [
+        "familiärer Pflegefall"
+      ]
+    },
+    "unfall": {
+      "saetze": [
+        "ich bin mit dem Fahrrad gestürzt und habe mir das Schlüsselbein angebrochen",
+        "ich habe mir beim Sport das Knie verdreht",
+        "ich bin auf der Treppe ausgerutscht und habe mir den Fuß verstaucht"
+      ],
+      "lang": [
+        "Beim Joggen bin ich umgeknickt, der Knöchel ist dick geschwollen.",
+        "Das Röntgenbild zeigt einen Haarriss, ich darf den Arm nicht belasten."
+      ],
+      "kurz": [
+        "Sportverletzung",
+        "Bänderdehnung"
+      ]
+    }
+  }
+}

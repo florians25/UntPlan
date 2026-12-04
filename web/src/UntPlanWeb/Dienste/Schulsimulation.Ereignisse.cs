@@ -278,9 +278,9 @@ public sealed partial class Schulsimulation
             thema = $"{thema}, {Kurztest(gruppe, Zufall.Fuer(w.Seed, "ktt", d, u))}";
         var anteil = vertretung is not null || kammer is not null || berufsschule || gruppe is "sport" or "klassenleitung" or "koerper" or "foerder" ? 0 : hauptfach ? (sekII ? 0.07 : 0.12) : 0.025;
         var hausaufgabe = !z.Chance(Math.Min(1, anteil * Simulationsintensitaet.F(e.I.Hausaufgaben))) ? ""
-            : z.Zahlen(z.Wahl(sprache && z.Chance(0.6) ? HausaufgabenSprachen : Hausaufgaben));
+            : z.Zahlen(z.Wahl(Textbaukasten.Standard.Hausaufgaben[sprache && z.Chance(0.6) ? "sprachen" : gruppe is "mathe" && z.Chance(0.6) ? "mathe" : gruppe is "deutsch" && z.Chance(0.6) ? "deutsch" : "allgemein"]));
         DateOnly? faellig = hausaufgabe.Length > 0 ? d.AddDays(z.Chance(0.7) ? 7 : z.Zahl(1, 6)) : null;
-        var notiz = z.Chance(0.03) ? z.Wahl(Notizen) : "";
+        var notiz = z.Chance(0.03) ? z.Wahl(Textbaukasten.Standard.Notizen) : "";
         // ein Hinweis an die Klasse vom Vortag bleibt (eigene Notiz und Hausaufgabe gehen vor)
         var alt = _kb.Holen(d, Klassenbuchdienst.Schluessel(karte), u, l);
         _kb.Speichern(b, s, d, von, u, thema, hausaufgabe.Length > 0 ? hausaufgabe : alt?.Hausaufgabe ?? "", hausaufgabe.Length > 0 ? faellig : alt?.Faellig is { } af ? DateOnly.Parse(af) : null,
@@ -345,33 +345,19 @@ public sealed partial class Schulsimulation
         var b = LehrerKonto(s, l);
         var z = Zufall.Fuer(w.Seed, "vm", d, u, von, l);
         var anwesend = _kb.SchuelerDerStunde(s, karte, d).Where(x => !w.SchuelerAm.ContainsKey((x.Id, d))).ToList();
-        // passend zu Fach und Bildungsgang: Sportzeug nur im Sport, Taschenrechner in Mathematik und Naturwissenschaften, keine fehlenden Hausaufgaben
-        // in der Berufsschule (dort gibt es keine), Nacharbeit in der Pause nur in der Sek I
+        // passend zu Fach und Bildungsgang (Textbaukasten): Sportzeug und Sportverletzungen nur im Sport, Taschenrechner in Mathematik und Technik,
+        // keine fehlenden Hausaufgaben in der Berufsschule, Eltern nur bei Minderjährigen, Ausbildungsbetrieb in der Berufsschule
         var bg = karte.Klassen.Select(x => Bildungsgang(s, x.K)).FirstOrDefault() ?? "bk";
-        var fach = karte.Fach.ToUpperInvariant();
-        var gruppe = Zuordnung(karte.Fach, s.Faecher.TryGetValue(karte.Fach, out var fz) ? fz.Name : null)?.Id;
-        var vorlagen = Vermerke.Where(x => x.Text switch
-        {
-            "Sportzeug vergessen." => gruppe == "sport" || fach == "SP",
-            "Kein Taschenrechner dabei." => gruppe is "mathe" or "physik" or "chemie" or "elektrotechnik" or "itsysteme" || fach is "M" or "PH" or "CH",
-            _ when x.Art == "Hausaufgabe fehlt" => bg != "bs",
-            _ when x.Art == "Erzieherische Maßnahme" => bg is "sek1u" or "sek1o",
-            _ => true,
-        }).ToList();
+        var gruppe = Zuordnung(karte.Fach, s.Faecher.TryGetValue(karte.Fach, out var fz) ? fz.Name : null)?.Id ?? "";
+        var tb = Textbaukasten.Standard;
+        var vorlagen = tb.Vermerke.Where(x => (x.Gruppen.Count == 0 || x.Gruppen.Contains(gruppe)) && (x.Bg.Count == 0 || x.Bg.Contains(bg)) && !x.NichtBg.Contains(bg)).ToList();
         var v = z.Gewichtet(vorlagen, x => x.Gewicht);
         if (v.Schueler && anwesend.Count == 0) throw new InvalidOperationException("Keine Schüler*innen anwesend.");
         var sch = v.Schueler ? z.Wahl(anwesend) : null;
         var klasse = sch?.Klasse ?? karte.Klassen.FirstOrDefault()?.K ?? throw new InvalidOperationException("Stunde ohne Klasse.");
         var zeit = karte.Beginn.Length == 5 && TimeOnly.TryParse(karte.Beginn, CultureInfo.InvariantCulture, out var bt) ? bt.AddMinutes(z.Zahl(5, 35)).ToString("HH:mm", Inv) : null;
-        var text = v.Text;
-        // Gespräch wegen der Mitarbeit: Berufsschule mit dem Ausbildungsbetrieb, Volljährige selbst, sonst die Eltern
-        if (v.Art == "Elterngespräch" && sch is not null)
-        {
-            var bgs = Bildungsgang(s, sch.Klasse);
-            if (bgs == "bs") text = "Rücksprache mit dem Ausbildungsbetrieb von {n} wegen der Mitarbeit.";
-            else if (Volljaehrig(bgs, sch.Id)) text = "Gespräch mit {n} wegen der Mitarbeit, Vereinbarung getroffen.";
-        }
-        _kb.VermerkAnlegen(b, s, d, klasse, sch?.Id, text != v.Text ? "Vermerk" : v.Art, text.Replace("{n}", sch?.Vorname ?? ""), zeit);
+        var text = tb.Fuellen(z.Wahl(v.Vorlagen), z, new Dictionary<string, string> { ["n"] = sch?.Vorname ?? "" });
+        _kb.VermerkAnlegen(b, s, d, klasse, sch?.Id, v.Art, text, zeit);
     }
 
     // ------------------------------------------------------------------------------------------ Entschuldigungen der Klassenleitung
@@ -428,7 +414,11 @@ public sealed partial class Schulsimulation
 
     public static (string Text, string? Nachweis) EntschuldigungText(Schuelerausfall a, string status, Zufall z, string bildungsgang = "")
     {
-        // Berufskolleg: Entschuldigung über den Ausbildungsbetrieb bzw. bei Volljährigen durch die Schülerin bzw. den Schüler selbst, ärztliche Bescheinigung bei längerer Krankheit
+        // Berufskolleg: Entschuldigung über den Ausbildungsbetrieb bzw. bei Volljährigen durch die Schülerin bzw. den Schüler selbst, ärztliche Bescheinigung
+        // bei längerer Krankheit; Texte aus dem Textbaukasten (Eltern, Volljährige, Betriebe, Atteste)
+        var tb = Textbaukasten.Standard;
+        var werte = new Dictionary<string, string> { ["krankheit"] = z.Wahl(tb.Krankheiten) };
+        string T(string liste) => tb.Fuellen(z.Wahl(tb.Entschuldigungen[liste]), z, werte);
         var bs = bildungsgang == "bs";
         var selbst = Volljaehrig(bildungsgang, a.SchuelerId);
         if (a.Art == "betrieb")
@@ -437,29 +427,17 @@ public sealed partial class Schulsimulation
                 : (z.Wahl(new[] { "Freistellung durch den Ausbildungsbetrieb bestätigt.", "Betriebliche Gründe, schriftliche Bestätigung des Ausbildungsbetriebs liegt vor." }), "schriftlich");
         if (status != "unentschuldigt" && a.Art == "krank" && (bs || bildungsgang == "fs" || selbst))
         {
-            if (a.Tage.Count >= 3) return (bs ? "Arbeitsunfähigkeitsbescheinigung liegt vor, Betrieb informiert." : "Ärztliche Bescheinigung liegt vor.", "attest");
-            if (bs) return (z.Wahl(new[] { "Entschuldigung vom Ausbildungsbetrieb gegengezeichnet.", "Krankmeldung vor Unterrichtsbeginn, Bestätigung des Ausbildungsbetriebs liegt vor.",
-                "Eigene schriftliche Entschuldigung, vom Betrieb abgezeichnet." }), "schriftlich");
-            return (z.Wahl(new[] { "Eigene schriftliche Entschuldigung (volljährig).", "Krankmeldung per E-Mail, eigene Entschuldigung nachgereicht." }), selbst ? "schriftlich" : "email");
+            if (a.Tage.Count >= 3) return (bs ? "Arbeitsunfähigkeitsbescheinigung liegt vor, Betrieb informiert." : T("attest"), "attest");
+            return bs ? (T("betrieb_krank"), "schriftlich") : (T("selbst_krank"), "schriftlich");
         }
-        if (status == "unentschuldigt") return (z.Wahl(new[] { "Keine Entschuldigung eingegangen, Frist abgelaufen.", "Trotz Erinnerung keine Entschuldigung abgegeben." }), null);
-        // Verspätung und Arzttermin: Volljährige bzw. Auszubildende entschuldigen selbst (keine Eltern), Minderjährige über die Eltern
-        if (a.Art == "verspaetet" && (selbst || bs))
-            return a.Grund == "Z" ? (z.Wahl(new[] { "Zugausfall, Verspätungsbescheinigung der Bahn vorgelegt.", "Bus verspätet, selbst schriftlich entschuldigt." }), "schriftlich")
-                : (z.Wahl(new[] { "Verschlafen, selbst gemeldet.", "Arzttermin am Morgen, Bescheinigung liegt vor." }), "muendlich");
+        if (status == "unentschuldigt") return (T("unentschuldigt"), null);
         if (a.Art == "verspaetet")
-            return a.Grund == "Z" ? (z.Wahl(new[] { "Bus verspätet, Bestätigung der Eltern.", "Zugausfall, Mitteilung der Mutter." }), "schriftlich")
-                : (z.Wahl(new[] { "Verschlafen, Eltern haben sich gemeldet.", "Arzttermin am Morgen, Bescheinigung liegt vor." }), "muendlich");
-        if (a.Art == "arzt") return (z.Wahl(selbst || bs ? new[] { "Arzttermin, Bescheinigung liegt vor.", "Termin beim Facharzt, Terminbestätigung abgegeben." }
-            : new[] { "Arzttermin, Bescheinigung liegt vor.", "Kieferorthopäde, Terminbestätigung abgegeben.", "Termin beim Facharzt, Entschuldigung der Eltern." }), "schriftlich");
-        var (t, n) = z.Wahl(new[]
-        {
-            ("Entschuldigung der Eltern liegt vor (Erkältung).", "schriftlich"), ("Schriftliche Entschuldigung, Magen-Darm-Infekt.", "schriftlich"),
-            ("Attest vorgelegt.", "attest"), ("Telefonische Krankmeldung der Mutter, schriftliche Entschuldigung nachgereicht.", "telefonisch"),
-            ("Entschuldigung per E-Mail durch den Vater.", "email"), ("Fieber, Entschuldigung über das Elternportal.", "email"), ("Krank, Entschuldigung der Eltern.", "schriftlich"),
-        });
-        if (a.Grund == "F") return ("Familiäre Gründe, Entschuldigung der Eltern liegt vor.", "schriftlich");
-        return (a.Tage.Count >= 4 && z.Chance(0.7) ? "Ärztliches Attest liegt vor." : t, a.Tage.Count >= 4 ? "attest" : n);
+            return a.Grund == "Z" ? (T(selbst || bs ? "selbst_bahn" : "eltern_bahn"), "schriftlich") : (T(selbst || bs ? "selbst_spaet" : "eltern_spaet"), "muendlich");
+        if (a.Art == "arzt") return (T(selbst || bs ? "selbst_arzt" : "eltern_arzt"), "schriftlich");
+        if (a.Grund == "F") return (T("familie"), "schriftlich");
+        if (a.Tage.Count >= 4 && z.Chance(0.7)) return (T("attest"), "attest");
+        var t = T("eltern_krank");
+        return (t, t.Contains("E-Mail") || t.Contains("Elternportal") ? "email" : t.StartsWith("Telefon") ? "telefonisch" : "schriftlich");
     }
 
     // ------------------------------------------------------------------------------------------ Krankmeldungen der Lehrkräfte
