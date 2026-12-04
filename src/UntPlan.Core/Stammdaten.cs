@@ -79,6 +79,57 @@ public static class Stammdaten
         _ => 0,
     };
 
+    /// <summary>
+    /// Abhängige Daten eines Elements für den Löschhinweis (z. B. „12 Unterrichte“, „3 Absenzen“). Leer, wenn nichts darauf verweist.
+    /// </summary>
+    public static List<string> Abhaengigkeiten(Schuldatei d, Element e)
+    {
+        var res = new List<string>();
+        void Plus(int n, string einzahl, string mehrzahl) { if (n > 0) res.Add($"{n} {(n == 1 ? einzahl : mehrzahl)}"); }
+        var id = e.Id;
+        Plus(Verwendung(d, e), "Unterricht", "Unterrichte");
+        switch (e.Typ)
+        {
+            case ElementTyp.Klasse:
+                Plus(d.Schueler.Count(s => s.KlasseId == id), "Schüler*in", "Schüler*innen");
+                Plus(d.Abwesenheiten.Count(a => a.Art == AbwesenheitsArt.Klasse && a.ElementId == id), "Absenz", "Absenzen");
+                break;
+            case ElementTyp.Lehrer:
+                Plus(d.Abwesenheiten.Count(a => a.Art == AbwesenheitsArt.Lehrer && a.ElementId == id), "Absenz", "Absenzen");
+                Plus(d.Vertretungen.Count(v => v.VertreterId == id), "Vertretung", "Vertretungen");
+                Plus(d.Perioden.Sum(p => p.Pausenaufsichten?.Count(a => a.LehrerId == id) ?? 0), "Pausenaufsicht", "Pausenaufsichten");
+                Plus(d.Klassen.Count(k => k.KlassenlehrerIds.Contains(id)), "Klassenleitung", "Klassenleitungen");
+                break;
+            case ElementTyp.Raum:
+                Plus(d.Perioden.Sum(p => p.Plan.Count(x => x.Raeume.Contains(id))), "verplante Stunde", "verplante Stunden");
+                Plus(d.Abwesenheiten.Count(a => a.Art == AbwesenheitsArt.Raum && a.ElementId == id), "Raumsperre", "Raumsperren");
+                Plus(d.Klassen.Count(k => k.StammraumId == id), "Stammraum einer Klasse", "Stammräume von Klassen");
+                break;
+            case ElementTyp.Fach:
+                Plus(d.Stundentafel.Count(s => s.FachId == id), "Stundentafel-Zeile", "Stundentafel-Zeilen");
+                break;
+        }
+        return res;
+    }
+
+    /// <summary>
+    /// Suchen und Weitersuchen: das nächste Element (in Anzeigereihenfolge, nach <paramref name="abId"/>, zyklisch), dessen Kurz- oder
+    /// Langname den Suchbegriff enthält.
+    /// </summary>
+    public static Element? Suchen(Schuldatei d, ElementTyp typ, string begriff, int? abId = null)
+    {
+        begriff = begriff.Trim();
+        if (begriff.Length == 0) return null;
+        var liste = Sortiert(d, typ).ToList();
+        var start = abId is int a ? liste.FindIndex(x => x.Id == a) + 1 : 0;
+        for (var i = 0; i < liste.Count; i++)
+        {
+            var e = liste[(start + i) % liste.Count];
+            if (e.Kurzname.Contains(begriff, StringComparison.OrdinalIgnoreCase) || e.Langname.Contains(begriff, StringComparison.OrdinalIgnoreCase)) return e;
+        }
+        return null;
+    }
+
     public static void Loeschen(Schuldatei d, Element e)
     {
         var id = e.Id;
