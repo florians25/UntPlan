@@ -67,6 +67,9 @@ public static class Klausurabsage
         d.Klausuren.Remove(k);
         StundenplanAenderungen.KlausurZeilenEntfernen(d, k);
         Vertretungen.Aktualisieren(d, k.Datum);
-        foreach (var (u, z, s) in ersetzt) Vertretungen.Entfallen(d, u, z, k.Datum, s, benutzer);
+        // liegt in derselben Stunde eine weitere Prüfung desselben Unterrichts, bleibt deren Zeile (die Stunde entfällt nicht)
+        foreach (var (u, z, s) in ersetzt)
+            if (!d.Vertretungen.Any(v => v.Datum == k.Datum && v.Stunde == s && v.UnterrichtId == u && v.ZeilenIndex == z && v.KlausurId.HasValue && v.KlausurId != k.Id))
+                Vertretungen.Entfallen(d, u, z, k.Datum, s, benutzer);
     }
 }

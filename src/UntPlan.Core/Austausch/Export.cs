@@ -170,9 +170,14 @@ public static class Export
         foreach (var datum in Kalender.Tage(von, bis).Where(t => Kalender.IstUnterrichtstag(d, t)))
         {
             var tp = Tagesplan.Berechnen(d, datum);
-            foreach (var e in tp.VonLehrer(lehrerId).Where(e => e.Status != TagesStatus.Zusaetzlich && e.Vertretung is null))
+            // je Stunde ein Termin: Vertretungen der Lehrkraft (bei einer Prüfung die Zeile mit Fach) ersetzen die Bereitschaft bzw.
+            // die reguläre Stunde, in der sie eingesetzt ist
+            var vertretungen = d.Vertretungen.Where(v => v.Datum == datum && v.VertreterId == lehrerId && !v.IstEntfall && v.Art != VertretungsArt.Pausenaufsicht)
+                .GroupBy(v => v.Stunde).Select(g => g.OrderBy(v => (v.VertretungsfachId ?? v.FachId) is null ? 1 : 0).ThenBy(v => v.Id).First()).ToList();
+            var belegt = vertretungen.Select(v => v.Stunde).ToHashSet();
+            foreach (var e in tp.VonLehrer(lehrerId).Where(e => e.Status != TagesStatus.Zusaetzlich && e.Vertretung is null && !belegt.Contains(e.Stunde)))
                 Ereignis(datum, e.Stunde, $"{ix.KFach(e.FachId)} {ix.KKlassen(e.KlassenIds)}", ix.KRaum(e.RaumIds.Cast<int?>().FirstOrDefault()));
-            foreach (var v in d.Vertretungen.Where(v => v.Datum == datum && v.VertreterId == lehrerId && !v.IstEntfall && v.Art != VertretungsArt.Pausenaufsicht))
+            foreach (var v in vertretungen)
                 Ereignis(datum, v.Stunde, $"{Vertretungsplan.ArtText(v.Art)} {ix.KFach(v.VertretungsfachId ?? v.FachId)} {ix.KKlassen(v.KlassenIds)}", ix.KRaum(v.VertretungsraumId ?? v.RaumId));
         }
         sb.Append("END:VCALENDAR\r\n");

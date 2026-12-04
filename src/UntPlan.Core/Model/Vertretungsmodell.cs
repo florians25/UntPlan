@@ -251,7 +251,12 @@ public sealed class Vertretung
     public string WebId { get; set; } = "";
 
     [JsonIgnore] public bool Offen => ((Art is VertretungsArt.Vertretung or VertretungsArt.Bereitschaftsvertretung or VertretungsArt.Pausenaufsicht or VertretungsArt.Verlegt) && VertreterId == null) ||
-                                      VeranstaltungOffen || KlausuraufsichtOffen;
+                                      TauschOffen || VeranstaltungOffen || KlausuraufsichtOffen;
+    /// <summary>
+    /// Getauschte Stunde, deren Lehrkraft am neuen Platz abwesend ist (wie eine verlegte Stunde „verlegt“ ohne Lehrkraft): Sie steht mit
+    /// „???“ im Plan und zählt als offene Vertretung.
+    /// </summary>
+    [JsonIgnore] public bool TauschOffen => Art == VertretungsArt.Tausch && VertreterId == null && LehrerId.HasValue && VonDatum.HasValue && VerlegungsId.HasValue;
     /// <summary>Prüfung, deren Aufsicht abwesend und noch nicht vertreten ist (die Prüfung findet statt, die Aufsicht fehlt).</summary>
     [JsonIgnore] public bool KlausuraufsichtOffen => Art == VertretungsArt.Klausur && Quelle == VertretungsQuelle.Klausur && KlausurId.HasValue && VertreterId == null && LehrerId.HasValue;
     /// <summary>Veranstaltung, aus der eine Lehrkraft entfernt wurde und für die noch keine Ersatzlehrkraft eingetragen ist.</summary>

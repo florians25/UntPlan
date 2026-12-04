@@ -48,6 +48,59 @@ public class EndeZuEndeTests
         return res;
     }
 
+    /// <summary>
+    /// Druck und Vertretungsformate: Druckliste (ohne „nicht drucken“) ist Teil der vollständigen Liste, offene Stunden stehen mit „???“
+    /// im Druck und umgekehrt, zugewiesene Vertreter stehen in ihrer Zeile; HTML-Aushang (Schüler, Lehrer, Monitor) und Kalender der
+    /// Lehrkräfte laufen fehlerfrei und nennen keine Lehrkraft zweimal in derselben Stunde.
+    /// </summary>
+    private static List<string> Druckregeln(Schuldatei d, IReadOnlyList<DateOnly> tage)
+    {
+        var res = new List<string>();
+        var ix = new DatenIndex(d);
+        foreach (var t in tage)
+        {
+            var alle = Vertretungsplan.Zeilen(d, t, true);
+            var druck = Vertretungsplan.Zeilen(d, t);
+            var alleIds = alle.Select(z => z.Id).ToHashSet();
+            foreach (var z in druck.Where(z => !alleIds.Contains(z.Id))) res.Add($"{t:dd.MM.} Zeile {z.Id} nur im Druck");
+            var nachId = alle.GroupBy(z => z.Id).ToDictionary(g => g.Key, g => g.First());
+            foreach (var v in Vertretungen.Am(d, t).Where(v => v.Art != VertretungsArt.Veranstaltung))
+            {
+                if (!nachId.TryGetValue(v.Id, out var z)) { res.Add($"{t:dd.MM.} {v.Stunde}. Std.: Vertretung {v.Id} ({v.Art}) fehlt in der Liste"); continue; }
+                if (v.Offen && !v.IstEntfall && v.Art != VertretungsArt.Vormerkung && z.Vertreter != "???")
+                    res.Add($"{t:dd.MM.} {v.Stunde}. Std.: offene Vertretung {v.Id} ({v.Art}) druckt Vertreter „{z.Vertreter}“");
+                if (z.Vertreter == "???" && !v.Offen)
+                    res.Add($"{t:dd.MM.} {v.Stunde}. Std.: Vertretung {v.Id} ({v.Art}, Vertreter {ix.KLehrer(v.VertreterId)}) druckt „???“ L={ix.KLehrer(v.LehrerId)} U={v.UnterrichtId} Q={v.Quelle} Vid={v.VerlegungsId} von={v.VonDatum}/{v.VonStunde} abw={(v.LehrerId is int ll && Absenzen.LehrerAbwesend(d, ll, t, v.Stunde))} kl={ix.KKlassen(v.KlassenIds)}");
+                if (v.VertreterId is int l && !v.IstEntfall && v.Art != VertretungsArt.Vormerkung && z.Vertreter != ix.KLehrer(l))
+                    res.Add($"{t:dd.MM.} {v.Stunde}. Std.: Vertretung {v.Id} ({v.Art}) druckt Vertreter „{z.Vertreter}“ statt {ix.KLehrer(l)}");
+            }
+        }
+        Export.VertretungsplanHtml(d, tage, false);
+        Export.VertretungsplanHtml(d, tage, true);
+        Export.VertretungsplanHtml(d, tage.Take(1), false, true);
+        foreach (var l in d.Vertretungen.Where(v => v.VertreterId.HasValue).Select(v => v.VertreterId!.Value).Distinct())
+        {
+            var ical = Export.ICal(d, l, tage[0], tage[^1]);
+            var doppelt = System.Text.RegularExpressions.Regex.Matches(ical, "DTSTART;TZID=Europe/Berlin:(\\d+T\\d+)").Select(m => m.Groups[1].Value)
+                .GroupBy(x => x).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+            foreach (var x in doppelt) res.Add($"Kalender {ix.KLehrer(l)}: zwei Termine am {x} " + System.Text.RegularExpressions.Regex.Matches(ical, "DTSTART;TZID=Europe/Berlin:" + x + "\\r\\nDTEND[^\\r]*\\r\\nSUMMARY:([^\\r]*)").Select(m => m.Groups[1].Value).Aggregate("", (a, b) => a + " | " + b));
+        }
+        return res;
+    }
+
+    /// <summary>Schuljahr ändern wie im Dialog „Schuldaten“ (eine Änderung).</summary>
+    private static void SchuljahrSetzen(Schuldatei d, DateOnly von, DateOnly bis)
+    {
+        var e = JsonSerializer.Deserialize<Einstellungen>(JsonSerializer.Serialize(d.Einstellungen, Dokument.JsonOptionen), Dokument.JsonOptionen)!;
+        e.SchuljahrVon = von;
+        e.SchuljahrBis = bis;
+        var (altVon, altBis) = (d.Einstellungen.SchuljahrVon, d.Einstellungen.SchuljahrBis);
+        d.Einstellungen = e;
+        Vertretungen.NachSchuljahraenderung(d, altVon, altBis);
+    }
+
+    public static IEnumerable<object[]> Mehr() => Enumerable.Range(17, 16).Select(i => new object[] { i });
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -65,6 +118,7 @@ public class EndeZuEndeTests
     [InlineData(14)]
     [InlineData(15)]
     [InlineData(16)]
+    [MemberData(nameof(Mehr))]
     public void Zufaellige_Planungsfolge_haelt_alle_Regeln(int seed)
     {
         var d0 = Testdaten.Verplant();
@@ -76,11 +130,14 @@ public class EndeZuEndeTests
         var bis = von.AddDays(13);
         var tage = Enumerable.Range(0, 14).Select(i => von.AddDays(i)).Where(t => Kalender.IstUnterrichtstag(d0, t)).ToList();
         var fehler = new List<string>();
+        var schuljahrBis = d0.Einstellungen.SchuljahrBis;
         for (var schritt = 0; schritt < 120; schritt++)
         {
             var d = doc.Daten;
             var tag = tage[r.Next(tage.Count)];
-            var art = r.Next(27);
+            var art = r.Next(29);
+            // nach einem Schuljahreswechsel wird nur an Unterrichtstagen des (neuen) Schuljahres geplant
+            if (art != 28 && !Kalender.IstUnterrichtstag(d, tag)) continue;
             var name = "";
             Action<Schuldatei>? aktion = null;
             switch (art)
@@ -186,7 +243,7 @@ public class EndeZuEndeTests
                     var ziel = tage[r.Next(tage.Count)];
                     var zs = r.Next(1, d.Zeitraster.StundenProTag + 1);
                     var a = Tagesverlegung.Analysieren(d, tag, q.Stunde, q.Regel!.Unterricht.Id, q.Regel.ZeilenIndex, 1, ziel, zs);
-                    if (!a.TauschMoeglich) continue;
+                    if (!a.TauschMoeglich || !Kalender.IstUnterrichtstag(d, ziel)) continue;
                     name = $"Tausch U{q.Regel.Unterricht.Id} {tag:dd.MM.} {q.Stunde}. mit {ziel:dd.MM.} {zs}.";
                     aktion = x => Tagesverlegung.Ausfuehren(x, Tagesverlegung.Analysieren(x, tag, q.Stunde, q.Regel.Unterricht.Id, q.Regel.ZeilenIndex, 1, ziel, zs), VerlegeModus.Tauschen);
                     break;
@@ -274,7 +331,7 @@ public class EndeZuEndeTests
                     var ziel = tage[r.Next(tage.Count)];
                     var zs = r.Next(1, d.Zeitraster.StundenProTag - laenge + 2);
                     var a = Tagesverlegung.Analysieren(d, tag, start, q.Regel.Unterricht.Id, q.Regel.ZeilenIndex, laenge, ziel, zs);
-                    if (a.Kollision || a.LehrerAbwesend || (tag == ziel && start == zs)) continue;
+                    if (a.Kollision || a.LehrerAbwesend || (tag == ziel && start == zs) || !Kalender.IstUnterrichtstag(d, ziel)) continue;
                     name = $"Block U{q.Regel.Unterricht.Id} {tag:dd.MM.} {start}.+{laenge} nach {ziel:dd.MM.} {zs}.";
                     aktion = x => Tagesverlegung.Ausfuehren(x, Tagesverlegung.Analysieren(x, tag, start, q.Regel.Unterricht.Id, q.Regel.ZeilenIndex, laenge, ziel, zs), VerlegeModus.Verlegen);
                     break;
@@ -353,6 +410,19 @@ public class EndeZuEndeTests
                     aktion = x => UntPlanWebExport.Uebernehmen(x, new[] { m });
                     break;
                 }
+                case 27:
+                {
+                    // Schuljahreswechsel: Schuljahresende in den geplanten Zeitraum (Schuldaten), die Tage danach liegen außerhalb des Schuljahres
+                    name = $"Schuljahresende {tag:dd.MM.}";
+                    aktion = x => SchuljahrSetzen(x, x.Einstellungen.SchuljahrVon, tag);
+                    break;
+                }
+                case 28 when d.Einstellungen.SchuljahrBis != schuljahrBis:
+                {
+                    name = "Schuljahresende zurück";
+                    aktion = x => SchuljahrSetzen(x, x.Einstellungen.SchuljahrVon, schuljahrBis);
+                    break;
+                }
                 case 26:
                 {
                     // Prüfung aus UntPlanWeb mit eigenem Klausurraum
@@ -381,7 +451,7 @@ public class EndeZuEndeTests
                     var ziel = tage[r.Next(tage.Count)];
                     var zs = r.Next(1, d.Zeitraster.StundenProTag + 1);
                     var a = Tagesverlegung.Analysieren(d, tag, q.Stunde, q.Regel!.Unterricht.Id, q.Regel.ZeilenIndex, 1, ziel, zs);
-                    if (a.Kollision || a.LehrerAbwesend || (tag == ziel && q.Stunde == zs)) continue;
+                    if (a.Kollision || a.LehrerAbwesend || (tag == ziel && q.Stunde == zs) || !Kalender.IstUnterrichtstag(d, ziel)) continue;
                     name = $"Verlegung U{q.Regel.Unterricht.Id} {tag:dd.MM.} {q.Stunde}. nach {ziel:dd.MM.} {zs}.";
                     aktion = x => Tagesverlegung.Ausfuehren(x, Tagesverlegung.Analysieren(x, tag, q.Stunde, q.Regel.Unterricht.Id, q.Regel.ZeilenIndex, 1, ziel, zs), VerlegeModus.Verlegen);
                     break;
@@ -412,6 +482,7 @@ public class EndeZuEndeTests
                 foreach (var t in tage) Vertretungsplan.Zeilen(doc.Daten, t);
                 Zaehlung.Lehrer(doc.Daten, doc.Daten.Lehrer[0], von, bis);
                 Vertretungsnachrichten.Erzeugen(doc.Daten, von, bis);
+                foreach (var f in Druckregeln(doc.Daten, tage)) fehler.Add($"{schritt} {name}: Druck {f}");
             }
             catch (Exception ex) { fehler.Add($"{schritt} {name}: Ausgabe {ex.GetType().Name}: {ex.Message}"); }
             _o.WriteLine($"{schritt,2} {name}");
