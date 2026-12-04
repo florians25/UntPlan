@@ -180,8 +180,13 @@ public sealed class VertretungTests : IClassFixture<StudioFabrik>
         var sammel = gesammelt.Where(z => z["m"]!["sammel"]!.GetValue<bool>()).ToList();
         Assert.NotEmpty(sammel);
         Assert.Contains("-", S(sammel[0]["Std"]));
-        Assert.StartsWith("Alle Klassen", S(sammel[0]["AKlassen"]));
         var einzeln = Zeilen(await c.GetJsonAsync($"{basis}/liste?von={datum}&sammeln=false"));
+        // „Alle Klassen“ nur, wenn am Starttag (heute bzw. nächster Unterrichtstag) wirklich jede Klasse Unterricht hat, der entfällt;
+        // sonst nennt die Sammelzeile die betroffenen Klassen (z. B. ohne EF an einem Tag ohne Oberstufenkurse)
+        var alleKlassen = (await c.GetJsonAsync(basis.Replace("/vertretung", "/elemente?typen=klasse")))["klasse"]!.AsArray().Select(k => S(k!["k"])).ToHashSet();
+        var betroffen = einzeln.Where(z => S(z["Art"]) == S(sammel[0]["Art"]).Split(" (")[0]).Select(z => S(z["AKlassen"])).ToHashSet();
+        if (alleKlassen.SetEquals(betroffen)) Assert.StartsWith("Alle Klassen", S(sammel[0]["AKlassen"]));
+        else Assert.Equal(betroffen.OrderBy(x => x), S(sammel[0]["AKlassen"]).Split(", ").OrderBy(x => x));
         Assert.True(einzeln.Count > gesammelt.Count, $"{einzeln.Count} einzeln, {gesammelt.Count} gesammelt");
         _aus.WriteLine($"Veranstaltung alle: {einzeln.Count} Zeilen → {gesammelt.Count} ({sammel.Count} zusammengefasst, Std. {S(sammel[0]["Std"])})");
 
