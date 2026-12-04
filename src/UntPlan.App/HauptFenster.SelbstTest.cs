@@ -5323,6 +5323,81 @@ public sealed partial class HauptFenster
                 AppZustand.Setzen(new Dokument(Dokument.Klonen(sicherung)), false);
             }
         }, -1);
+        // V50: Aufklapplisten im Bild (Vergleich vorher/nachher): offene Liste, Tippen mitten im Wort ohne Umlaut, große Liste,
+        // Feld am unteren Bildschirmrand, Mehrfachauswahl unter einer Zelle
+        Schritt("V50_Aufklapplisten_Bilder", () =>
+        {
+            var bild = Screen.PrimaryScreen!.WorkingArea;
+            void Ausschnitt(string name, Rectangle r)
+            {
+                Warten(350);
+                r = Rectangle.Intersect(Rectangle.Inflate(r, 12, 12), Screen.PrimaryScreen!.Bounds);
+                if (r.Width < 8 || r.Height < 8) return;
+                using var bmp = new Bitmap(r.Width, r.Height);
+                using (var gr = Graphics.FromImage(bmp)) gr.CopyFromScreen(r.Location, Point.Empty, r.Size);
+                bmp.Save(Path.Combine(ordner, name + "_F.png"), System.Drawing.Imaging.ImageFormat.Png);
+            }
+            Rectangle Mit(ComboBox cb) => Steuerelemente.ListenSuche.ListenRechteck(cb) is { } l ? Rectangle.Union(cb.RectangleToScreen(cb.ClientRectangle), l) : cb.RectangleToScreen(cb.ClientRectangle);
+            using var f = new Form { Text = "Aufklapplisten", StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(bild.Left + 40, bild.Top + 40, 760, 520), Font = Ui.Schrift, TopMost = true };
+            var lehrer = new ComboBox { Left = 20, Top = 20, Width = 140, DropDownStyle = ComboBoxStyle.DropDownList };
+            foreach (var l in Stammdaten.Sortiert(AppZustand.D, ElementTyp.Lehrer)) lehrer.Items.Add(l.Kurzname);
+            var gross = new ComboBox { Left = 400, Top = 20, Width = 140 };
+            for (var i = 1; i <= 600; i++) gross.Items.Add($"E{i:000}");
+            var g = new DataGridView { Left = 20, Top = 300, Width = 300, Height = 120, AllowUserToAddRows = false, RowHeadersVisible = false };
+            g.Columns.Add("L", "Lehrkräfte");
+            g.Rows.Add("");
+            f.Controls.AddRange(new Control[] { lehrer, gross, g });
+            f.Show();
+            Steuerelemente.ListenSuche.Einrichten(lehrer);
+            Steuerelemente.ListenSuche.Einrichten(gross, langname: k => $"Eintrag Nummer {k[1..]}");
+            lehrer.SelectedIndex = 0;
+            Warten(300);
+            // 1. offene Liste
+            lehrer.Focus();
+            lehrer.DroppedDown = true;
+            Ausschnitt("V50_Liste_offen", Mit(lehrer));
+            lehrer.DroppedDown = false;
+            // 2. Tippen mitten im Wort ohne Umlaut („uller“ findet „Müller“)
+            lehrer.Focus();
+            Steuerelemente.ListenSuche.SelbsttestTippen(lehrer, "uller");
+            Ausschnitt("V50_Tippen_uller", Mit(lehrer));
+            log.Add($"INFO  V50 Tippen „uller“: markiert „{(lehrer.DroppedDown ? Steuerelemente.ListenSuche.Markierter(lehrer) : "(zu)")}“");
+            Steuerelemente.ListenSuche.SelbsttestTaste(lehrer, Keys.Escape);
+            // 3. große Liste (600 Einträge), Tippen springt
+            gross.Focus();
+            var uhr = System.Diagnostics.Stopwatch.StartNew();
+            Steuerelemente.ListenSuche.SelbsttestTippen(gross, "E45");
+            log.Add($"INFO  V50 600 Einträge: Tippen „E45“ in {uhr.ElapsedMilliseconds} ms, markiert „{Steuerelemente.ListenSuche.Markierter(gross)}“");
+            Ausschnitt("V50_Gross_600", Mit(gross));
+            Steuerelemente.ListenSuche.SelbsttestTaste(gross, Keys.Escape);
+            // 4. Feld am unteren Bildschirmrand: die Liste öffnet nach oben
+            f.Bounds = new Rectangle(bild.Left + 40, bild.Bottom - 120, 760, 110);
+            lehrer.Top = 40;
+            Warten(300);
+            lehrer.Focus();
+            lehrer.DroppedDown = true;
+            var lr = Steuerelemente.ListenSuche.ListenRechteck(lehrer);
+            log.Add($"INFO  V50 unterer Rand: Feld {lehrer.RectangleToScreen(lehrer.ClientRectangle)}, Liste {lr}, Bildschirm unten {bild.Bottom}");
+            Ausschnitt("V50_Unterer_Rand", Mit(lehrer));
+            lehrer.DroppedDown = false;
+            // 5. Mehrfachauswahl unter einer Zelle
+            f.Bounds = new Rectangle(bild.Left + 40, bild.Top + 40, 760, 520);
+            lehrer.Top = 20;
+            Warten(200);
+            g.CurrentCell = g.Rows[0].Cells[0];
+            var eintraege = Stammdaten.Sortiert(AppZustand.D, ElementTyp.Lehrer).Select(l => new Steuerelemente.MehrfachAuswahl.Eintrag(l.Kurzname, l is Lehrer le ? le.VollerName : l.Langname, Steuerelemente.MehrfachAuswahl.Symbol(ElementTyp.Lehrer))).ToList();
+            Steuerelemente.MehrfachAuswahl.Zeigen(g, 0, 0, eintraege, new[] { eintraege[1].Kurz, eintraege[3].Kurz }, true, _ => { });
+            Warten(300);
+            var ml = Steuerelemente.MehrfachAuswahl.Offen;
+            if (ml != null)
+            {
+                Control aussen = ml;
+                while (aussen.Parent is { } p && p is not ToolStripDropDown) aussen = p;
+                Ausschnitt("V50_Mehrfach", Rectangle.Union(g.RectangleToScreen(g.GetCellDisplayRectangle(0, 0, false)), aussen.RectangleToScreen(aussen.ClientRectangle)));
+            }
+            Steuerelemente.MehrfachAuswahl.SelbsttestSchliessen();
+            f.Close();
+        }, -1);
         // Planen per Tastatur: Pfeil wählt die Nachbarstunde, Strg+Pfeil verschiebt in ein freies Feld, Rückgängig stellt her
         Schritt("R3D_Tastaturplanung", () =>
         {

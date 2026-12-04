@@ -747,6 +747,68 @@ public static class ListenSuche
         if (cb.IsHandleCreated) cb.BeginInvoke(Anwenden);
     }
 
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    private static ComboBoxInfo? Info(ComboBox cb)
+    {
+        if (cb.IsDisposed || !cb.IsHandleCreated) return null;
+        try
+        {
+            var info = new ComboBoxInfo { cbSize = Marshal.SizeOf<ComboBoxInfo>() };
+            return GetComboBoxInfo(cb.Handle, ref info) ? info : null;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return null; }
+    }
+
+    /// <summary>Selbsttest: Text des in der offenen Liste markierten Eintrags (leer ohne Markierung).</summary>
+    internal static string Markierter(ComboBox cb)
+    {
+        if (Info(cb) is not { hwndList: var l } || l == IntPtr.Zero) return "";
+        var i = (int)SendMessage(l, 0x0188 /* LB_GETCURSEL */, IntPtr.Zero, IntPtr.Zero);
+        return i >= 0 && i < cb.Items.Count ? cb.GetItemText(cb.Items[i]) ?? "" : "";
+    }
+
+    /// <summary>Bildschirmrechteck der geöffneten Liste (null, wenn sie zu ist).</summary>
+    internal static Rectangle? ListenRechteck(ComboBox cb)
+    {
+        if (!cb.DroppedDown || Info(cb) is not { hwndList: var l } || l == IntPtr.Zero || !GetWindowRect(l, out var r)) return null;
+        return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+    }
+
+    /// <summary>Selbsttest: Zeichen wie über die Tastatur in das Feld tippen (WM_CHAR an das Eingabefeld bzw. die Liste).</summary>
+    internal static void SelbsttestTippen(ComboBox cb, string text)
+    {
+        var ziel = Info(cb) is { hwndItem: var e } && e != IntPtr.Zero ? e : cb.Handle;
+        foreach (var ch in text)
+        {
+            SendMessage(ziel, 0x0102 /* WM_CHAR */, ch, IntPtr.Zero);
+            Application.DoEvents();
+        }
+    }
+
+    /// <summary>Selbsttest: Taste wie über die Tastatur drücken (WM_KEYDOWN/WM_KEYUP an das Eingabefeld bzw. die Liste).</summary>
+    internal static void SelbsttestTaste(ComboBox cb, Keys taste)
+    {
+        var ziel = Info(cb) is { hwndItem: var e } && e != IntPtr.Zero ? e : cb.Handle;
+        SendMessage(ziel, 0x0100 /* WM_KEYDOWN */, (int)taste, IntPtr.Zero);
+        SendMessage(ziel, 0x0101 /* WM_KEYUP */, (int)taste, IntPtr.Zero);
+        Application.DoEvents();
+    }
+
+    /// <summary>Selbsttest: Linksklick in das Eingabefeld (nicht auf den Pfeil).</summary>
+    internal static void SelbsttestFeldKlick(ComboBox cb)
+    {
+        var ziel = Info(cb) is { hwndItem: var e } && e != IntPtr.Zero ? e : cb.Handle;
+        var lp = (IntPtr)((4 & 0xFFFF) | (4 << 16));
+        SendMessage(ziel, 0x0201 /* WM_LBUTTONDOWN */, (IntPtr)1, lp);
+        SendMessage(ziel, 0x0202 /* WM_LBUTTONUP */, IntPtr.Zero, lp);
+        Application.DoEvents();
+    }
+
     /// <summary>Treffer in der offenen Liste markieren, ohne den getippten Text oder die Auswahl zu ändern.</summary>
     private static void ListeMarkieren(ComboBox cb, int index)
     {
