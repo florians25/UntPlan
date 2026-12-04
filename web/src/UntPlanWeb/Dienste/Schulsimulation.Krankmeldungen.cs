@@ -387,16 +387,19 @@ public sealed partial class Schulsimulation
     private (string, string) Krankmeldung(Stand s, Weltstand w, Ausfall a, DateOnly bis, Zufall z)
     {
         var st = StilDer(w.Seed, a.Lehrer);
-        var tag = Tagwort(a.Von);
         var art = a.Art;
         var satz = z.Wahl(art.Saetze);
         var kurz = z.Wahl(art.Kurz);
         var mehrtaegig = bis > a.Von;
         var absaetze = new List<string>();
         var stunden = a.StundeBis >= 10 ? $"ab der {a.StundeVon}. Stunde" : a.StundeVon == a.StundeBis ? $"in der {a.StundeVon}. Stunde" : $"von der {a.StundeVon}. bis zur {a.StundeBis}. Stunde";
-        // „für morgen“ bzw. „für Montag, 05.10.“ (nicht „für am Montag“)
-        var fuer = tag.StartsWith("am ", StringComparison.Ordinal) ? $"für {tag[3..]}" : $"für {tag}";
         var zurueck = Zurueck(w, a.Lehrer, bis);
+        // Beginn aus Sicht des Sendezeitpunkts; ganztägige Ausfälle über mehrere Tage als Zeitraum („ab morgen“, „morgen und übermorgen“),
+        // eintägige vor einem Wochenende bzw. freien Tag mit Wochentag („morgen (Freitag)“), Teilausfälle und geplante Ausfälle wie genannt
+        var ganztaegig = art.Modus is not ("termin" or "spaeter" or "frueher") && !(art.Id is "op" or "reha");
+        var tag = ganztaegig ? Zeitraumwort(a.Von, bis, zurueck) : Tagwort(a.Von);
+        // „für morgen“ bzw. „für Montag, 05.10.“ (nicht „für am Montag“); Zeiträume ohne „für“ („ab morgen“)
+        var fuer = tag.StartsWith("ab ", StringComparison.Ordinal) ? tag : tag.StartsWith("am ", StringComparison.Ordinal) ? $"für {tag[3..]}" : $"für {tag}";
         // Grund-spezifische Vorlage: Einleitung (Grund und Beginn), Dauer bzw. Rückkehr, selten ein Hinweis. Jeder Baustein passt zum Grund:
         // krankes Kind ohne eigene Genesung und Krankschreibung, Termin ohne Krankschreibung, Operation bzw. Reha ohne „morgen wieder da“
         var kategorie = art.Id switch
@@ -447,10 +450,10 @@ public sealed partial class Schulsimulation
                     ("familie", 3) => $"wegen {art.Wegen} bin ich {tag} leider verhindert.",
                     ("familie", 4) => $"{Klein(z.Wahl(art.Lang))} {Gross(tag)} kann ich deshalb nicht kommen.",
                     ("familie", _) => z.Wahl(new[] { $"{satz}, deshalb kann ich {tag} nicht kommen.", $"{satz}. {Gross(tag)} kann ich deshalb leider nicht in die Schule kommen." }),
-                    ("corona", 0) => z.Wahl(new[] { $"Corona positiv, {tag} nicht da.", $"{kurz}, ich bleibe zu Hause." }),
+                    ("corona", 0) => z.Wahl(new[] { $"Corona positiv, {tag} nicht da.", $"{kurz}, ich bleibe {tag} zu Hause." }),
                     ("corona", 3) => $"wegen {art.Wegen} bin ich {tag} dienstunfähig.",
-                    ("corona", 4) => $"{Klein(z.Wahl(art.Lang))} Ich bleibe deshalb zu Hause.",
-                    ("corona", _) => z.Wahl(new[] { $"{satz}, ich bleibe deshalb zu Hause.", $"{satz}. {Gross(tag)} bin ich nicht da." }),
+                    ("corona", 4) => $"{Klein(z.Wahl(art.Lang))} Ich bleibe deshalb {tag} zu Hause.",
+                    ("corona", _) => z.Wahl(new[] { $"{satz}, ich bleibe deshalb {tag} zu Hause.", $"{satz}. {Gross(tag)} bin ich nicht da." }),
                     (_, 0) => z.Wahl(new[] { $"{tag} krank.", $"bin {tag} krank.", $"{kurz}, {tag} nicht da." }),
                     (_, 1) => z.Wahl(new[] { $"{satz}, {tag} bin ich nicht da.", $"{satz}. {Gross(tag)} kann ich nicht kommen.", $"ich bin {tag} krank, {satz}." }),
                     (_, 3) => z.Wahl(new[] { $"hiermit melde ich mich {fuer} krank.", $"wegen {art.Wegen} bin ich {tag} dienstunfähig." }),
@@ -511,16 +514,17 @@ public sealed partial class Schulsimulation
             "frueher" => z.Wahl(new[] { "Muss heute früher gehen", $"Ab der {a.StundeVon}. Stunde nicht mehr da", $"Kurzfristig: {kurz}" }),
             _ => st.Ton switch
             {
-                0 => z.Wahl(new[] { "Krank", "Krankmeldung", $"Fehle {Kurztag(a.Von)}", $"{Gross(kurz)}" }),
+                0 => z.Wahl(new[] { "Krank", "Krankmeldung", mehrtaegig ? $"Fehle ab {Kurztag(a.Von)}" : $"Fehle {Kurztag(a.Von)}", $"{Gross(kurz)}" }),
                 1 => z.Wahl(new[] { "Bin leider krank", $"Krankmeldung {name}", "Mich hat es erwischt", $"{Gross(kurz)}, falle aus" }),
-                3 => z.Wahl(new[] { "Krankmeldung", $"Krankmeldung ab {Datum(a.Von)}", $"Dienstunfähigkeit ab {Datum(a.Von)}", $"Abwesenheit {Datum(a.Von)}" }),
-                4 => z.Wahl(new[] { mehrtaegig ? $"Krankmeldung bis voraussichtlich {Datum(bis)}" : $"Krankmeldung für {Datum(a.Von)}", $"Krankmeldung {name}", $"Ausfall {Datum(a.Von)}, {kurz}" }),
-                _ => z.Wahl(new[] { $"Krankmeldung {Datum(a.Von)}", $"Ausfall {Datum(a.Von)}", $"Krankmeldung {name}", "Krankmeldung" }),
+                3 => z.Wahl(new[] { "Krankmeldung", mehrtaegig ? $"Krankmeldung ab {Datum(a.Von)}" : $"Krankmeldung für {Datum(a.Von)}",
+                    mehrtaegig ? $"Dienstunfähigkeit ab {Datum(a.Von)}" : $"Dienstunfähigkeit am {Datum(a.Von)}", mehrtaegig ? $"Abwesenheit ab {Datum(a.Von)}" : $"Abwesenheit {Datum(a.Von)}" }),
+                4 => z.Wahl(new[] { mehrtaegig ? $"Krankmeldung bis voraussichtlich {Datum(bis)}" : $"Krankmeldung für {Datum(a.Von)}", $"Krankmeldung {name}", mehrtaegig ? $"Ausfall ab {Datum(a.Von)}, {kurz}" : $"Ausfall {Datum(a.Von)}, {kurz}" }),
+                _ => z.Wahl(new[] { mehrtaegig ? $"Krankmeldung ab {Datum(a.Von)}" : $"Krankmeldung {Datum(a.Von)}", mehrtaegig ? $"Ausfall ab {Datum(a.Von)}" : $"Ausfall {Datum(a.Von)}", $"Krankmeldung {name}", "Krankmeldung" }),
             },
         };
         if (!art.Selbst && art.Modus.Length == 0 && Regex.IsMatch(betreff, "^(Krank$|Bin leider krank|Mich hat es erwischt|Dienstunfähigkeit)"))
             betreff = z.Wahl(new[] { $"Ausfall {Datum(a.Von)}", $"Abwesenheit {Datum(a.Von)}", $"{Gross(kurz)}, fehle {Kurztag(a.Von)}" });
-        if (a.Bezug == "rueckfall") betreff = z.Wahl(new[] { "Leider erneut krank", "Rückfall, Krankmeldung", $"Erneut krank ab {Datum(a.Von)}" });
+        if (a.Bezug == "rueckfall") betreff = z.Wahl(new[] { "Leider erneut krank", "Rückfall, Krankmeldung", mehrtaegig ? $"Erneut krank ab {Datum(a.Von)}" : $"Erneut krank am {Datum(a.Von)}" });
         if (a.Bezug == "erneut") betreff = z.Wahl(new[] { "Schon wieder eine Krankmeldung", $"Erneuter Ausfall {Datum(a.Von)}" });
         if (art.Id is "kind") betreff = z.Chance(0.5) ? betreff : z.Wahl(new[] { "Kind krank", $"Betreuung krankes Kind {Datum(a.Von)}", "Kinderkrankentag" });
         if (art.Id is "corona" && z.Chance(0.5)) betreff = z.Wahl(new[] { "Corona positiv", "Coronatest positiv, Krankmeldung" });
@@ -577,6 +581,21 @@ public sealed partial class Schulsimulation
     /// </summary>
     /// <summary>Erster Buchstabe klein (Satzanfang nach der Anrede mit Komma; die ausführlichen Sätze beginnen nie mit einem Substantiv).</summary>
     private static string Klein(string t) => t.Length > 0 ? char.ToLowerInvariant(t[0]) + t[1..] : t;
+
+    /// <summary>
+    /// Beginn und Dauer aus Sicht des Sendezeitpunkts: ein Tag „morgen“, „heute“ bzw. „am Montag, 05.10.“ (liegt danach ein Wochenende bzw. ein
+    /// freier Tag, mit Wochentag: „morgen (Freitag)“); zwei aufeinanderfolgende Tage „morgen und übermorgen“ bzw. „heute und morgen“; sonst „ab …“.
+    /// </summary>
+    private string Zeitraumwort(DateOnly von, DateOnly bis, DateOnly zurueck)
+    {
+        var heute = _uhr.Heute;
+        var wort = Tagwort(von);
+        if (bis <= von)
+            return zurueck.DayNumber - von.DayNumber > 1 && wort == "morgen" ? $"{wort} ({Wochentage[((int)von.DayOfWeek + 6) % 7]})" : wort;
+        if (bis == von.AddDays(1) && von == heute.AddDays(1)) return "morgen und übermorgen";
+        if (bis == von.AddDays(1) && von == heute) return "heute und morgen";
+        return wort.StartsWith("am ", StringComparison.Ordinal) ? $"ab {wort[3..]}" : $"ab {wort}";
+    }
 
     private static string BisText(Zufall z, DateOnly bis) => z.Chance(0.8) ? $"bis einschließlich {Datum(bis)}" : $"bis {Datum(bis)}";
 
