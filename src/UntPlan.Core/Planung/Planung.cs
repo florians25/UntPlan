@@ -289,7 +289,7 @@ public static class Planungsdienst
         foreach (var p in t.Partner) { p.Tag = t.QuellTag; p.Stunde += t.QuellStunde - t.ZielStunde; }
         var ix = new DatenIndex(d);
         foreach (var p in t.Quelle.Concat(t.Partner))
-            if (ix.Unterrichte.TryGetValue(p.UnterrichtId, out var u)) p.Raeume = RaeumeSuchen(d, ix, u, p.Tag, p.Stunde, new[] { p });
+            if (ix.Unterrichte.TryGetValue(p.UnterrichtId, out var u)) p.Raeume = RaeumeSuchen(d, ix, u, p.Tag, p.Stunde, new[] { p }, p.Raeume);
     }
 
     /// <summary>

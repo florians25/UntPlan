@@ -122,4 +122,18 @@ public class StundenplanungAblaeufeTests
         Assert.Equal(new[] { q }, Planungsdienst.BandMitverschieben(d, band, 2, 2, new[] { p }));
         Assert.Equal((0, 1), (q.Tag, q.Stunde));
     }
+
+    [Fact]
+    public void Tausch_behaelt_freie_Raeume_beider_Stunden()
+    {
+        var (d, a, b, r1, r2) = Kleine();
+        var p = Planungsdienst.Verplanen(d, a, 0, 1, false);
+        var q = Planungsdienst.Verplanen(d, b, 0, 2, false);
+        Planungsdienst.RaumZuordnen(d, p, 0, r2.Id, Planungsdienst.RaumKonfliktLoesung.Verdraengen);
+        var t = Planungsdienst.TauschPruefen(d, new DatenIndex(d), new[] { p }, 0, 2, out var grund);
+        Assert.True(t != null, grund);
+        Planungsdienst.Tauschen(d, t!);
+        Assert.Equal((0, 2), (p.Tag, p.Stunde));
+        Assert.Equal(r2.Id, p.Raeume[0]);
+    }
 }
