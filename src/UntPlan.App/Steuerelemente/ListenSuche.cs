@@ -188,11 +188,25 @@ public static class ListenSuche
         if (Sonderwert(kurz) is { } s) return s;
         if (string.IsNullOrWhiteSpace(kurz) || AppZustand.Doc is null) return null;
         var d = AppZustand.D;
-        foreach (var liste in new IEnumerable<Core.Model.Element>[] { d.Lehrer, d.Klassen, d.Raeume, d.Faecher, d.Gaenge })
-            foreach (var e in liste)
-                if (e.Kurzname == kurz) return ElementLangname(e);
-        return null;
+        // einmal je Datenstand nachschlagen statt für jeden Eintrag alle Elemente zu durchsuchen (Listen mit 500 und mehr Einträgen)
+        var stand = (d, d.Lehrer.Count, d.Klassen.Count, d.Raeume.Count, d.Faecher.Count, d.Gaenge.Count);
+        if (_langnamen is null || !_langnamenStand.Equals(stand))
+        {
+            var neu = new Dictionary<string, string?>();
+            foreach (var liste in new IEnumerable<Core.Model.Element>[] { d.Lehrer, d.Klassen, d.Raeume, d.Faecher, d.Gaenge })
+                foreach (var e in liste)
+                    neu.TryAdd(e.Kurzname, ElementLangname(e));
+            _langnamen = neu;
+            _langnamenStand = stand;
+        }
+        return _langnamen.TryGetValue(kurz, out var l) ? l : null;
     }
+
+    private static Dictionary<string, string?>? _langnamen;
+    private static (Core.Model.Schuldatei?, int, int, int, int, int) _langnamenStand;
+
+    /// <summary>Nachgeschlagene Langnamen verwerfen (beim Öffnen einer Liste: Namen können sich geändert haben).</summary>
+    public static void LangnamenNeu() => _langnamen = null;
 
     /// <summary>Sonderwerte der Vertretungsplanung: „???“ offen, „---“ Entfall, „+++“ Vertretung ohne Lehrkraft.</summary>
     public static string? Sonderwert(string kurz) => kurz switch
@@ -402,6 +416,7 @@ public static class ListenSuche
         cb.IntegralHeight = false;
         cb.DrawItem += Zeichnen;
         MausradSchuetzen(cb);
+        if (!frei) KlickOeffnet(cb);
         VorherMerken(cb, z);
         cb.Enter += (_, _) => VorherMerken(cb, z);
         // Wert ohne Tippen geändert (Programm, Durchschalter, Klick in die Liste): neuer Ausgangswert
@@ -409,8 +424,10 @@ public static class ListenSuche
         cb.SelectionChangeCommitted += (_, _) => { if (cb.SelectedIndex >= 0) { z.Getippt = false; z.Markiert = -1; } };
         cb.DropDown += (_, _) =>
         {
+            LangnamenNeu();
             Breite(cb, z);
             NachUnten(cb);
+            Schatten(cb);
             // beim Öffnen den aktuellen Eintrag sichtbar markieren (nicht beim Öffnen durch Tippen – dort markiert die Suche)
             if (!z.Getippt && cb.SelectedIndex >= 0)
             {
@@ -457,6 +474,13 @@ public static class ListenSuche
             {
                 if (!Uebernehmen(cb, z)) Ablehnen(cb, z);
                 // in Dialogen nicht zusätzlich den Standardknopf auslösen, wenn nur die Liste bestätigt wurde
+                e.Handled = e.SuppressKeyPress = true;
+            }
+            else if (e.KeyCode is Keys.Home or Keys.End && cb.DroppedDown && !z.Getippt && cb.Items.Count > 0)
+            {
+                // Pos1/Ende in der offenen Liste: erster bzw. letzter Eintrag (Enter übernimmt ihn)
+                z.Markiert = e.KeyCode == Keys.Home ? 0 : cb.Items.Count - 1;
+                ListeMarkieren(cb, z.Markiert);
                 e.Handled = e.SuppressKeyPress = true;
             }
             else if (e.KeyCode == Keys.Escape && (cb.DroppedDown || z.Getippt || cb.SelectedIndex != z.VorherIndex))
@@ -640,6 +664,7 @@ public static class ListenSuche
         }
         z.Markiert = Treffer(cb, text, z);
         ListeMarkieren(cb, z.Markiert);
+        ListeNeuZeichnen(cb);
         // Windows gleicht die offene Liste nach dem Tastendruck selbst mit dem Text ab (bei selbst gezeichneten Einträgen ohne Treffer):
         // den Vorschlag danach noch einmal markieren, damit er sichtbar bleibt
         if (cb.IsHandleCreated)
@@ -696,16 +721,91 @@ public static class ListenSuche
         else BreiteSetzen(cb, langname: Langname);
     }
 
-    /// <summary>Listenhöhe so wählen, dass die Liste unter dem Feld Platz hat (Windows öffnet sonst nach oben).</summary>
+    /// <summary>
+    /// Listenhöhe nach dem Platz am Bildschirm: unter dem Feld, solange die Liste dort Platz hat (bzw. dort mehr Platz ist); am unteren
+    /// Rand so hoch wie der Platz über dem Feld – Windows öffnet die Liste dann bündig nach oben.
+    /// </summary>
     public static void NachUnten(ComboBox cb)
     {
         if (cb.IsDisposed || !cb.IsHandleCreated) return;
-        var unten = cb.PointToScreen(new Point(0, cb.Height)).Y;
-        var platz = Screen.FromControl(cb).WorkingArea.Bottom - unten - 6;
+        var feld = cb.RectangleToScreen(cb.ClientRectangle);
+        var flaeche = Screen.FromControl(cb).WorkingArea;
+        var platzUnten = flaeche.Bottom - feld.Bottom - 6;
+        var platzOben = feld.Top - flaeche.Top - 6;
         var gewuenscht = Math.Max(1, cb.Items.Count) * cb.ItemHeight + 4;
         var max = Math.Min(gewuenscht, SichtbareEintraege * cb.ItemHeight + 4);
-        var hoehe = Math.Max(cb.ItemHeight * 3 + 4, Math.Min(max, platz));
+        var mindest = Math.Min(max, cb.ItemHeight * 3 + 4);
+        var hoehe = platzUnten >= max || platzUnten >= platzOben
+            ? Math.Max(mindest, Math.Min(max, platzUnten))
+            : Math.Max(mindest, Math.Min(max, platzOben));
         if (cb.DropDownHeight != hoehe) cb.DropDownHeight = hoehe;
+    }
+
+    [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")]
+    private static extern IntPtr GetClassLongPtr(IntPtr hwnd, int index);
+
+    [DllImport("user32.dll", EntryPoint = "SetClassLongPtrW")]
+    private static extern IntPtr SetClassLongPtr(IntPtr hwnd, int index, IntPtr wert);
+
+    [DllImport("user32.dll")]
+    private static extern bool InvalidateRect(IntPtr hwnd, IntPtr rect, bool erase);
+
+    private static bool _schatten;
+
+    /// <summary>Weicher Schatten unter jeder geöffneten Liste (Klassenstil der Windows-Liste, einmal für das ganze Programm).</summary>
+    private static void Schatten(ComboBox cb)
+    {
+        if (_schatten || Info(cb) is not { hwndList: var l } || l == IntPtr.Zero) return;
+        _schatten = true;
+        try
+        {
+            const int GCL_STYLE = -26, CS_DROPSHADOW = 0x00020000;
+            var stil = (long)GetClassLongPtr(l, GCL_STYLE);
+            if ((stil & CS_DROPSHADOW) == 0) SetClassLongPtr(l, GCL_STYLE, (IntPtr)(stil | CS_DROPSHADOW));
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
+    }
+
+    /// <summary>Offene Liste neu zeichnen (Hervorhebung der Fundstelle nach jedem Tastendruck).</summary>
+    private static void ListeNeuZeichnen(ComboBox cb)
+    {
+        if (Info(cb) is { hwndList: var l } && l != IntPtr.Zero) InvalidateRect(l, IntPtr.Zero, false);
+    }
+
+    /// <summary>Klick in das Eingabefeld (nicht nur auf den Pfeil) öffnet die Liste – wie bei einer reinen Auswahlliste.</summary>
+    private sealed class FeldKlick : NativeWindow
+    {
+        private readonly ComboBox _cb;
+        public FeldKlick(ComboBox cb) { _cb = cb; }
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg != 0x0201 /* WM_LBUTTONDOWN */ || _cb.IsDisposed || !_cb.Enabled || _cb.DroppedDown || _cb.Items.Count == 0) return;
+            _cb.BeginInvoke(() =>
+            {
+                if (_cb.IsDisposed || _cb.DroppedDown || !_cb.Focused && !_cb.ContainsFocus) return;
+                _cb.DroppedDown = true;
+                Cursor.Current = Cursors.Default;
+            });
+        }
+    }
+
+    private static readonly ConditionalWeakTable<ComboBox, FeldKlick> FeldKlicks = new();
+
+    private static void KlickOeffnet(ComboBox cb)
+    {
+        void Anmelden()
+        {
+            if (cb.IsDisposed || cb.DropDownStyle != ComboBoxStyle.DropDown || Info(cb) is not { hwndItem: var e } || e == IntPtr.Zero) return;
+            var k = FeldKlicks.GetValue(cb, c => new FeldKlick(c));
+            if (k.Handle == e) return;
+            if (k.Handle != IntPtr.Zero) k.ReleaseHandle();
+            k.AssignHandle(e);
+        }
+        cb.HandleCreated += (_, _) => Anmelden();
+        cb.HandleDestroyed += (_, _) => { if (FeldKlicks.TryGetValue(cb, out var k) && k.Handle != IntPtr.Zero) k.ReleaseHandle(); };
+        Anmelden();
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -860,10 +960,19 @@ public static class ListenSuche
         // Kurzname in fester Spalte, damit die Langnamen bündig stehen – wie der Langname nie fett
         var schrift = Ui.OhneFett(cb.Font);
         var kurzBreite = string.IsNullOrEmpty(zusatz) ? r.Width - 4 : Math.Min(Math.Max(64, KurzSpalte(cb, schrift)), r.Width / 2);
+        // beim Tippen die Fundstelle hinterlegen (im Kurznamen, sonst im Langnamen), damit man sieht, warum der Eintrag passt
+        var such = z is { Getippt: true } ? cb.Text : Tippsuchtext(cb);
+        var kurzRect = new Rectangle(r.X + 4, r.Y, kurzBreite, r.Height);
+        var langRect = new Rectangle(r.X + 10 + kurzBreite, r.Y, r.Width - kurzBreite - 12, r.Height);
+        if (such.Trim().Length > 0)
+        {
+            if (Aufklappliste.Stelle(text, such).Laenge > 0) Aufklappliste.TrefferHinterlegen(e.Graphics, text, such, schrift, kurzRect, ausgewaehlt);
+            else if (!string.IsNullOrEmpty(zusatz)) Aufklappliste.TrefferHinterlegen(e.Graphics, zusatz, such, schrift, langRect, ausgewaehlt);
+        }
         // geglättet (ClearType bzw. Kantenglättung) – weicher als die GDI-Darstellung
-        Ui.ListenText(e.Graphics, text, schrift, new Rectangle(r.X + 4, r.Y, kurzBreite, r.Height), vorder);
+        Ui.ListenText(e.Graphics, text, schrift, kurzRect, vorder);
         if (!string.IsNullOrEmpty(zusatz))
-            Ui.ListenText(e.Graphics, zusatz, schrift, new Rectangle(r.X + 10 + kurzBreite, r.Y, r.Width - kurzBreite - 12, r.Height), ausgewaehlt ? vorder : Color.FromArgb(55, 62, 72));
+            Ui.ListenText(e.Graphics, zusatz, schrift, langRect, ausgewaehlt ? vorder : Color.FromArgb(55, 62, 72));
         if ((e.State & DrawItemState.Focus) != 0) e.DrawFocusRectangle();
     }
 }

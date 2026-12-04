@@ -5398,6 +5398,149 @@ public sealed partial class HauptFenster
             Steuerelemente.MehrfachAuswahl.SelbsttestSchliessen();
             f.Close();
         }, -1);
+        // V51: Bedienung der Aufklapplisten mit echten Tastendrücken: Klick ins Feld öffnet, Tippen mitten im Wort ohne Umlaut, Pfeile,
+        // Pos1/Ende, Enter, Tab, Esc, Klick daneben, große Liste, nach oben aufklappen am unteren Rand, Mehrfachauswahl (Leertaste,
+        // Strg+A, Suchfeld)
+        Schritt("V51_Aufklapplisten_Bedienung", () =>
+        {
+            var bild = Screen.PrimaryScreen!.WorkingArea;
+            var ergebnisse = new List<string>();
+            using var f = new Form { Text = "Aufklapplisten", StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(bild.Left + 40, bild.Top + 40, 760, 520), Font = Ui.Schrift, TopMost = true };
+            var cb = new ComboBox { Left = 20, Top = 20, Width = 140, DropDownStyle = ComboBoxStyle.DropDownList };
+            var lehrer = Stammdaten.Sortiert(AppZustand.D, ElementTyp.Lehrer).Select(l => l.Kurzname).ToList();
+            foreach (var l in lehrer) cb.Items.Add(l);
+            var gross = new ComboBox { Left = 400, Top = 20, Width = 140 };
+            for (var i = 1; i <= 600; i++) gross.Items.Add($"E{i:000}");
+            var anderes = new TextBox { Left = 20, Top = 80, Width = 140 };
+            var g = new DataGridView { Left = 20, Top = 300, Width = 300, Height = 120, AllowUserToAddRows = false, RowHeadersVisible = false };
+            g.Columns.Add("L", "Lehrkräfte");
+            g.Rows.Add("");
+            f.Controls.AddRange(new Control[] { cb, gross, anderes, g });
+            f.Show();
+            Steuerelemente.ListenSuche.Einrichten(cb);
+            Steuerelemente.ListenSuche.Einrichten(gross, langname: k => $"Eintrag Nummer {k[1..]}");
+            var start = lehrer.IndexOf("MUE") == 0 ? 1 : 0;
+            cb.SelectedIndex = start;
+            Warten(300);
+            string Wert() => cb.SelectedIndex >= 0 ? lehrer[cb.SelectedIndex] : "";
+            var T = Steuerelemente.ListenSuche.SelbsttestTaste;
+            // Klick in das Feld öffnet die Liste
+            cb.Focus();
+            Steuerelemente.ListenSuche.SelbsttestFeldKlick(cb);
+            Warten(200);
+            Pruefen(cb.DroppedDown, "Klick in das Feld öffnet die Liste nicht");
+            T(cb, Keys.Escape);
+            Warten(100);
+            Pruefen(!cb.DroppedDown && Wert() == lehrer[start], "Esc nach dem Öffnen ändert den Wert bzw. schließt nicht");
+            ergebnisse.Add("Klick ins Feld öffnet");
+            // Tippen mitten im Wort ohne Umlaut, Enter übernimmt
+            Steuerelemente.ListenSuche.SelbsttestTippen(cb, "uller");
+            Warten(100);
+            Pruefen(cb.DroppedDown && Steuerelemente.ListenSuche.Markierter(cb) == "MUE", $"„uller“ markiert „{Steuerelemente.ListenSuche.Markierter(cb)}“ statt MUE");
+            T(cb, Keys.Enter);
+            Warten(100);
+            Pruefen(!cb.DroppedDown && Wert() == "MUE", $"Enter übernimmt nicht (Wert {Wert()})");
+            ergebnisse.Add("„uller“ findet MUE, Enter übernimmt");
+            // Esc stellt den alten Wert her, auch nach dem Tippen
+            Steuerelemente.ListenSuche.SelbsttestTippen(cb, "sch");
+            Warten(80);
+            T(cb, Keys.Escape);
+            Warten(80);
+            Pruefen(!cb.DroppedDown && Wert() == "MUE" && cb.Text == "MUE", $"Esc stellt den alten Wert nicht her ({Wert()}, „{cb.Text}“)");
+            ergebnisse.Add("Esc stellt her");
+            // Pfeil, Pos1, Ende in der offenen Liste
+            cb.DroppedDown = true;
+            Warten(150);
+            T(cb, Keys.End);
+            Warten(80);
+            Pruefen(Steuerelemente.ListenSuche.Markierter(cb) == lehrer[^1], $"Ende markiert „{Steuerelemente.ListenSuche.Markierter(cb)}“");
+            T(cb, Keys.Home);
+            Warten(80);
+            Pruefen(Steuerelemente.ListenSuche.Markierter(cb) == lehrer[0], $"Pos1 markiert „{Steuerelemente.ListenSuche.Markierter(cb)}“");
+            T(cb, Keys.Enter);
+            Warten(80);
+            Pruefen(Wert() == lehrer[0], $"Pos1 und Enter wählen nicht den ersten Eintrag ({Wert()})");
+            ergebnisse.Add("Pos1/Ende/Enter");
+            // Tab übernimmt den Treffer und springt weiter
+            var ziel = lehrer.First(l => l.StartsWith("S", StringComparison.OrdinalIgnoreCase) && l != lehrer[0]);
+            cb.Focus();
+            Steuerelemente.ListenSuche.SelbsttestTippen(cb, ziel.ToLowerInvariant());
+            Warten(80);
+            var tabEvent = new PreviewKeyDownEventArgs(Keys.Tab);
+            Aufrufen(cb, "OnPreviewKeyDown", tabEvent);
+            Warten(80);
+            Pruefen(Wert() == ziel, $"Tab übernimmt „{ziel}“ nicht ({Wert()})");
+            ergebnisse.Add($"Tab übernimmt {ziel}");
+            // Klick daneben mit ungültigem Text: alter Wert bleibt
+            cb.Focus();
+            Steuerelemente.ListenSuche.SelbsttestTippen(cb, "zzq");
+            Warten(80);
+            anderes.Focus();
+            cb.DroppedDown = false;
+            Warten(250);
+            Pruefen(Wert() == ziel, $"Klick daneben ändert den Wert ({Wert()})");
+            ergebnisse.Add("Klick daneben ohne Änderung");
+            // 600 Einträge: schnell
+            gross.Focus();
+            var uhr = System.Diagnostics.Stopwatch.StartNew();
+            Steuerelemente.ListenSuche.SelbsttestTippen(gross, "nummer 45");
+            uhr.Stop();
+            Warten(80);
+            Pruefen(Steuerelemente.ListenSuche.Markierter(gross) == "E045", $"„nummer 45“ markiert „{Steuerelemente.ListenSuche.Markierter(gross)}“");
+            Pruefen(uhr.ElapsedMilliseconds < 1500, $"Tippen in 600 Einträgen dauert {uhr.ElapsedMilliseconds} ms");
+            T(gross, Keys.Escape);
+            ergebnisse.Add($"600 Einträge: 9 Tasten in {uhr.ElapsedMilliseconds} ms");
+            // unterer Bildschirmrand: nach oben aufklappen
+            f.Bounds = new Rectangle(bild.Left + 40, bild.Bottom - 110, 760, 100);
+            cb.Top = 30;
+            Warten(250);
+            cb.Focus();
+            cb.DroppedDown = true;
+            Warten(200);
+            var lr = Steuerelemente.ListenSuche.ListenRechteck(cb);
+            var feld = cb.RectangleToScreen(cb.ClientRectangle);
+            cb.DroppedDown = false;
+            Pruefen(lr is { } r0 && r0.Bottom <= feld.Top + 3 && r0.Height >= 5 * cb.ItemHeight, $"am unteren Rand: Liste {lr}, Feld {feld}");
+            ergebnisse.Add($"unterer Rand: Liste nach oben ({lr?.Height} px)");
+            // Mehrfachauswahl: Suchfeld filtert, Leertaste schaltet, Strg+A wählt alle sichtbaren, Auswahl bleibt über den Filter erhalten
+            f.Bounds = new Rectangle(bild.Left + 40, bild.Top + 40, 760, 520);
+            cb.Top = 20;
+            Warten(200);
+            g.CurrentCell = g.Rows[0].Cells[0];
+            var eintraege = Stammdaten.Sortiert(AppZustand.D, ElementTyp.Lehrer).Select(l => new Steuerelemente.MehrfachAuswahl.Eintrag(l.Kurzname, l is Lehrer le ? le.VollerName : l.Langname)).ToList();
+            List<string>? res = null;
+            Steuerelemente.MehrfachAuswahl.Zeigen(g, 0, 0, eintraege, new[] { eintraege[0].Kurz }, true, x => res = x);
+            Warten(250);
+            var ml = Steuerelemente.MehrfachAuswahl.Offen ?? throw new InvalidOperationException("Mehrfachauswahl nicht offen");
+            void Zeichen(string text) { foreach (var ch in text) Aufrufen(ml, "OnKeyPress", new KeyPressEventArgs(ch)); }
+            void Taste(Keys k) => Aufrufen(ml, "OnKeyDown", new KeyEventArgs(k));
+            Zeichen("uller");
+            Warten(80);
+            Pruefen(ml.Items.Count == 1 && ((Steuerelemente.MehrfachAuswahl.Eintrag)ml.Items[0]).Kurz == "MUE", $"Suchfeld „uller“ zeigt {ml.Items.Count} Einträge");
+            Taste(Keys.Control | Keys.A);
+            Warten(80);
+            Taste(Keys.Escape);
+            Warten(80);
+            Pruefen(ml.Items.Count == eintraege.Count, "Esc leert das Suchfeld nicht");
+            var zweiter = Enumerable.Range(1, ml.Items.Count - 1).First(i => ((Steuerelemente.MehrfachAuswahl.Eintrag)ml.Items[i]).Kurz != "MUE");
+            ml.Focus();
+            Aufklappliste_Fokus(ml, zweiter);
+            Taste(Keys.Space);
+            Warten(80);
+            Taste(Keys.Enter);
+            Warten(150);
+            Pruefen(res != null && res.Contains(eintraege[0].Kurz) && res.Contains("MUE") && res.Contains(eintraege[zweiter].Kurz),
+                $"Mehrfachauswahl übernimmt {string.Join(",", res ?? new())} (erwartet {eintraege[0].Kurz}, MUE, {eintraege[zweiter].Kurz})");
+            ergebnisse.Add($"Mehrfachauswahl: Suche, Strg+A, Leertaste → {string.Join(",", res!)}");
+            f.Close();
+            log.Add("INFO  V51 Aufklapplisten: " + string.Join("; ", ergebnisse));
+
+            static void Aufklappliste_Fokus(ListBox l, int i)
+            {
+                // Tastaturfokus auf einen Eintrag setzen, ohne die Auswahl zu ändern (wie Strg+Pfeil)
+                if (l.IsHandleCreated) SendMessageInt(l.Handle, 0x019E /* LB_SETCARETINDEX */, i, 0);
+            }
+        }, -1);
         // Planen per Tastatur: Pfeil wählt die Nachbarstunde, Strg+Pfeil verschiebt in ein freies Feld, Rückgängig stellt her
         Schritt("R3D_Tastaturplanung", () =>
         {
@@ -5744,6 +5887,9 @@ public sealed partial class HauptFenster
             Thread.Sleep(20);
         }
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern IntPtr SendMessageInt(IntPtr hwnd, int msg, int w, int l);
 
     private static void Foto(string pfad)
     {
