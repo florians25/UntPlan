@@ -169,6 +169,43 @@ public class PlanSymboleTests
         Assert.All(alle.Where(k => k.Status == "veranstaltung"), k => Assert.Equal(new[] { "plus", "aenderung" }, k.Marker));
     }
 
+    // ------------------------------------------------------------------ Prüfung: „Klausur“ nur einmal, keine Info zur Stunde aus der Prüfung
+
+    [Theory]
+    [InlineData("Klausur FB", "Klausur: Fachbez. Unterricht", "Klausur FB Fachbez. Unterricht")]
+    [InlineData("Klausur FB", "Klausuraufsicht: Klausur FB Klausur: Fachbez. Unterricht", "Klausur FB Klausur: Fachbez. Unterricht")]
+    [InlineData("Mathe-Arbeit", "", "Mathe-Arbeit")]
+    [InlineData("", "Klausur: Fachbez. Unterricht", "Klausur: Fachbez. Unterricht")]
+    [InlineData("E Klassenarbeit", "Klassenarbeit: Lektüre", "E Klassenarbeit Lektüre")]
+    public void Pruefungsbezeichnung_nennt_die_Pruefungsart_einmal(string titel, string angaben, string erwartet) =>
+        Assert.Equal(erwartet, Plandienst.Pruefungsbezeichnung(titel, angaben));
+
+    [Fact]
+    public void Pruefung_mit_abwesender_Aufsicht_ohne_Klausur_in_der_Info()
+    {
+        // Prüfung wie aus UntPlanWeb übernommen (Name „Klausur FB“, Angaben „Klausur: Fachbez. Unterricht“), Aufsicht abwesend: Desktop
+        // kennzeichnet die Zeile als „Klausuraufsicht: …“ – im Paket und in den Karten ist das kein Vertretungstext
+        var d = Schule();
+        var r = Normale(d, Do, x => Tagesplan.Regulaer(d, Do).Count(y => y.Stunde == x.Stunde && y.KlassenIds.Intersect(x.KlassenIds).Any()) == 1);
+        var tp = Tagesplan.Berechnen(d, Do);
+        var aufsicht = d.Lehrer.First(l => !l.Ignorieren && !tp.Stunde(r.Stunde).Any(e => e.Findetstatt && e.LehrerIds.Contains(l.Id)));
+        d.Klausuren.Add(new Klausur { Id = d.NeueId(), Name = "Klausur FB", Text = "Klausur: Fachbez. Unterricht", Datum = Do, StundeVon = r.Stunde, StundeBis = r.Stunde,
+            KlassenIds = r.KlassenIds.ToList(), LehrerIds = new() { aufsicht.Id }, UnterrichtId = r.Unterricht.Id });
+        d.Abwesenheiten.Add(new Abwesenheit { Id = d.NeueId(), Art = AbwesenheitsArt.Lehrer, ElementId = aufsicht.Id, Von = Do, Bis = Do });
+        Vertretungen.Aktualisieren(d, Do);
+        Assert.Contains(d.Vertretungen, v => v.Datum == Do && v.Text.StartsWith("Klausuraufsicht: Klausur FB"));
+        var p = Paket(d);
+        Assert.DoesNotContain(p.Vertretungen, v => v.Text.Contains("Klausur"));
+        Assert.DoesNotContain(p.Tage.SelectMany(t => t.Stunden), x => x.Text.Contains("Klausur"));
+        var s = new Stand(p, "");
+        var ix = new DatenIndex(d);
+        var karte = Assert.Single(Karten(s, "klasse", ix.K(ElementTyp.Klasse, r.KlassenIds[0]), Do, r.Stunde));
+        Assert.Equal("klausur", karte.Status);
+        Assert.Equal("", karte.Text);
+        Assert.Equal("Klausur FB", karte.Pruefung);
+        Assert.Equal("Klausur FB Fachbez. Unterricht", karte.PruefungDetails);
+    }
+
     // ------------------------------------------------------------------ Prüfung im Raumplan wie im Klassenplan
 
     [Fact]
@@ -185,7 +222,9 @@ public class PlanSymboleTests
             UnterrichtId = r.Unterricht.Id });
         Vertretungen.Aktualisieren(d, Do);
         var p = Paket(d);
-        Assert.Contains(p.Vertretungen, v => v.Text.Contains("Teilnehmende"));
+        // Name und Angaben der Prüfung gehen mit der Prüfung (Termin) hinaus, nicht als Vertretungstext
+        Assert.DoesNotContain(p.Vertretungen, v => v.Text.Contains("Teilnehmende") || v.Text.Contains("Mathe-Arbeit"));
+        Assert.Contains(p.Termine, t => t.Art == "klausur" && t.Titel == "Mathe-Arbeit" && t.Text.Contains("Teilnehmende"));
         var s = new Stand(p, "");
         var ix = new DatenIndex(d);
         var fach = ix.KFach(r.FachId);
@@ -196,6 +235,8 @@ public class PlanSymboleTests
         {
             Assert.Equal("klausur", k.Status);
             Assert.Equal("Mathe-Arbeit", k.Pruefung);
+            Assert.Equal("", k.Text);
+            Assert.StartsWith("Mathe-Arbeit Klassenarbeit: Bruchrechnung", k.PruefungDetails);
             Assert.Equal(fach, k.Fach);
             Assert.Equal(new[] { "pruefung" }, k.Marker.Take(1));
             Assert.Contains(k.Klassen, w => w.K == ix.K(ElementTyp.Klasse, r.KlassenIds[0]));

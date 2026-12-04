@@ -139,7 +139,7 @@ public static class UntPlanWebExport
                             TagesStatus.Vertreten => "vertreten", TagesStatus.Offen => "offen", TagesStatus.Entfall => "entfall",
                             TagesStatus.Zusaetzlich => "zusaetzlich", TagesStatus.Frei => "frei", _ => "regulaer",
                         },
-                        Vertretung = e.Vertretung?.Id, Text = StundenplanAenderungen.ExportText(e.Vertretung?.Text),
+                        Vertretung = e.Vertretung?.Id, Text = Klausurabsage.WebText(d, e.Vertretung),
                         LehrerAlt = (e.Status is TagesStatus.Vertreten or TagesStatus.Offen) && e.Vertretung?.LehrerId is int alt && !e.LehrerIds.Contains(alt)
                             ? new List<string> { ix.KLehrer(alt) } : new List<string>(),
                         Bereitschaft = Vertretungen.IstBereitschaftsfach(d, e.FachId) || Vertretungen.IstBereitschaftsfach(d, e.Regel?.FachId),
@@ -160,7 +160,7 @@ public static class UntPlanWebExport
                         {
                             Stunde = e.Stunde, Unterricht = rg.Unterricht.Id, Fach = K(ElementTyp.Fach, rg.FachId), Klassen = Kl(rg.KlassenIds.Count > 0 ? rg.KlassenIds : rg.Unterricht.Zeilen.SelectMany(z => z.KlassenIds).Distinct()),
                             Lehrer = rg.LehrerId is int rl ? new List<string> { ix.KLehrer(rl) } : new(), Raeume = rg.RaumId is int rr ? new List<string> { ix.KRaum(rr) } : new(),
-                            Status = "entfall", Text = "Klausur " + pkl.Name,
+                            Status = "entfall", Text = "",
                             Bereitschaft = Vertretungen.IstBereitschaftsfach(d, rg.FachId), Klausur = pk, Schuelergruppe = VeranstaltungsLogik.Schuelergruppe(rg),
                         });
                         tag.Stunden.Add(new WebStunde
@@ -169,7 +169,7 @@ public static class UntPlanWebExport
                             // abwesende Aufsicht: offen bzw. vertreten, die bisherige Aufsicht durchgestrichen (die Prüfung findet statt)
                             LehrerAlt = pz.LehrerId is int pa && pa != pz.VertreterId ? new List<string> { ix.KLehrer(pa) } : new List<string>(),
                             Raeume = pkl.RaumIds.Select(ix.KRaum).ToList(), Status = "zusaetzlich", Vertretung = pz.Id,
-                            Text = StundenplanAenderungen.ExportText(pz.Text), Klausur = pk,
+                            Text = Klausurabsage.WebText(d, pz), Klausur = pk,
                         });
                         continue;
                     }
@@ -183,6 +183,7 @@ public static class UntPlanWebExport
                 // „???“ wie im Vertretungsfenster – sonst stünde dort der bisherige Raum und UntPlanWeb zeigte keine Raumänderung
                 var raumOffen = d.Vertretungen.Where(v => v.Datum == t && v.RaumOffen && !v.IstEntfall && v.Art != VertretungsArt.Pausenaufsicht)
                     .GroupBy(v => v.Id).ToDictionary(g => g.Key, g => g.First());
+                var amTag = d.Vertretungen.Where(v => v.Datum == t).GroupBy(v => v.Id).ToDictionary(g => g.Key, g => g.First());
                 foreach (var z in Vertretungsplan.Zeilen(d, t))
                 {
                     var pr = ersetzt.Contains(z.Id);
@@ -192,7 +193,8 @@ public static class UntPlanWebExport
                     vertretungen.Add(new WebVertretung
                     {
                         Id = z.Id, Datum = D(t), Stunde = z.Stunde, Art = z.Art, Klassen = Kl(z.KlassenIds), Lehrer = pr && !aufsichtAbwesend ? "" : z.Lehrer, Vertreter = z.Vertreter,
-                        Fach = pr ? "" : z.Fach, NeuesFach = pr ? "" : z.NeuesFach, Raum = pr ? "" : z.Raum, NeuerRaum = neuerRaum, VertrVon = z.VertrVon, Nach = z.Nach, Text = StundenplanAenderungen.ExportText(z.Text),
+                        Fach = pr ? "" : z.Fach, NeuesFach = pr ? "" : z.NeuesFach, Raum = pr ? "" : z.Raum, NeuerRaum = neuerRaum, VertrVon = z.VertrVon, Nach = z.Nach,
+                        Text = amTag.TryGetValue(z.Id, out var zv) && Klausurabsage.IstAutomatischerText(d, zv) ? "" : StundenplanAenderungen.ExportText(z.Text),
                         NurLehrer = z.Art == Vertretungsplan.ArtText(d, VertretungsArt.Pausenaufsicht),
                         Veranstaltung = z.VeranstaltungId, AlleKlassen = z.AlleKlassen, AlleLehrer = z.AlleLehrer, Schuelergruppe = pr ? "" : z.Gruppe.Trim(),
                     });
@@ -272,7 +274,7 @@ public static class UntPlanWebExport
                 })
                 .Concat(d.Klausuren.Where(k => k.Aktiv && k.Datum >= von && k.Datum <= bis).Select(k => new WebTermin
                 {
-                    Art = "klausur", Titel = k.Name, Von = D(k.Datum), Bis = D(k.Datum), StundeVon = k.StundeVon, StundeBis = k.StundeBis,
+                    Art = "klausur", Titel = k.Name, Text = k.Text ?? "", Von = D(k.Datum), Bis = D(k.Datum), StundeVon = k.StundeVon, StundeBis = k.StundeBis,
                     Klassen = Kl(k.KlassenIds), Lehrer = k.LehrerIds.Select(ix.KLehrer).ToList(), Raeume = k.RaumIds.Select(ix.KRaum).ToList(), Id = k.Id,
                 })).ToList(),
             Tagestexte = !mitVertretungen ? new List<WebTagestext>() : d.Tagestexte.Where(t => t.Portal && t.Datum.AddDays(Math.Max(1, t.GueltigTage)) > von && t.Datum <= bis).Select(t =>

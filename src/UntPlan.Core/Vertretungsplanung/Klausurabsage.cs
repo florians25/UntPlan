@@ -20,6 +20,24 @@ public static class Klausurabsage
         return aufsichtAbwesend ? $"{AufsichtText}: {name}" : name;
     }
 
+    /// <summary>
+    /// Vom Programm gesetzter Text einer Zeile, die aus einer Prüfung folgt (Prüfungszeile, „Klausur Name“ am entfallenden Unterricht,
+    /// „Klausuraufsicht“ am eigenen Unterricht der Aufsicht)? Solche Texte kennzeichnen die Zeile nur im Desktop; sie sind kein
+    /// Vertretungstext und gehen nicht an UntPlanWeb (dort erscheint die Prüfung über ihre eigenen Daten).
+    /// </summary>
+    public static bool IstAutomatischerText(Schuldatei d, Vertretung v)
+    {
+        if (v.Quelle != VertretungsQuelle.Klausur && v.KlausurId is null) return false;
+        var t = (v.Text ?? "").Trim();
+        if (t.Length == 0 || t == AufsichtText || t.StartsWith(AufsichtText + ":", StringComparison.Ordinal)) return true;
+        if (v.KlausurId is not int id || d.Klausuren.FirstOrDefault(k => k.Id == id) is not { } k) return t.StartsWith("Klausur ", StringComparison.Ordinal);
+        return t == ZeilenText(k, false) || t == ZeilenText(k, true) || t == "Klausur " + k.Name || t == k.Name;
+    }
+
+    /// <summary>Text einer Zeile für UntPlanWeb: ohne die automatische Kennzeichnung der Prüfung (nur vom Planer eingegebener Text).</summary>
+    public static string WebText(Schuldatei d, Vertretung? v) =>
+        v is null ? "" : IstAutomatischerText(d, v) ? "" : StundenplanAenderungen.ExportText(v.Text);
+
     /// <summary>Offene Klausuraufsicht: Prüfungszeile, deren Aufsicht abwesend und noch nicht vertreten ist.</summary>
     public static bool IstOffeneAufsicht(Vertretung? v) => v is { KlausuraufsichtOffen: true };
 

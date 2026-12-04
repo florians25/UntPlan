@@ -51,7 +51,12 @@ public class KlausurImportTests
         Assert.Single(d.Klausuren);
         var paket = UntPlanWebExport.PaketErstellen(d, new DateOnly(2026, 10, 12), optionen);
         if (ohneKlausurId)
-            paket = paket with { Tage = paket.Tage.Select(t => t with { Stunden = t.Stunden.Select(x => x with { Klausur = null }).ToList() }).ToList() };
+            // ältere Pakete ohne Klausur-Id: Prüfungszeile mit dem Namen der Prüfung, entfallener Unterricht mit „Klausur Name“
+            paket = paket with { Tage = paket.Tage.Select(t => t with { Stunden = t.Stunden.Select(x => x with
+            {
+                Klausur = null,
+                Text = !x.Klausur.HasValue || x.Text.Length > 0 ? x.Text : x.Status == "entfall" ? "Klausur " + d.Klausuren[0].Name : x.Unterricht is null ? d.Klausuren[0].Name : x.Text,
+            }).ToList() }).ToList() };
         Assert.True((await UntPlanWebExport.HochladenAsync(p, paket with { Revision = 2 })).Ok);
         stand = s.Dienst<Paketdienst>().Aktuell!;
         List<Karte> Karten(string typ, string kurz) =>
@@ -63,7 +68,9 @@ public class KlausurImportTests
             Assert.Equal("klausur", karte.Status);
             Assert.Equal(k.Fach, karte.Fach);
             Assert.Equal(k.Unterricht, karte.Unterricht);
-            Assert.Equal(k.Fach + " Klassenarbeit", karte.Text);
+            Assert.Equal(k.Fach + " Klassenarbeit", karte.Pruefung);
+            // keine Info zur Stunde aus der Prüfung (nur vom Planer eingegebener Text)
+            Assert.Equal("", karte.Text);
             var r = Assert.Single(karte.Raeume);
             Assert.Equal(raum, r.K);
             Assert.Equal(alterRaum, r.Alt);
