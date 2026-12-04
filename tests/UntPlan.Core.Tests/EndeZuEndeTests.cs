@@ -80,7 +80,7 @@ public class EndeZuEndeTests
         {
             var d = doc.Daten;
             var tag = tage[r.Next(tage.Count)];
-            var art = r.Next(22);
+            var art = r.Next(27);
             var name = "";
             Action<Schuldatei>? aktion = null;
             switch (art)
@@ -295,6 +295,83 @@ public class EndeZuEndeTests
                     aktion = x => UntPlanWebExport.Uebernehmen(x, new[] { m });
                     break;
                 }
+                case 22:
+                {
+                    // Pausenaufsicht einer abwesenden Lehrkraft vertreten (erste freie Lehrkraft laut Vorschlag)
+                    var pa = d.Vertretungen.Where(v => v.Art == VertretungsArt.Pausenaufsicht && v.VertreterId is null).ToList();
+                    if (pa.Count == 0) continue;
+                    var v = pa[r.Next(pa.Count)];
+                    var tp = Tagesplan.Berechnen(d, v.Datum);
+                    var frei = d.Lehrer.FirstOrDefault(l => l.Id != v.LehrerId && !Absenzen.LehrerAbwesend(d, l.Id, v.Datum, v.Stunde)
+                        && Vertretungen.LehrerBelegt(d, tp, l.Id, v.Stunde, v) is null && Vertretungen.LehrerBelegt(d, tp, l.Id, v.Stunde + 1, v) is null);
+                    if (frei is null) continue;
+                    name = $"Pausenaufsicht {v.Id} an {frei.Kurzname}";
+                    aktion = x => Vertretungen.VertreterSetzen(x, x.Vertretungen.First(y => y.Id == v.Id), frei.Id);
+                    break;
+                }
+                case 23:
+                {
+                    // Vertretung bevorzugt durch eine Lehrkraft mit Bereitschaft
+                    var offen = d.Vertretungen.Where(v => v.Offen && v.Art == VertretungsArt.Vertretung).ToList();
+                    if (offen.Count == 0) continue;
+                    var v = offen[r.Next(offen.Count)];
+                    if (VertretungsVorschlag.Berechnen(d, v).FirstOrDefault(k => k.Bereitschaft) is not { } k) continue;
+                    name = $"Bereitschaft {k.Lehrer.Kurzname} vertritt {v.Id}";
+                    aktion = x => Vertretungen.VertreterSetzen(x, x.Vertretungen.First(y => y.Id == v.Id), k.Lehrer.Id);
+                    break;
+                }
+                case 24:
+                {
+                    // Krankmeldung aus UntPlanWeb
+                    var l = d.Lehrer[r.Next(d.Lehrer.Count)];
+                    var m = new UntPlan.Web.Contracts.WebRueckmeldung
+                    {
+                        Id = $"A{schritt}", Typ = UntPlan.Web.Contracts.WebRueckmeldungsTypen.Absenz, Lehrer = l.Kurzname, Absender = l.Kurzname,
+                        Von = tag.ToString("yyyy-MM-dd"), Bis = tag.AddDays(r.Next(3)).ToString("yyyy-MM-dd"), Grund = "Krankheit", Erstellt = new DateTime(2026, 9, 1),
+                    };
+                    name = $"Web-Krankmeldung {l.Kurzname} {tag:dd.MM.}";
+                    aktion = x => UntPlanWebExport.Uebernehmen(x, new[] { m });
+                    break;
+                }
+                case 25:
+                {
+                    // Raumbuchung bzw. Raumänderung aus UntPlanWeb (Simulation): freier Raum in einer Unterrichtsstunde der Lehrkraft
+                    var tp = Tagesplan.Berechnen(d, tag);
+                    var e = tp.Eintraege.Where(x => x.Findetstatt && x.Regel != null && x.LehrerIds.Count == 1).ToList();
+                    if (e.Count == 0) continue;
+                    var q = e[r.Next(e.Count)];
+                    var raum = d.Raeume.FirstOrDefault(rr => !tp.Stunde(q.Stunde).Any(x => x.Findetstatt && x.RaumIds.Contains(rr.Id)));
+                    if (raum is null) continue;
+                    var ix = new DatenIndex(d);
+                    var m = new UntPlan.Web.Contracts.WebRueckmeldung
+                    {
+                        Id = $"B{schritt}", Typ = UntPlan.Web.Contracts.WebRueckmeldungsTypen.Raumbuchung, Lehrer = ix.KLehrer(q.LehrerIds[0]), Absender = ix.KLehrer(q.LehrerIds[0]),
+                        Von = tag.ToString("yyyy-MM-dd"), StundeVon = q.Stunde, StundeBis = q.Stunde, Raum = raum.Kurzname, Klassen = q.KlassenIds.Select(k => ix.K(ElementTyp.Klasse, k)).ToList(),
+                        Titel = "Raumänderung", Erstellt = new DateTime(2026, 9, 1),
+                    };
+                    name = $"Web-Raumbuchung {raum.Kurzname} {tag:dd.MM.} {q.Stunde}.";
+                    aktion = x => UntPlanWebExport.Uebernehmen(x, new[] { m });
+                    break;
+                }
+                case 26:
+                {
+                    // Prüfung aus UntPlanWeb mit eigenem Klausurraum
+                    var regel = Tagesplan.Regulaer(d, tag).Where(x => x.LehrerId.HasValue && x.KlassenIds.Count > 0).ToList();
+                    if (regel.Count == 0) continue;
+                    var rs = regel[r.Next(regel.Count)];
+                    var tp = Tagesplan.Berechnen(d, tag);
+                    var raum = d.Raeume.FirstOrDefault(rr => !tp.Stunde(rs.Stunde).Any(x => x.Findetstatt && x.RaumIds.Contains(rr.Id)));
+                    if (raum is null) continue;
+                    var ix = new DatenIndex(d);
+                    var m = new UntPlan.Web.Contracts.WebRueckmeldung
+                    {
+                        Id = $"K{schritt}", Typ = UntPlan.Web.Contracts.WebRueckmeldungsTypen.Klausur, Lehrer = ix.KLehrer(rs.LehrerId), Von = tag.ToString("yyyy-MM-dd"),
+                        StundeVon = rs.Stunde, StundeBis = rs.Stunde, Klassen = { ix.K(ElementTyp.Klasse, rs.KlassenIds[0]) }, Raeume = { raum.Kurzname }, Titel = "Klausur", Erstellt = new DateTime(2026, 9, 1),
+                    };
+                    name = $"Web-Klausur mit Raum {raum.Kurzname} {tag:dd.MM.} {rs.Stunde}.";
+                    aktion = x => UntPlanWebExport.Uebernehmen(x, new[] { m });
+                    break;
+                }
                 default:
                 {
                     var tp = Tagesplan.Berechnen(d, tag);
@@ -334,6 +411,7 @@ public class EndeZuEndeTests
                 UntPlanWebExport.PaketErstellen(Dokument.Klonen(doc.Daten), von, new WebExportOptionen { TageZurueck = 0, TageVoraus = 14 });
                 foreach (var t in tage) Vertretungsplan.Zeilen(doc.Daten, t);
                 Zaehlung.Lehrer(doc.Daten, doc.Daten.Lehrer[0], von, bis);
+                Vertretungsnachrichten.Erzeugen(doc.Daten, von, bis);
             }
             catch (Exception ex) { fehler.Add($"{schritt} {name}: Ausgabe {ex.GetType().Name}: {ex.Message}"); }
             _o.WriteLine($"{schritt,2} {name}");

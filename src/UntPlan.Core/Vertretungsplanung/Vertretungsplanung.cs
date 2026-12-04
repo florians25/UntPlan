@@ -1393,6 +1393,12 @@ public static class Vertretungen
         return res;
     }
 
+    /// <summary>Vorhandene Sondereinsätze der Lehrkräfte im Stundenbereich (ein weiterer Sondereinsatz wäre eine Kollision).</summary>
+    public static List<Vertretung> SondereinsaetzeDerLehrkraefte(Schuldatei d, DateOnly datum, int stundeVon, int stundeBis, IReadOnlyCollection<int> lehrerIds) =>
+        d.Vertretungen.Where(v => v.Datum == datum && v.Stunde >= stundeVon && v.Stunde <= Math.Max(stundeVon, stundeBis)
+            && v.Art is VertretungsArt.Sondereinsatz or VertretungsArt.SondereinsatzVormerkung && v.VertreterId is int l && lehrerIds.Contains(l))
+            .OrderBy(v => v.Stunde).ToList();
+
     /// <summary>
     /// Sondereinsatz (zusätzlicher Unterricht) für einen Stundenbereich. Kollidierender Unterricht der Lehrer wird
     /// laut Vertretungszeitraster zur offenen Vertretung bzw. zum Entfall, kollidierender Unterricht der Klassen entfällt.

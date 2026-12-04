@@ -551,6 +551,16 @@ public static class UntPlanWebExport
                     protokoll.Add(new StplAenderungsEintrag { Id = m.Id, Uebernommen = true, Benutzer = "UntPlanWeb", Meldung = m });
                     continue;
                 }
+                // Buchung für einen Unterricht der Lehrkraft (Raumänderung aus UntPlanWeb, auch aus der Simulation): wie im Dialog
+                // „Stundenplanänderungen“ als Raumänderung dieses Unterrichts, nicht als zusätzliche Buchung neben dem Unterricht
+                var zeile = StundenplanAenderungen.Zeile(d, m);
+                if (zeile is { Art: StplAenderungsArt.Unterricht, Fehler: null })
+                {
+                    var (uok, _) = StundenplanAenderungen.Uebernehmen(d, new[] { zeile }, "UntPlanWeb");
+                    if (uok.Count > 0) { tage.Add(datum); ok.Add(m.Id); }
+                    else nein.Add(m.Id);
+                    continue;
+                }
                 // Raum muss in allen Stunden frei sein (kein Unterricht, keine andere Buchung)
                 var tp = Tagesplan.Berechnen(d, datum);
                 if (Enumerable.Range(von, bis - von + 1).Any(s => tp.Stunde(s).Any(e => e.Findetstatt && e.RaumIds.Contains(raeume[0])))) { nein.Add(m.Id); continue; }

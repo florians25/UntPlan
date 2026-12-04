@@ -110,11 +110,12 @@ public static class Portal
             {
                 var bis = DateOnly.TryParse(m.Bis, System.Globalization.CultureInfo.InvariantCulture, out var b) ? b : von;
                 var grund = d.Abwesenheitsgruende.FirstOrDefault(g => g.Langname.Equals(m.Grund ?? "Krankheit", StringComparison.OrdinalIgnoreCase) || g.Kurzname.Equals(m.Grund ?? "K", StringComparison.OrdinalIgnoreCase));
-                d.Abwesenheiten.Add(new Abwesenheit
+                // wie eine im Absenzenfenster erfasste Absenz: vereinheitlicht, ohne Dublette und mit Neuberechnung der Vertretungen des Zeitraums
+                Vertretungsplanung.AbsenzVerwaltung.Speichern(d, new[] { new Abwesenheit
                 {
-                    Id = d.NeueId(), Art = AbwesenheitsArt.Lehrer, ElementId = l.Id, Von = von, Bis = bis, StundeVon = m.StundeVon ?? 1, StundeBis = m.StundeBis ?? 99,
+                    Art = AbwesenheitsArt.Lehrer, ElementId = l.Id, Von = von, Bis = bis, StundeVon = m.StundeVon ?? 1, StundeBis = m.StundeBis ?? 99,
                     GrundId = grund?.Id, Text = $"{m.Text} (Portal-Meldung)".Trim(),
-                });
+                } }, Array.Empty<Abwesenheit>());
                 ok.Add(m.Id);
             }
             else if (m.Typ == "nachricht" && !string.IsNullOrWhiteSpace(m.Text))
