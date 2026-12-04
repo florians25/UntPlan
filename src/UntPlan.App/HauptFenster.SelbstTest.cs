@@ -5190,6 +5190,14 @@ public sealed partial class HauptFenster
         // Planen per Tastatur: Pfeil wählt die Nachbarstunde, Strg+Pfeil verschiebt in ein freies Feld, Rückgängig stellt her
         Schritt("R3D_Tastaturplanung", () =>
         {
+            // Planen per Tastatur gilt im Stundenplanmodus (im Vertretungsmodus zeigt der Plan den Tag)
+            var warVertretung = AppZustand.Vertretungsmodus;
+            if (warVertretung) VertretungsmodusUmschalten();
+            try { TastaturplanungPruefen(); }
+            finally { if (warVertretung && !AppZustand.Vertretungsmodus) VertretungsmodusUmschalten(); }
+        }, -1);
+        void TastaturplanungPruefen()
+        {
             var dd = AppZustand.D;
             if (dd.AktivePeriode.Fixiert || dd.Stundenplan.Count == 0) { log.Add("INFO  R3D Tastatur: kein verplanter Unterricht"); return; }
             var ix = AppZustand.Doc.Index;
@@ -5207,7 +5215,7 @@ public sealed partial class HauptFenster
                     Max(f);
                     var idx = dd.Stundenplan.IndexOf(p);
                     f.StundeWaehlen(p);
-                    if (!f.TasteSimulieren(Keys.Control | Keys.Down)) throw new InvalidOperationException("Strg+Pfeil wurde nicht ausgewertet.");
+                    if (!f.TasteSimulieren(Keys.Control | Keys.Down)) throw new InvalidOperationException($"Strg+Pfeil wurde nicht ausgewertet ({f.TastaturZustand}).");
                     var q = AppZustand.D.Stundenplan[idx];
                     if ((q.Tag, q.Stunde) != (p.Tag, s)) throw new InvalidOperationException($"Strg+Pfeil hat die Stunde nicht verschoben ({q.Tag}/{q.Stunde} statt {p.Tag}/{s}).");
                     AppZustand.Doc.Rueckgaengig();
@@ -5223,7 +5231,7 @@ public sealed partial class HauptFenster
                 }
             }
             log.Add("INFO  R3D Tastatur: keine frei verschiebbare Stunde gefunden");
-        }, -1);
+        }
         Schritt("R3D_Einstellungen_Rundreise", () =>
         {
             // Benutzereinstellungen (einstellungen.json, gleiche Optionen wie Speichern/Laden): jedes Feld mit Nicht-Standardwert übersteht die Rundreise

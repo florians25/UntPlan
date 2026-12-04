@@ -2196,9 +2196,13 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
     internal bool TasteSimulieren(Keys k) { var m = new Message(); return ProcessCmdKey(ref m, k); }
 
     /// <summary>Selbsttest: gewählte Stunde setzen.</summary>
-    internal void StundeWaehlen(Planstunde? p) { _plan.Ausgewaehlt = p; _plan.Invalidate(); }
+    internal void StundeWaehlen(Planstunde? p) { _plan.Ausgewaehlt = p; ActiveControl = _plan; _plan.Invalidate(); }
 
     internal Planstunde? GewaehlteStunde => _plan.Ausgewaehlt;
+
+    /// <summary>Selbsttest: Zustand, der die Tastaturplanung zulässt bzw. verhindert.</summary>
+    internal string TastaturZustand => $"Tagesmodus {_plan.Tagesmodus}, nur Anzeige {RegelplanNurAnzeige}, Fokus {ActiveControl?.GetType().Name ?? "keiner"}, " +
+        $"Auswahl {(_plan.Ausgewaehlt is { } p ? (D.Stundenplan.Contains(p) ? "im Plan" : "nicht im Plan") : "keine")}";
 
     /// <summary>Stunden des angezeigten Elements (Klasse, Lehrkraft bzw. Raum).</summary>
     private bool GehoertZumElement(Planstunde p) => Ix.Unterrichte.TryGetValue(p.UnterrichtId, out var u) && _typ switch
