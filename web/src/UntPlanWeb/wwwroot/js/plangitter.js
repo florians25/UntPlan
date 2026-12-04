@@ -535,11 +535,11 @@ function zeitY(zeiten, aufbau, m) {
 const ABW_ART = { verspaetet: 'Verspätet', vorzeitig: 'Vorzeitig gegangen' };
 
 /**
- * Eigene Abwesenheit (Lehrkraft bzw. Schüler*in) als halbdurchsichtige graue Fläche über den Stunden (Karten bleiben anklickbar),
- * „Abwesend“ bzw. der Grund steht dezent im größten freien Bereich der Fläche (ohne freien Bereich nur als Tooltip).
+ * Eigene Abwesenheit (Lehrkraft bzw. Schüler*in) als fast deckende graublaue Fläche über den Stunden (Karten scheinen blass durch und
+ * bleiben anklickbar), „Abwesend“ bzw. das Kürzel des Grunds steht mittig auf der Fläche.
  * Ein- und ausblendbar über „⋮“ → „Abwesenheiten anzeigen“ (Klasse ohne-abwesenheiten am Raster).
  */
-function abwesenheitFlaechen(liste, zeiten, aufbau, belegt) {
+function abwesenheitFlaechen(liste, zeiten, aufbau) {
   return liste.map(a => {
     const y0 = zeitY(zeiten, aufbau, minuten(a.von)), y1 = zeitY(zeiten, aufbau, minuten(a.bis));
     if (y1 - y0 < 4) return '';
@@ -547,37 +547,8 @@ function abwesenheitFlaechen(liste, zeiten, aufbau, belegt) {
     const lang = [ABW_ART[a.art] || 'Abwesend', a.grund].filter(Boolean).join(', ');
     const text = a.kuerzel || 'Abwesend';
     const titel = `${lang} (${a.von}–${a.bis})`;
-    // größter freier Abschnitt der Fläche (nicht von Karten bzw. Aufsichten belegt): zuerst über die ganze Breite, sonst in einem
-    // senkrechten Streifen neben parallelen Karten (mindestens ein Viertel der Breite)
-    const freiIn = (l, r) => {
-      const teile = belegt.filter(b => b[2] < r && b[2] + b[3] > l).map(([o, u]) => [Math.max(o, y0), Math.min(u, y1)]).filter(([o, u]) => u > o).sort((x, y) => x[0] - y[0]);
-      let frei = null, pos = y0;
-      for (const [o, u] of [...teile, [y1, y1]]) {
-        if (o - pos > (frei ? frei[1] - frei[0] : 0)) frei = [pos, o];
-        pos = Math.max(pos, u);
-      }
-      return frei;
-    };
-    const hoehe = f => f ? f[1] - f[0] : 0;
-    let frei = freiIn(0, 100), streifen = [0, 100];
-    if (hoehe(frei) < 22) {
-      // breitester Streifen mit genug Platz (mindestens 40px hoch), sonst der höchste
-      const kanten = [...new Set([0, 100, ...belegt.flatMap(b => [b[2], b[2] + b[3]])])].filter(x => x >= 0 && x <= 100).sort((x, y) => x - y);
-      let best = null;
-      for (let i = 0; i < kanten.length; i++) for (let j = i + 1; j < kanten.length; j++) {
-        if (kanten[j] - kanten[i] < 25) continue;
-        const f = freiIn(kanten[i] + 0.01, kanten[j] - 0.01), w = kanten[j] - kanten[i];
-        const wert = hoehe(f) >= 40 ? 1000 + w : hoehe(f);
-        if (hoehe(f) >= 22 && (!best || wert > best.wert)) best = { wert, f, s: [kanten[i], kanten[j]] };
-      }
-      if (best) { frei = best.f; streifen = best.s; }
-    }
-    const lage = streifen[0] > 0 || streifen[1] < 100 ? `left:${streifen[0]}%;right:auto;width:${streifen[1] - streifen[0]}%;` : '';
-    // Text oben im freien Bereich (bei großen Bereichen nicht in der Mitte, damit er im sichtbaren Teil steht)
-    const label = hoehe(frei) >= 22
-      ? `<span class="tt-abw-text" style="${lage}top:${Math.round(frei[0] + Math.min(hoehe(frei) / 2, 40) - y0)}px">${e(text)}</span>`
-      // ohne freien Bereich: Kürzel mittig auf der Fläche (sie liegt über den Karten)
-      : `<span class="tt-abw-text" style="top:${Math.round((y1 - y0) / 2)}px">${e(text)}</span>`;
+    // Kürzel bzw. „Abwesend“ mittig auf der Fläche (waagerecht und senkrecht), wie im Vorbild
+    const label = `<span class="tt-abw-text" style="top:${Math.round((y1 - y0) / 2)}px">${e(text)}</span>`;
     return `<div class="tt-abw" style="top:${y0}px;height:${y1 - y0}px" title="${e(titel)}" aria-label="${e(titel)}" role="note">${label}</div>`;
   }).join('');
 }
@@ -748,7 +719,7 @@ export function wochenGitter(plan, { gewaehlterTag = null, kartenZeiten = false,
         data-aufsicht="${plan.aufsichten.indexOf(a)}" tabindex="0" role="button" ${label ? '' : `title="${e(titel)}"`} aria-label="${e(titel)}"><span class="auf-text">${[ort ? e(ort) : '', label].filter(Boolean).join(' ')}</span></div>`]);
     }
     html += stuecke.sort((x, y) => x[0] - y[0]).map(x => x[1]).join('');
-    const abw = abwesenheitFlaechen((plan.abwesenheiten || []).filter(a => a.datum === t.datum), zeiten, aufbau, belegt);
+    const abw = abwesenheitFlaechen((plan.abwesenheiten || []).filter(a => a.datum === t.datum), zeiten, aufbau);
     if (abw) html = html.slice(0, vorKarten) + abw + html.slice(vorKarten);
     if (jetztY !== null) html += `<div class="tt-jetzt" style="top:${jetztY}px"></div>${t.datum === heute ? `<div class="tt-jetzt heute" style="top:${jetztY}px"></div>` : ''}`;
     html += '</div>';
