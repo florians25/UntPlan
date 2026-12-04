@@ -68,8 +68,22 @@ jobs:
           # Rundgänge durch alle Fenster (je ~30 min) laufen nur lokal; im Build alle übrigen Schritte
           $env:UNTPLAN_SCHRITTE = '^(?!R3D_Fensterrundgang)'
           $p = Start-Process -FilePath artifacts/UntPlan/UntPlan.exe -ArgumentList "--selbsttest=$PWD/artifacts/selbsttest" -PassThru
-          if (-not $p.WaitForExit(1200000)) { $p.Kill(); throw "Selbsttest hat nicht beendet" }
-          Get-Content artifacts/selbsttest/selbsttest.log
+          $log = 'artifacts/selbsttest/selbsttest.log'
+          # fertig, sobald der Selbsttest „ENDE“ meldet (nicht auf das Schließen des Programms warten), höchstens 20 Minuten
+          $ende = (Get-Date).AddMinutes(20)
+          $fertig = $false
+          while (-not $p.HasExited -and (Get-Date) -lt $ende) {
+            Start-Sleep -Seconds 5
+            if ((Test-Path $log) -and (Select-String -Path $log -Pattern '^ENDE$' -Quiet)) { $fertig = $true; Start-Sleep -Seconds 2; break }
+          }
+          if ((Test-Path $log) -and (Select-String -Path $log -Pattern '^ENDE$' -Quiet)) { $fertig = $true }
+          if (-not $p.HasExited) { $p.Kill() }
+          if (Test-Path $log) { Get-Content $log }
+          if (-not $fertig) {
+            # der zuletzt begonnene Schritt ohne Ergebnis hängt (z. B. offener Dialog)
+            $letzter = if (Test-Path $log) { (Select-String -Path $log -Pattern '^START ' | Select-Object -Last 1).Line } else { '' }
+            throw "Selbsttest hat nicht beendet ($letzter)"
+          }
           if (Select-String -Path artifacts/selbsttest/selbsttest.log -Pattern "^FEHLER") { throw "Selbsttest fehlgeschlagen" }
 
       - name: Release mit Setup-EXE veröffentlichen

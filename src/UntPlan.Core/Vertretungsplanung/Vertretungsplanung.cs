@@ -73,6 +73,28 @@ public static class Vertretungen
         return n;
     }
 
+    /// <summary>
+    /// Nach einer Änderung des Schuljahres (Schuldaten): Tage, die hinzukommen oder wegfallen, neu abgleichen. Zeilen aus Absenzen,
+    /// Veranstaltungen und Prüfungen gibt es nur an Unterrichtstagen des Schuljahres; manuelle Zeilen bleiben stehen.
+    /// </summary>
+    public static int NachSchuljahraenderung(Schuldatei d, DateOnly altVon, DateOnly altBis)
+    {
+        var neuVon = d.Einstellungen.SchuljahrVon;
+        var neuBis = d.Einstellungen.SchuljahrBis;
+        bool Geaendert(DateOnly t) => (t >= altVon && t <= altBis) != (t >= neuVon && t <= neuBis);
+        var tage = new SortedSet<DateOnly>();
+        void Bereich(DateOnly von, DateOnly bis)
+        {
+            for (var t = von; t <= bis && tage.Count < 4000; t = t.AddDays(1)) if (Geaendert(t)) tage.Add(t);
+        }
+        foreach (var a in d.Abwesenheiten) Bereich(a.Von, a.Bis);
+        foreach (var va in d.Veranstaltungen) Bereich(va.Von, va.Bis);
+        foreach (var k in d.Klausuren.Where(k => k.Aktiv && Geaendert(k.Datum))) tage.Add(k.Datum);
+        foreach (var v in d.Vertretungen.Where(v => Geaendert(v.Datum))) tage.Add(v.Datum);
+        foreach (var t in tage) Aktualisieren(d, t);
+        return tage.Count;
+    }
+
     public static void Aktualisieren(Schuldatei d, DateOnly von, DateOnly bis)
     {
         foreach (var t in Kalender.Tage(von, bis)) Aktualisieren(d, t);
@@ -1417,6 +1439,8 @@ public static class Vertretungen
                 var lehrerBetroffen = e.LehrerIds.Intersect(lehrerIds).Any();
                 var klasseBetroffen = e.KlassenIds.Intersect(klassenIds).Any();
                 if (!lehrerBetroffen && !klasseBetroffen) continue;
+                // eine Prüfung wird nicht durch einen Sondereinsatz ersetzt (sie käme beim nächsten Abgleich zurück): Kollision bleibt sichtbar
+                if (e.Vertretung is { Art: VertretungsArt.Klausur }) continue;
                 var v = e.Vertretung;
                 if (v is null)
                 {

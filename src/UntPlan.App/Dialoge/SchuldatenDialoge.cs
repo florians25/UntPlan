@@ -219,7 +219,10 @@ public sealed partial class EinstellungenDialog : Dialog
             var tzr = _tageszeitraster;
             AppZustand.Doc.Aendern("Einstellungen", tzr is null ? AenderungsArt.Einstellungen : AenderungsArt.Alles, d =>
             {
+                var (altVon, altBis) = (d.Einstellungen.SchuljahrVon, d.Einstellungen.SchuljahrBis);
                 d.Einstellungen = e;
+                // Schuljahreswechsel: Tage, die hinzukommen oder wegfallen, neu abgleichen (Vertretungen nur an Unterrichtstagen)
+                if (altVon != e.SchuljahrVon || altBis != e.SchuljahrBis) Vertretungen.NachSchuljahraenderung(d, altVon, altBis);
                 if (tzr is bool an) d.Zeitraster.TageszeitrasterAktiv = an;
             });
         };

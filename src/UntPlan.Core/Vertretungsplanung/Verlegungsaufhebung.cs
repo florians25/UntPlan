@@ -40,15 +40,19 @@ public static class Verlegungsaufhebung
             ? d.Vertretungen.Where(x => x.BlockId == b && x.VerlegungsId.HasValue).Select(x => x.VerlegungsId!.Value).Append(vid0).ToHashSet()
             : new HashSet<int> { vid0 };
         var ids = new HashSet<int>(start);
-        foreach (var vid in start)
+        // bis keine neue Verlegung hinzukommt: die Gegenrichtung eines Tauschs mit einer Kopplung besteht aus mehreren Verlegungen (je
+        // Kopplungszeile eine); sie gehören alle zum selben Tausch
+        var schlange = new Queue<int>(start);
+        while (schlange.Count > 0)
         {
+            var vid = schlange.Dequeue();
             var gruppe = d.Vertretungen.Where(x => x.VerlegungsId == vid).ToList();
             if (gruppe.Any(x => x.Art == VertretungsArt.Tausch) && gruppe.FirstOrDefault(x => x.Art == VertretungsArt.Tausch && x.VonDatum.HasValue) is { } ziel)
             {
                 // Gegenrichtung: Tausch-Ziel an der Ursprungsposition dieser Stunde, das von der Zielposition dieser Stunde kommt
                 foreach (var g in d.Vertretungen.Where(x => x.Art == VertretungsArt.Tausch && x.VerlegungsId is int o && o != vid && x.VonDatum.HasValue &&
                                                             x.Datum == ziel.VonDatum && x.Stunde == ziel.VonStunde && x.VonDatum == ziel.Datum && x.VonStunde == ziel.Stunde))
-                    ids.Add(g.VerlegungsId!.Value);
+                    if (ids.Add(g.VerlegungsId!.Value)) schlange.Enqueue(g.VerlegungsId!.Value);
             }
         }
         return d.Vertretungen.Where(x => x.VerlegungsId is int i && ids.Contains(i)).ToList();
