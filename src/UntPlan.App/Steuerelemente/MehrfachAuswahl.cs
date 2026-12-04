@@ -43,6 +43,19 @@ public static class MehrfachAuswahl
         var vorher = gewaehlt.Select(x => x.Trim()).Where(x => x.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < eintraege.Count; i++)
             if (vorher.Contains(eintraege[i].Kurz)) liste.SetSelected(i, true);
+        // gewählte Einträge unabhängig von Suche und Filter (Mehrfachauswahl: die Liste zeigt evtl. nur einen Teil)
+        var auswahl = new HashSet<Eintrag>(eintraege.Where(e => vorher.Contains(e.Kurz)));
+        var umbau = false;
+        liste.SelectedIndexChanged += (_, _) =>
+        {
+            if (umbau) return;
+            for (var i = 0; i < liste.Items.Count; i++)
+            {
+                var en = (Eintrag)liste.Items[i];
+                if (liste.GetSelected(i)) auswahl.Add(en); else auswahl.Remove(en);
+            }
+        };
+        var suchtext = "";
         // Vorbild: Symbol 6 Pixel vom Rand, Kurzname 24 Pixel nach dem Symbolanfang, Langname 48 Pixel nach dem Kurznamen
         var mitSymbol = eintraege.Any(e => e.Symbol != null);
         var einzug = mitSymbol ? 30 : 4;
@@ -62,6 +75,13 @@ public static class MehrfachAuswahl
             using (var br = new SolidBrush(sel ? Aufklappliste.AuswahlHintergrund : Color.White)) e.Graphics.FillRectangle(br, e.Bounds);
             if (x.Symbol is { } sym) e.Graphics.DrawImage(sym, new Rectangle(e.Bounds.X + 6, e.Bounds.Y + (e.Bounds.Height - 16) / 2, 16, 16));
             var farbe = sel ? Aufklappliste.AuswahlText : Color.Black;
+            if (suchtext.Length > 0)
+            {
+                var rk = new Rectangle(e.Bounds.X + einzug, e.Bounds.Y, breiteKurz, e.Bounds.Height);
+                if (Aufklappliste.Stelle(x.Kurz, suchtext).Laenge > 0) Aufklappliste.TrefferHinterlegen(e.Graphics, x.Kurz, suchtext, ListenSchrift, rk, sel);
+                else Aufklappliste.TrefferHinterlegen(e.Graphics, x.Lang, suchtext, ListenSchrift,
+                    new Rectangle(e.Bounds.X + einzug + breiteKurz, e.Bounds.Y, e.Bounds.Width - breiteKurz - einzug, e.Bounds.Height), sel);
+            }
             Ui.ListenText(e.Graphics, x.Kurz, ListenSchrift, new Rectangle(e.Bounds.X + einzug, e.Bounds.Y, breiteKurz, e.Bounds.Height), farbe, false);
             Ui.ListenText(e.Graphics, x.Lang, ListenSchrift, new Rectangle(e.Bounds.X + einzug + breiteKurz, e.Bounds.Y, e.Bounds.Width - breiteKurz - einzug, e.Bounds.Height), farbe, vorbildBreite is null);
             if ((e.State & DrawItemState.Focus) != 0 && tastatur)
@@ -88,6 +108,8 @@ public static class MehrfachAuswahl
         var alle = eintraege.ToList();
         var nurMarkierte = false;
         Action? leisteZeigen = null;
+        Action? anzeigen = null;
+        TextBox? suchfeld = null;
         if (mehrfach)
         {
             // die Liste öffnet wie im Vorbild ohne Knöpfe; sobald mehrere Einträge gewählt sind (Strg/Umschalt, Kontextmenü oder
@@ -111,13 +133,8 @@ public static class MehrfachAuswahl
             var kMarkierte = Knopf("Markierte", () =>
             {
                 // nur die gewählten Einträge zeigen (erneut: wieder alle)
-                var gewaehlteJetzt = liste.SelectedItems.Cast<Eintrag>().ToHashSet();
-                nurMarkierte = !nurMarkierte && gewaehlteJetzt.Count > 0;
-                liste.BeginUpdate();
-                liste.Items.Clear();
-                foreach (var en in alle.Where(en => !nurMarkierte || gewaehlteJetzt.Contains(en))) liste.Items.Add(en);
-                for (var i = 0; i < liste.Items.Count; i++) if (gewaehlteJetzt.Contains((Eintrag)liste.Items[i])) liste.SetSelected(i, true);
-                liste.EndUpdate();
+                nurMarkierte = !nurMarkierte && auswahl.Count > 0;
+                anzeigen?.Invoke();
             });
             var kOk = Knopf("Ok", () => _uebernehmen?.Invoke());
             var kAbbrechen = Knopf("Abbrechen", () => { _abbrechen?.Invoke(); });
@@ -137,11 +154,34 @@ public static class MehrfachAuswahl
             kontext.Items.Add("Inverse", null, (_, _) => { Umkehren(); leisteZeigen?.Invoke(); });
             liste.ContextMenuStrip = kontext;
             liste.Dock = DockStyle.Fill;
-            var panel = new Panel { Size = new Size(breite, hoehe), Margin = Padding.Empty, Padding = Padding.Empty };
+            // Suchfeld oben: Tippen filtert die Liste (mitten im Wort, ohne Rücksicht auf Groß-/Kleinschreibung und Umlaute); die
+            // Auswahl bleibt dabei erhalten
+            suchfeld = new TextBox { Dock = DockStyle.Top, BorderStyle = BorderStyle.FixedSingle, Font = ListenSchrift, PlaceholderText = "Suchen", TabStop = false };
+            var panel = new Panel { Size = new Size(breite, hoehe + SuchHoehe), Margin = Padding.Empty, Padding = Padding.Empty };
             panel.Controls.Add(liste);
+            panel.Controls.Add(suchfeld);
             panel.Controls.Add(leiste);
             inhalt = panel;
+            hoehe += SuchHoehe;
             var listenHoehe = hoehe;
+            anzeigen = () =>
+            {
+                umbau = true;
+                liste.BeginUpdate();
+                liste.Items.Clear();
+                foreach (var en in alle.Where(en => (!nurMarkierte || auswahl.Contains(en))
+                                                     && (suchtext.Length == 0 || Aufklappliste.Stelle(en.Kurz, suchtext).Laenge > 0 || Aufklappliste.Stelle(en.Lang, suchtext).Laenge > 0)))
+                    liste.Items.Add(en);
+                for (var i = 0; i < liste.Items.Count; i++) if (auswahl.Contains((Eintrag)liste.Items[i])) liste.SetSelected(i, true);
+                liste.EndUpdate();
+                umbau = false;
+                if (suchfeld.Text != suchtext) suchfeld.Text = suchtext;
+            };
+            suchfeld.TextChanged += (_, _) => { if (suchfeld.Text != suchtext) { suchtext = suchfeld.Text; anzeigen(); } };
+            suchfeld.KeyDown += (_, e) =>
+            {
+                if (e.KeyCode is Keys.Down or Keys.Up or Keys.Enter or Keys.Escape or Keys.Tab) { liste.Focus(); Aufklappliste.Taste(liste, e); e.Handled = e.SuppressKeyPress = true; }
+            };
             leisteZeigen = () =>
             {
                 if (leiste.Visible || _offenesFenster is not { IsDisposed: false } offen || offen.Items.Count == 0) return;
@@ -170,7 +210,7 @@ public static class MehrfachAuswahl
             uebernommen = true;
             _uebernehmen = null;
             Offen = null;
-            var res = liste.SelectedItems.Cast<Eintrag>().Select(e => e.Kurz).ToList();
+            var res = mehrfach ? alle.Where(auswahl.Contains).Select(e => e.Kurz).ToList() : liste.SelectedItems.Cast<Eintrag>().Select(e => e.Kurz).ToList();
             dd.Close();
             fertig(res);
         }
@@ -188,26 +228,46 @@ public static class MehrfachAuswahl
         dd.Closed += (_, _) => { if (ReferenceEquals(Offen, liste)) { Offen = null; _uebernehmen = null; } };
         // Tastatur wie in jeder Aufklappliste (Aufklappliste): Tippen markiert den besten Treffer (Kurzname, dann Langname),
         // Enter, Tab und Alt+↑ übernehmen, Esc schließt ohne Änderung, ↑/↓ und Bild auf/ab blättern
-        var suchtext = "";
         var letzteTaste = DateTime.MinValue;
+        Eintrag? tippTreffer = null;
+        var tippTrefferVorher = false;
         void Tippen(char zeichen)
         {
-            if (DateTime.Now - letzteTaste > Aufklappliste.TippPause) suchtext = "";
+            // Mehrfachauswahl: das Suchfeld filtert; Einfachauswahl: springt zum besten Treffer (nach einer Pause beginnt die Suche neu)
+            if (!mehrfach && DateTime.Now - letzteTaste > Aufklappliste.TippPause) suchtext = "";
             letzteTaste = DateTime.Now;
             suchtext = zeichen == '\b' ? suchtext.Length > 0 ? suchtext[..^1] : "" : suchtext + zeichen;
+            if (mehrfach)
+            {
+                // die Liste zeigt nur passende Einträge; der beste Treffer ist (wie in jeder Aufklappliste) gewählt, ein vorher durch
+                // Tippen gewählter Treffer wird dabei wieder abgewählt, die übrige Auswahl bleibt
+                if (tippTreffer != null && !tippTrefferVorher) auswahl.Remove(tippTreffer);
+                tippTreffer = null;
+                if (suchtext.Length > 0)
+                {
+                    var i0 = Aufklappliste.Treffer(alle.Select(x => x.Kurz).ToList(), alle.Select(x => x.Lang).ToList(), suchtext);
+                    if (i0 >= 0) { tippTreffer = alle[i0]; tippTrefferVorher = !auswahl.Add(tippTreffer); }
+                }
+                anzeigen?.Invoke();
+                if (tippTreffer != null && liste.Items.IndexOf(tippTreffer) is var k and >= 0) liste.TopIndex = Math.Max(0, k - 3);
+                liste.Invalidate();
+                return;
+            }
+            liste.Invalidate();
             if (suchtext.Length == 0) return;
             var sichtbar = liste.Items.Cast<Eintrag>().ToList();
             var i = Aufklappliste.Treffer(sichtbar.Select(x => x.Kurz).ToList(), sichtbar.Select(x => x.Lang).ToList(), suchtext);
             if (i < 0) return;
             liste.BeginUpdate();
-            // Einfachauswahl bzw. Mehrfachauswahl ohne Strg: der Treffer wird der gewählte Eintrag; mit Strg kommt er hinzu
-            if (!mehrfach || (Control.ModifierKeys & Keys.Control) == 0) liste.ClearSelected();
+            liste.ClearSelected();
             liste.SetSelected(i, true);
             liste.EndUpdate();
             liste.TopIndex = Math.Max(0, i - 3);
         }
         liste.KeyPress += (_, e) =>
         {
+            // Leertaste in der Mehrfachauswahl schaltet den aktuellen Eintrag (siehe KeyDown), sonst ist sie Teil der Suche
+            if (mehrfach && e.KeyChar == ' ' && suchtext.Length == 0) { e.Handled = true; return; }
             if (e.KeyChar == '\b' || !char.IsControl(e.KeyChar)) { e.Handled = true; Tippen(e.KeyChar); }
         };
         liste.PreviewKeyDown += (_, e) => { if (e.KeyCode == Keys.Tab) e.IsInputKey = true; };
@@ -217,6 +277,17 @@ public static class MehrfachAuswahl
             if (!tastatur) { tastatur = true; liste.Invalidate(); }
             if (e.KeyCode is Keys.Enter or Keys.Tab || e.KeyCode == Keys.Up && e.Alt || e.KeyCode == Keys.F4) { e.Handled = e.SuppressKeyPress = true; Uebernehmen(); }
             else if (e.KeyCode == Keys.Escape) { e.Handled = e.SuppressKeyPress = true; uebernommen = true; dd.Close(); }
+            else if (mehrfach && e.KeyCode == Keys.A && e.Control) { e.Handled = e.SuppressKeyPress = true; tippTreffer = null; AlleSetzen(liste, true); leisteZeigen?.Invoke(); }
+            else if (mehrfach && e.KeyCode == Keys.Space && !e.Control && liste.Items.Count > 0)
+            {
+                // Leertaste schaltet den aktuellen Eintrag (wie Strg+Klick), die übrigen bleiben gewählt
+                e.Handled = e.SuppressKeyPress = true;
+                tippTreffer = null;
+                var i = Aufklappliste.AktuellerIndex(liste);
+                if (i < 0) i = 0;
+                liste.SetSelected(i, !liste.GetSelected(i));
+                leisteZeigen?.Invoke();
+            }
         };
         liste.MouseDoubleClick += (_, _) => Uebernehmen();
         // Einfachauswahl: ein Klick genügt; Mehrfachauswahl: ohne Strg/Umschalt ebenfalls sofort übernehmen
@@ -237,6 +308,7 @@ public static class MehrfachAuswahl
     }
 
     private const int LeistenHoehe = 62;
+    private const int SuchHoehe = 20;
     private static Action? _abbrechen;
     private static Action? _leisteZeigen;
 
