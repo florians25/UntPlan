@@ -391,6 +391,7 @@ public static class Vertretungen
             d.Vertretungen.Add(b);
         }
         OffenWennVertreterAbwesend(d, datum);
+        VerlegungszielBeiAbwesenheit(d, datum);
         RaumaenderungBeiLehrerabwesenheit(d, datum, tag);
         KlassenabwesenheitAnwenden(d, datum);
         Raumvertretungen.KopplungAngleichen(d, datum);
@@ -681,6 +682,31 @@ public static class Vertretungen
             }
             // bearbeitete Zeile einer Kopplungszeile ohne eigene Klassen (ältere Dateien): Klassen der Kopplung nachtragen
             else if (v.KlassenIds.Count == 0 && b.KlassenIds.Count > 0 && v.UnterrichtId == b.UnterrichtId) v.KlassenIds = b.KlassenIds.ToList();
+        }
+    }
+
+    /// <summary>
+    /// Ziel einer Verlegung bzw. eines Tauschs, dessen Lehrkraft dort inzwischen abwesend ist: offen („verlegt“ bzw. Tausch ohne Lehrkraft)
+    /// wie beim Verlegen auf eine Stunde mit abwesender Lehrkraft; ist sie wieder anwesend, unterrichtet sie die Stunde wieder selbst.
+    /// </summary>
+    private static void VerlegungszielBeiAbwesenheit(Schuldatei d, DateOnly datum)
+    {
+        foreach (var v in d.Vertretungen.Where(v => v.Datum == datum && !v.Fixiert && v.LehrerId.HasValue && v.VonDatum.HasValue && v.VerlegungsId.HasValue && v.VormerkungId is null
+                     && v.Art is VertretungsArt.Verlegung or VertretungsArt.Verlegt or VertretungsArt.Tausch))
+        {
+            var l = v.LehrerId!.Value;
+            var abwesend = Absenzen.LehrerAbwesend(d, l, datum, v.Stunde);
+            if (abwesend && v.VertreterId == l)
+            {
+                v.VertreterId = null;
+                v.Mitbetreuung = false;
+                if (v.Art == VertretungsArt.Verlegung) v.Art = VertretungsArt.Verlegt;
+            }
+            else if (!abwesend && v.VertreterId is null)
+            {
+                v.VertreterId = l;
+                if (v.Art == VertretungsArt.Verlegt) v.Art = VertretungsArt.Verlegung;
+            }
         }
     }
 
