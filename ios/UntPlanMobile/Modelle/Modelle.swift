@@ -202,6 +202,9 @@ struct Karte: Decodable, Identifiable, Sendable {
     var raeume: [Wert]
     var art: String
     var text: String
+    /// Nur Prüfungen: Name der Prüfung (Kachel) bzw. Name mit Angaben (Stundendetails); der Text ist nur ein vom Planer eingegebener Vertretungstext.
+    var pruefung: String = ""
+    var pruefungDetails: String = ""
     /// Offene Vertretung: die Stunde ist noch keiner Lehrkraft zugeteilt (auch bei Status „abwesend“).
     var vertretungOffen: Bool
     /// Vertretung ohne Lehrkraft („+++“): nur in den Stundendetails als Information „Vertr. o. Lehrkr.“ (kein Info-Symbol auf der Kachel).
@@ -238,7 +241,7 @@ struct Karte: Decodable, Identifiable, Sendable {
     var marker: [String]? = nil
 
     enum CodingKeys: String, CodingKey {
-        case datum, von, bis, beginn, ende, status, fach, fachAlt, fachName, farbe, klassen, lehrer, raeume, art, text
+        case datum, von, bis, beginn, ende, status, fach, fachAlt, fachName, farbe, klassen, lehrer, raeume, art, text, pruefung, pruefungDetails
         case vertretung, unterricht, gruppe, notizSchueler, notizLehrer, hausaufgabeFaellig, zusaetzlich, abwesendeKlassen, abwesendText, online
         case lehrerAbwesend, bereitschaft, bereitschaftAbwesend, standbyAbsent, mitklassen, vertretungOffen, klasseAbwesend, ohneLehrkraft
         case onlineLink, onlineUrl, onlinelink
@@ -315,6 +318,8 @@ struct Karte: Decodable, Identifiable, Sendable {
         raeume = c.liste(.raeume)
         art = c.text(.art)
         text = c.text(.text)
+        pruefung = c.text(.pruefung)
+        pruefungDetails = c.text(.pruefungDetails)
         vertretung = c.zahl(.vertretung)
         unterricht = c.zahl(.unterricht)
         gruppe = c.text(.gruppe)

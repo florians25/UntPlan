@@ -170,6 +170,11 @@ public sealed record Karte(
     /// </summary>
     public string Pruefung { get; init; } = "";
     /// <summary>
+    /// Nur bei Prüfungen: Name mit den Angaben der Prüfung für die Stundendetails (Bereich „Prüfung“), „Klausur“ dabei nur einmal
+    /// (z. B. „Klausur FB Fachbez. Unterricht“). Der <see cref="Text"/> der Karte ist nur ein vom Planer eingegebener Vertretungstext.
+    /// </summary>
+    public string PruefungDetails { get; init; } = "";
+    /// <summary>
     /// Die Stunde entfällt wegen einer Veranstaltung (Klasse bzw. Lehrkraft nimmt an ihr teil): kein Vertretungstext und kein Info-Symbol
     /// auf der Karte (auch kein „Klasse abwesend“) – die Information steht allein an der Veranstaltung.
     /// </summary>
@@ -883,18 +888,20 @@ public sealed class Plandienst
     /// </summary>
     internal static List<Karte> PruefungenBenennen(Stand s, DateOnly d, List<Karte> einzel, IReadOnlyList<Rohstunde> roh)
     {
+        // ältere Pakete: Kennzeichnungen des Desktops („Klausuraufsicht“ am eigenen Unterricht der Aufsicht, „Klausur Name“ am wegen der
+        // Prüfung entfallenen Unterricht) sind kein Vertretungstext – die Prüfung erscheint über ihre eigenen Daten
+        einzel = einzel.Select(k => k.Status != "klausur" && IstPruefungsKennzeichnung(k) ? k with { Text = "" } : k).ToList();
         if (!einzel.Any(k => k.Status == "klausur")) return einzel;
         var iso = Iso(d);
         var termine = s.Paket.Termine.Where(t => t.Art == "klausur" && t.Von == iso).ToList();
-        string Name(Karte k)
+        WebTermin? Termin(Karte k)
         {
             var text = OhneAufsichtsHinweis(k.Text).Trim();
-            var t = (k.Klausur is int kid ? termine.FirstOrDefault(x => x.Id == kid) : null)
-                    ?? termine.Where(x => x.StundeVon <= k.Bis && Math.Max(x.StundeVon, x.StundeBis) >= k.Von && x.Titel.Trim().Length > 0
-                                          && (x.Klassen.Count == 0 || k.Klassen.Any(w => Enthaelt(x.Klassen, w.K)))
-                                          && (text.Equals(x.Titel.Trim(), StringComparison.OrdinalIgnoreCase) || text.StartsWith(x.Titel.Trim() + " ", StringComparison.OrdinalIgnoreCase)))
-                        .OrderByDescending(x => x.Titel.Length).FirstOrDefault();
-            return t?.Titel.Trim() is { Length: > 0 } n ? n : text;
+            return (k.Klausur is int kid ? termine.FirstOrDefault(x => x.Id == kid) : null)
+                   ?? termine.Where(x => x.StundeVon <= k.Bis && Math.Max(x.StundeVon, x.StundeBis) >= k.Von && x.Titel.Trim().Length > 0
+                                         && (x.Klassen.Count == 0 || k.Klassen.Any(w => Enthaelt(x.Klassen, w.K)))
+                                         && (text.Length == 0 || text.Equals(x.Titel.Trim(), StringComparison.OrdinalIgnoreCase) || text.StartsWith(x.Titel.Trim() + " ", StringComparison.OrdinalIgnoreCase)))
+                       .OrderByDescending(x => x.Titel.Length).FirstOrDefault();
         }
         return einzel.Select(k =>
         {
@@ -909,8 +916,45 @@ public sealed class Plandienst
                     k = k with { Fach = faecher[0], FachName = f?.Name ?? faecher[0], Farbe = f?.Farbe ?? k.Farbe };
                 }
             }
-            return k with { Pruefung = Name(k) };
+            var t = Termin(k);
+            var text = OhneAufsichtsHinweis(k.Text).Trim();
+            if (t is null) return k with { Pruefung = text, PruefungDetails = text };
+            // Name und Angaben der Prüfung stehen in der Prüfung; der Text der Karte ist nur ein vom Planer eingegebener Vertretungstext
+            var titel = t.Titel.Trim();
+            var automatisch = text.Length == 0 || text.Equals(titel, StringComparison.OrdinalIgnoreCase) || text.StartsWith(titel + " ", StringComparison.OrdinalIgnoreCase)
+                              || text.Equals(t.Text.Trim(), StringComparison.OrdinalIgnoreCase) || text.Equals(Pruefungsbezeichnung(titel, t.Text), StringComparison.OrdinalIgnoreCase);
+            var angaben = t.Text.Trim().Length > 0 ? t.Text : automatisch && text.StartsWith(titel + " ", StringComparison.OrdinalIgnoreCase) ? text[titel.Length..] : "";
+            return k with { Pruefung = titel, PruefungDetails = Pruefungsbezeichnung(titel, angaben), Text = automatisch ? "" : k.Text };
         }).ToList();
+    }
+
+    /// <summary>
+    /// Bezeichnung einer Prüfung aus Name und Angaben, „Klausur“ (bzw. die Prüfungsart) dabei nur einmal: „Klausur FB“ und
+    /// „Klausur: Fachbez. Unterricht“ ergeben „Klausur FB Fachbez. Unterricht“.
+    /// </summary>
+    public static string Pruefungsbezeichnung(string titel, string? angaben)
+    {
+        titel = titel.Trim();
+        var rest = OhneAufsichtsHinweis(angaben ?? "").Trim();
+        if (rest.Length == 0) return titel;
+        if (titel.Length == 0) return rest;
+        if (rest.StartsWith(titel, StringComparison.OrdinalIgnoreCase)) return rest;
+        var doppelpunkt = rest.IndexOf(':');
+        if (doppelpunkt > 0 && titel.Contains(rest[..doppelpunkt].Trim(), StringComparison.OrdinalIgnoreCase)) rest = rest[(doppelpunkt + 1)..].Trim();
+        else if (rest.Split(' ', 2) is [var erstes, var uebrig] && titel.Split(' ').Contains(erstes, Ci)) rest = uebrig.Trim();
+        return rest.Length == 0 ? titel : $"{titel} {rest}";
+    }
+
+    /// <summary>
+    /// Kennzeichnung einer Stunde durch eine Prüfung aus älteren Desktop-Paketen: „Klausuraufsicht“ (eigener Unterricht der Aufsicht) bzw.
+    /// „Klausur Name“ am wegen der Prüfung entfallenen Unterricht.
+    /// </summary>
+    internal static bool IstPruefungsKennzeichnung(Karte k)
+    {
+        var t = k.Text.Trim();
+        if (t.Length == 0) return false;
+        if (t.Equals("Klausuraufsicht", StringComparison.OrdinalIgnoreCase) || t.StartsWith("Klausuraufsicht:", StringComparison.OrdinalIgnoreCase)) return true;
+        return k.Klausur.HasValue && k.Status is "entfall" or "abwesend" && t.StartsWith("Klausur ", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -1139,7 +1183,8 @@ public sealed class Plandienst
                 continue;
             }
             // eigener Unterricht einer Aufsicht („Klausuraufsicht“): wieder bei der eingeplanten Lehrkraft
-            if (x.Text.Contains("Klausuraufsicht", StringComparison.OrdinalIgnoreCase) && weg.Any(p => Ueberlappt(x, p)
+            if ((x.Text.Contains("Klausuraufsicht", StringComparison.OrdinalIgnoreCase) || x.Status is "offen" or "vertreten" or "entfall" or "abwesend")
+                && weg.Any(p => Ueberlappt(x, p)
                     && x.Lehrer.Any(w => (w.Alt ?? w.K) is { Length: > 0 } l && p.Lehrer.Any(z => Ci.Equals(z.K, l)))))
             {
                 var r = Regulaer(x);
@@ -1755,7 +1800,8 @@ public sealed class Plandienst
         text = TextNormal(text);
         // Vertretung ohne Lehrkraft („+++“): Vertretungstext „Vtr. ohne Lehrer“ (Info-Symbol auf der Karte) – UntPlan Desktop speichert
         // keinen Text, erkannt wird sie am „+++“
-        if (ohneLehrer && text.Length == 0) text = OhneLehrerText;
+        // (nicht bei einer Prüfung mit offener Aufsicht: die Prüfung findet statt, nur die Aufsicht fehlt)
+        if (ohneLehrer && text.Length == 0 && !aufsichtOffen) text = OhneLehrerText;
         // zusätzliche Unterrichtsstunde: kein automatisch erzeugter Vertretungstext (Badge „Zusätzl. Unterrichtsstunde“ statt Text);
         // von Hand eingegebene Texte bleiben (Info-Symbol auf der Karte)
         if (zusatz && fach.Length > 0) text = ZusatzText(text, art);

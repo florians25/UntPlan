@@ -274,6 +274,8 @@ public sealed record WebTermin
     /// <summary>veranstaltung, klausur, sondereinsatz</summary>
     public string Art { get; init; } = "";
     public string Titel { get; init; } = "";
+    /// <summary>Prüfung: weitere Angaben zur Prüfung (z. B. „Klausur: Fachbez. Unterricht“), getrennt vom Namen; sonst leer.</summary>
+    public string Text { get; init; } = "";
     public string Von { get; init; } = "";
     public string Bis { get; init; } = "";
     public int StundeVon { get; init; }

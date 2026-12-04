@@ -591,7 +591,11 @@ export function karteDialog(karte, kontext = {}) {
     if (vertretung && k.zusaetzlich && k.fachAlt && k.status !== 'klausur') teile.push(reihe('<i class="bi bi-info-circle sd-detail-symbol" aria-hidden="true"></i>', 'Information zur Stunde', `<p class="sd-text">${e(vertretung)}</p>`));
     // Veranstaltung: der Name steht nur hier (oben im Kopf keine Bezeichnung)
     if (k.status === 'veranstaltung' && !k.fach && (k.text || k.art)) teile.push(reihe(datei, 'Information zur Stunde', `<p class="sd-text">${e(k.text || k.art)}</p>`));
-    if (k.status === 'klausur') teile.push(reihe(datei, 'Prüfung', `<p class="sd-text">${e([k.art, k.text].filter(Boolean).join(': '))}</p>`));
+    // Prüfung: Name und Angaben nur hier (je einmal „Klausur“); ein vom Planer eingegebener Text steht darunter als Information zur Stunde
+    if (k.status === 'klausur') {
+      teile.push(reihe(datei, 'Prüfung', `<p class="sd-text">${e(k.pruefungDetails || k.pruefung || [k.art, k.text].filter(Boolean).join(': '))}</p>`));
+      if (k.pruefung && k.text) teile.push(reihe('<i class="bi bi-info-circle sd-detail-symbol" aria-hidden="true"></i>', 'Information zur Stunde', `<p class="sd-text">${e(k.text)}</p>`));
+    }
     const stoffHinweis = ebenenHinweis('thema');
     if (ein?.thema || stoffHinweis) teile.push(reihe(datei, 'Lehrstoff', (ein?.thema ? `<p class="sd-text">${e(ein.thema)}</p>` : '') + stoffHinweis));
     const hw = daten.hausaufgaben;

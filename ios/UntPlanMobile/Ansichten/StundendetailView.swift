@@ -585,6 +585,7 @@ private struct StundendetailSeite: View {
     /// Untertitel der Zeile „Prüfung“ (Vorlage 140: das Fach, sonst Text bzw. Art).
     private var pruefungsUntertitel: String {
         if !karte.fach.isEmpty { return karte.fach }
+        if !karte.pruefung.isEmpty { return karte.pruefung }
         if !karte.anzeigeText.isEmpty { return karte.anzeigeText }
         return karte.anzeigeArt
     }
@@ -592,8 +593,9 @@ private struct StundendetailSeite: View {
     /// Angaben zur Prüfung für die Unterseite „Prüfung“.
     private var pruefungsText: String {
         var zeilen: [String] = []
-        let art = karte.anzeigeArt.isEmpty ? "Prüfung" : karte.anzeigeArt
-        zeilen.append(art)
+        // Name und Angaben der Prüfung (vom Server, „Klausur“ nur einmal); ältere Server: die Art
+        let name = !karte.pruefungDetails.isEmpty ? karte.pruefungDetails : !karte.pruefung.isEmpty ? karte.pruefung : karte.anzeigeArt
+        zeilen.append(name.isEmpty ? "Prüfung" : name)
         let fach = karte.fachName.isEmpty ? karte.fach : (karte.fach.isEmpty ? karte.fachName : "\(karte.fachName) (\(karte.fach))")
         if !fach.isEmpty { zeilen.append("Fach: \(fach)") }
         let klassen = ohneDoppelte(karte.klassen.map { $0.k.isEmpty ? ($0.alt ?? "") : $0.k })
@@ -603,7 +605,7 @@ private struct StundendetailSeite: View {
         let lehrer = ohneDoppelte(karte.lehrer.map(\.k))
         if !lehrer.isEmpty { zeilen.append("Lehrkraft: " + lehrer.joined(separator: ", ")) }
         zeilen.append("Zeit: \(stundentext)" + (karte.beginn.isEmpty ? "" : ", \(karte.beginn) - \(karte.ende)"))
-        if !karte.anzeigeText.isEmpty && karte.anzeigeText != art { zeilen.append("\n" + karte.anzeigeText) }
+        if !karte.anzeigeText.isEmpty && karte.anzeigeText != name { zeilen.append("\n" + karte.anzeigeText) }
         return zeilen.joined(separator: "\n")
     }
 
