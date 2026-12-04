@@ -477,11 +477,11 @@ export function karteDialog(karte, kontext = {}) {
         ? `<button type="button" class="sd-kreisknopf klein" data-tagesbeginn="${f.schuelerId}" title="Abwesenheit auf Tagesbeginn verlängern" aria-label="Abwesenheit auf Tagesbeginn verlängern"><i class="bi bi-arrow-bar-left"></i></button>` : '';
       const schluss = vor && !spaeter && a.darf
         ? `<button type="button" class="sd-kreisknopf klein" data-bisende="${f.schuelerId}" title="Abwesenheit bis Stundenende verlängern" aria-label="Abwesenheit bis Stundenende verlängern"><i class="bi bi-arrow-bar-right"></i></button>` : '';
-      const gewertet = f.fehlstunden && f.art !== 'fehlt' ? `, ${f.fehlstunden === 1 ? 'eine Fehlstunde' : `${f.fehlstunden} Fehlstunden`}` : '';
       const st = { offen: 'offen', entschuldigt: 'entschuldigt', unentschuldigt: 'nicht entschuldigt' }[f.status] ?? '';
       const farbe = { offen: 'gelb', entschuldigt: 'gruen', unentschuldigt: 'rot' }[f.status] ?? 'grau';
       const label = spaeter ? '<span class="nl-chip grau">spätere Stunde</span>' : vor ? '<span class="nl-chip grau">Vorstunde</span>' : st ? `<span class="nl-chip ${farbe}">${st}</span>` : '';
-      const zusatz = spaeter ? `${f.stunde}. Stunde` : vor ? 'verlängern' : f.art === 'verspaetet' ? `verspätet${gewertet}` : f.art === 'vorzeitig' ? `vorzeitig gegangen${gewertet}` : '';
+      // hinter dem Status kein Zusatz zu Verspätung bzw. vorzeitigem Gehen (Art und Zeit ergeben sich aus Von und Bis)
+      const zusatz = spaeter ? `${f.stunde}. Stunde` : vor ? 'verlängern' : '';
       // Minuten der Verspätung nicht als Text wiederholen, sie ergeben sich aus Von und Bis
       const abwText = (f.text ?? f.bemerkung ?? '').replace(/^(verspätet|vorzeitig gegangen) \d+ min\b[,;.]?\s*/i, '');
       return `<tr class="${vor ? 'vorstunde' : ''} ${abwAuswahl.has(f.schuelerId) ? 'nl-gewaehlt' : ''}">
