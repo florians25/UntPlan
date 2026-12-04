@@ -229,13 +229,30 @@ public static class MehrfachAuswahl
         // Tastatur wie in jeder Aufklappliste (Aufklappliste): Tippen markiert den besten Treffer (Kurzname, dann Langname),
         // Enter, Tab und Alt+↑ übernehmen, Esc schließt ohne Änderung, ↑/↓ und Bild auf/ab blättern
         var letzteTaste = DateTime.MinValue;
+        Eintrag? tippTreffer = null;
+        var tippTrefferVorher = false;
         void Tippen(char zeichen)
         {
             // Mehrfachauswahl: das Suchfeld filtert; Einfachauswahl: springt zum besten Treffer (nach einer Pause beginnt die Suche neu)
             if (!mehrfach && DateTime.Now - letzteTaste > Aufklappliste.TippPause) suchtext = "";
             letzteTaste = DateTime.Now;
             suchtext = zeichen == '\b' ? suchtext.Length > 0 ? suchtext[..^1] : "" : suchtext + zeichen;
-            if (mehrfach) { anzeigen?.Invoke(); liste.Invalidate(); return; }
+            if (mehrfach)
+            {
+                // die Liste zeigt nur passende Einträge; der beste Treffer ist (wie in jeder Aufklappliste) gewählt, ein vorher durch
+                // Tippen gewählter Treffer wird dabei wieder abgewählt, die übrige Auswahl bleibt
+                if (tippTreffer != null && !tippTrefferVorher) auswahl.Remove(tippTreffer);
+                tippTreffer = null;
+                if (suchtext.Length > 0)
+                {
+                    var i0 = Aufklappliste.Treffer(alle.Select(x => x.Kurz).ToList(), alle.Select(x => x.Lang).ToList(), suchtext);
+                    if (i0 >= 0) { tippTreffer = alle[i0]; tippTrefferVorher = !auswahl.Add(tippTreffer); }
+                }
+                anzeigen?.Invoke();
+                if (tippTreffer != null && liste.Items.IndexOf(tippTreffer) is var k and >= 0) liste.TopIndex = Math.Max(0, k - 3);
+                liste.Invalidate();
+                return;
+            }
             liste.Invalidate();
             if (suchtext.Length == 0) return;
             var sichtbar = liste.Items.Cast<Eintrag>().ToList();
@@ -259,13 +276,13 @@ public static class MehrfachAuswahl
             // Fokusrahmen erst bei Bedienung mit der Tastatur (das Vorbild öffnet die Liste ohne Rahmen)
             if (!tastatur) { tastatur = true; liste.Invalidate(); }
             if (e.KeyCode is Keys.Enter or Keys.Tab || e.KeyCode == Keys.Up && e.Alt || e.KeyCode == Keys.F4) { e.Handled = e.SuppressKeyPress = true; Uebernehmen(); }
-            else if (e.KeyCode == Keys.Escape && mehrfach && suchtext.Length > 0) { e.Handled = e.SuppressKeyPress = true; suchtext = ""; anzeigen?.Invoke(); }
             else if (e.KeyCode == Keys.Escape) { e.Handled = e.SuppressKeyPress = true; uebernommen = true; dd.Close(); }
-            else if (mehrfach && e.KeyCode == Keys.A && e.Control) { e.Handled = e.SuppressKeyPress = true; AlleSetzen(liste, true); leisteZeigen?.Invoke(); }
+            else if (mehrfach && e.KeyCode == Keys.A && e.Control) { e.Handled = e.SuppressKeyPress = true; tippTreffer = null; AlleSetzen(liste, true); leisteZeigen?.Invoke(); }
             else if (mehrfach && e.KeyCode == Keys.Space && !e.Control && liste.Items.Count > 0)
             {
                 // Leertaste schaltet den aktuellen Eintrag (wie Strg+Klick), die übrigen bleiben gewählt
                 e.Handled = e.SuppressKeyPress = true;
+                tippTreffer = null;
                 var i = Aufklappliste.AktuellerIndex(liste);
                 if (i < 0) i = 0;
                 liste.SetSelected(i, !liste.GetSelected(i));

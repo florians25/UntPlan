@@ -772,40 +772,28 @@ public static class ListenSuche
         if (Info(cb) is { hwndList: var l } && l != IntPtr.Zero) InvalidateRect(l, IntPtr.Zero, false);
     }
 
-    /// <summary>Klick in das Eingabefeld (nicht nur auf den Pfeil) öffnet die Liste – wie bei einer reinen Auswahlliste.</summary>
-    private sealed class FeldKlick : NativeWindow
-    {
-        private readonly ComboBox _cb;
-        public FeldKlick(ComboBox cb) { _cb = cb; }
+    private static readonly ConditionalWeakTable<ComboBox, object> MitKlickOeffnen = new();
 
-        protected override void WndProc(ref Message m)
-        {
-            base.WndProc(ref m);
-            if (m.Msg != 0x0201 /* WM_LBUTTONDOWN */ || _cb.IsDisposed || !_cb.Enabled || _cb.DroppedDown || _cb.Items.Count == 0) return;
-            _cb.BeginInvoke(() =>
-            {
-                if (_cb.IsDisposed || _cb.DroppedDown || !_cb.Focused && !_cb.ContainsFocus) return;
-                _cb.DroppedDown = true;
-                Cursor.Current = Cursors.Default;
-            });
-        }
-    }
-
-    private static readonly ConditionalWeakTable<ComboBox, FeldKlick> FeldKlicks = new();
-
+    /// <summary>
+    /// Klick in das Eingabefeld (nicht nur auf den Pfeil) öffnet die Liste – wie bei einer reinen Auswahlliste. Die Klicks des
+    /// Eingabefelds meldet das Auswahlfeld selbst (MouseDown); ein Klick auf den Pfeil bleibt Sache von Windows.
+    /// </summary>
     private static void KlickOeffnet(ComboBox cb)
     {
-        void Anmelden()
+        if (MitKlickOeffnen.TryGetValue(cb, out _)) return;
+        MitKlickOeffnen.Add(cb, new object());
+        cb.MouseDown += (_, e) =>
         {
-            if (cb.IsDisposed || cb.DropDownStyle != ComboBoxStyle.DropDown || Info(cb) is not { hwndItem: var e } || e == IntPtr.Zero) return;
-            var k = FeldKlicks.GetValue(cb, c => new FeldKlick(c));
-            if (k.Handle == e) return;
-            if (k.Handle != IntPtr.Zero) k.ReleaseHandle();
-            k.AssignHandle(e);
-        }
-        cb.HandleCreated += (_, _) => Anmelden();
-        cb.HandleDestroyed += (_, _) => { if (FeldKlicks.TryGetValue(cb, out var k) && k.Handle != IntPtr.Zero) k.ReleaseHandle(); };
-        Anmelden();
+            if (e.Button != MouseButtons.Left || cb.DropDownStyle != ComboBoxStyle.DropDown || cb.DroppedDown || !cb.Enabled || cb.Items.Count == 0) return;
+            if (e.X >= cb.Width - SystemInformation.VerticalScrollBarWidth - 4) return;
+            if (!cb.IsHandleCreated) return;
+            cb.BeginInvoke(() =>
+            {
+                if (cb.IsDisposed || cb.DroppedDown || !cb.Focused && !cb.ContainsFocus) return;
+                cb.DroppedDown = true;
+                Cursor.Current = Cursors.Default;
+            });
+        };
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -904,6 +892,7 @@ public static class ListenSuche
     {
         var ziel = Info(cb) is { hwndItem: var e } && e != IntPtr.Zero ? e : cb.Handle;
         var lp = (IntPtr)((4 & 0xFFFF) | (4 << 16));
+        cb.Focus();
         SendMessage(ziel, 0x0201 /* WM_LBUTTONDOWN */, (IntPtr)1, lp);
         SendMessage(ziel, 0x0202 /* WM_LBUTTONUP */, IntPtr.Zero, lp);
         Application.DoEvents();

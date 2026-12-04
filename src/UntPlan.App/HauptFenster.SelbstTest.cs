@@ -5519,9 +5519,9 @@ public sealed partial class HauptFenster
             Pruefen(ml.Items.Count == 1 && ((Steuerelemente.MehrfachAuswahl.Eintrag)ml.Items[0]).Kurz == "MUE", $"Suchfeld „uller“ zeigt {ml.Items.Count} Einträge");
             Taste(Keys.Control | Keys.A);
             Warten(80);
-            Taste(Keys.Escape);
+            Zeichen("\b\b\b\b\b");
             Warten(80);
-            Pruefen(ml.Items.Count == eintraege.Count, "Esc leert das Suchfeld nicht");
+            Pruefen(ml.Items.Count == eintraege.Count, "Rücktaste leert das Suchfeld nicht");
             var zweiter = Enumerable.Range(1, ml.Items.Count - 1).First(i => ((Steuerelemente.MehrfachAuswahl.Eintrag)ml.Items[i]).Kurz != "MUE");
             ml.Focus();
             Aufklappliste_Fokus(ml, zweiter);
@@ -5531,7 +5531,7 @@ public sealed partial class HauptFenster
             Warten(150);
             Pruefen(res != null && res.Contains(eintraege[0].Kurz) && res.Contains("MUE") && res.Contains(eintraege[zweiter].Kurz),
                 $"Mehrfachauswahl übernimmt {string.Join(",", res ?? new())} (erwartet {eintraege[0].Kurz}, MUE, {eintraege[zweiter].Kurz})");
-            ergebnisse.Add($"Mehrfachauswahl: Suche, Strg+A, Leertaste → {string.Join(",", res!)}");
+            ergebnisse.Add($"Mehrfachauswahl: Suche, Strg+A, Rücktaste, Leertaste ergibt {string.Join(",", res!)}");
             f.Close();
             log.Add("INFO  V51 Aufklapplisten: " + string.Join("; ", ergebnisse));
 
