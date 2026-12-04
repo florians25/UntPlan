@@ -372,6 +372,27 @@ public static class Vertretungen
         RaumaenderungBeiLehrerabwesenheit(d, datum, tag);
         KlassenabwesenheitAnwenden(d, datum);
         Raumvertretungen.KopplungAngleichen(d, datum);
+        OffenWennNichtMehrFreigesetzt(d, datum);
+    }
+
+    /// <summary>
+    /// „Statt-Vertretung“: die Lehrkraft vertritt, weil ihr eigener Unterricht frei geworden war (z. B. Klasse abwesend). Findet dieser Unterricht
+    /// wieder statt (Klassenabsenz gelöscht bzw. verkürzt), stünde sie in derselben Stunde zweimal im Plan; die Vertretung wird wieder offen.
+    /// </summary>
+    private static void OffenWennNichtMehrFreigesetzt(Schuldatei d, DateOnly datum)
+    {
+        var statt = d.Vertretungen.Where(v => v.Datum == datum && v.Art == VertretungsArt.StattVertretung && v.VertreterId.HasValue && !v.Fixiert).ToList();
+        if (statt.Count == 0) return;
+        var tp = Tagesplan.Berechnen(d, datum);
+        foreach (var v in statt)
+        {
+            var l = v.VertreterId!.Value;
+            if (!tp.Stunde(v.Stunde).Any(e => e.Findetstatt && e.Vertretung is null && e.Regel?.LehrerId == l && !tp.IstBereitschaft(e))) continue;
+            v.VertreterId = null;
+            v.Mitbetreuung = false;
+            v.Mehrarbeit = false;
+            v.Art = VertretungsArt.Vertretung;
+        }
     }
 
     /// <summary>
@@ -564,6 +585,9 @@ public static class Vertretungen
             // Statistik-Kennzeichen der Klausur gilt für ihre Klausurzeilen
             if (b.Art == VertretungsArt.Klausur && b.KlausurId.HasValue) v.Statistik = b.Statistik;
             if (b.RaumVerdraengt && !v.Bearbeitet) v.RaumVerdraengt = true;
+            // Ursprung einer Verlegung bzw. eines Tausches: die Stunde findet am Ziel statt; der Abgleich übernimmt nur den Grund, Art und
+            // Lehrkraft bestimmt die Verlegung (sonst würde aus dem Ursprung wieder Prüfung, Raumvertretung oder Vertretung)
+            if (v.VerlegungsId.HasValue && v.NachDatum.HasValue) return;
             // Zeilen der Veranstaltung selbst folgen immer der Veranstaltung (Lehrkräfte, Klassen, Räume)
             if (v.Art == VertretungsArt.Veranstaltung && b.Art == VertretungsArt.Veranstaltung)
             {
@@ -608,7 +632,9 @@ public static class Vertretungen
             }
             // Bearbeitete Vertretung (z. B. Vertreter eingetragen), deren Lehrkraft wieder anwesend ist, während der Raum gesperrt bleibt:
             // Ohne Raumabsenz verschwände die Zeile – jetzt bleibt die Raumvertretung mit der eigenen Lehrkraft (gewählter Raum bleibt)
-            if (v.Bearbeitet && b.Art == VertretungsArt.Raumvertretung && v.UnterrichtId.HasValue
+            // Ein von Hand gesetzter Entfall bleibt (die Stunde fällt aus, der gesperrte Raum spielt keine Rolle).
+            // Ebenso bleibt der Ursprung einer Verlegung bzw. eines Tausches (die Stunde findet am Ziel statt).
+            if (v.Bearbeitet && b.Art == VertretungsArt.Raumvertretung && v.UnterrichtId.HasValue && !v.IstEntfall && v.NachDatum is null
                 && v.Art is not (VertretungsArt.Raumvertretung or VertretungsArt.Klausur or VertretungsArt.Veranstaltung))
             {
                 v.Art = VertretungsArt.Raumvertretung;
@@ -1398,6 +1424,9 @@ public static class Vertretungen
                 v.Art = klasseBetroffen ? VertretungsArt.Entfall : Regel(d, e.KlassenIds, tag, s) == VertretungsRegel.Entfall ? VertretungsArt.Entfall : VertretungsArt.Vertretung;
                 v.VertreterId = null;
                 v.Text = "wegen Sondereinsatz";
+                // Folge des Sondereinsatzes (nicht mehr der Absenz bzw. Raumsperre): der Abgleich setzt die Zeile nicht zurück, und beim
+                // Löschen des Sondereinsatzes wird sie wieder entfernt
+                v.Quelle = VertretungsQuelle.Sondereinsatz;
                 Markieren(v, benutzer);
             }
             var lehrer = lehrerIds.Count == 0 ? new List<int?> { null } : lehrerIds.Select(x => (int?)x).ToList();

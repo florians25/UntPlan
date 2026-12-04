@@ -244,9 +244,15 @@ public static class Verlegungsaufhebung
         {
             d.Vertretungen.Remove(s);
             var lehrer = s.VertreterId ?? s.LehrerId;
-            d.Vertretungen.RemoveAll(v => v.Datum == s.Datum && v.Stunde == s.Stunde && v.Quelle == VertretungsQuelle.Sondereinsatz && v.IstEntfall &&
-                                          lehrer is int l && v.LehrerId == l && !weg.Contains(v) && !d.Vertretungen.Any(x => x != s && !weg.Contains(x) &&
-                                              x.Datum == s.Datum && x.Stunde == s.Stunde && x.Art is VertretungsArt.Sondereinsatz or VertretungsArt.SondereinsatzVormerkung && x.VertreterId == l));
+            // Folgen des Sondereinsatzes („wegen Sondereinsatz“): Unterricht der Lehrkraft (offen bzw. entfallen) und Unterricht der Klassen
+            // (entfallen) – sofern kein anderer Sondereinsatz derselben Stunde sie weiter verlangt
+            bool Weiter(Vertretung v) => d.Vertretungen.Any(x => x != s && !weg.Contains(x) && x.Datum == s.Datum && x.Stunde == s.Stunde
+                && x.Art is VertretungsArt.Sondereinsatz or VertretungsArt.SondereinsatzVormerkung
+                && ((v.LehrerId is int vl && x.VertreterId == vl) || x.KlassenIds.Intersect(v.KlassenIds).Any()));
+            d.Vertretungen.RemoveAll(v => v.Datum == s.Datum && v.Stunde == s.Stunde && v.Quelle == VertretungsQuelle.Sondereinsatz && v.UnterrichtId.HasValue
+                                          && v.Art is not (VertretungsArt.Sondereinsatz or VertretungsArt.SondereinsatzVormerkung) && v.VertreterId is null
+                                          && ((lehrer is int l && v.LehrerId == l) || (v.IstEntfall && v.KlassenIds.Intersect(s.KlassenIds).Any()))
+                                          && !weg.Contains(v) && !Weiter(v));
             if (s.VormerkungId is int vmId && d.Vormerkungen.FirstOrDefault(m => m.Id == vmId) is { } vm) vm.VerplantAm.Remove(s.Datum);
         }
         foreach (var t in weg.Select(s => s.Datum).Distinct()) Vertretungen.Aktualisieren(d, t);

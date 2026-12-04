@@ -5075,6 +5075,118 @@ public sealed partial class HauptFenster
             var f = Fehleingaben(R3DMelden);
             if (f.Count > 0) throw new InvalidOperationException($"{f.Count} Problem(e) bei Fehleingaben – Einzelheiten in den Zeilen „FEHLER R3D“.");
         }, -1);
+        // Normale Stundenplanung im laufenden Programm: Verschieben, Tauschen, Entplanen und jeweils Rückgängig
+        Schritt("R3D_Stundenplanung", () =>
+        {
+            var doc = AppZustand.Doc;
+            var dd = AppZustand.D;
+            if (dd.AktivePeriode.Fixiert || dd.Stundenplan.Count < 2) { log.Add("INFO  R3D Stundenplanung: kein verplanter Unterricht"); return; }
+            var ix = doc.Index;
+            var vorher = System.Text.Json.JsonSerializer.Serialize(dd.Stundenplan.Select(x => (x.UnterrichtId, x.Tag, x.Stunde)).ToList());
+            // 1. Verschieben an eine freie Stelle
+            (int Idx, int Tag, int Stunde)? ziel = null;
+            for (var i = 0; i < dd.Stundenplan.Count && ziel is null; i++)
+            {
+                var p = dd.Stundenplan[i];
+                if (p.Fixiert || !ix.Unterrichte.TryGetValue(p.UnterrichtId, out var u) || Core.Planung.Planungsdienst.BlockVon(dd, p).Count > 1) continue;
+                for (var t = 0; t < dd.Zeitraster.TageProWoche && ziel is null; t++)
+                    for (var st = 1; st <= dd.Zeitraster.StundenProTag && ziel is null; st++)
+                        if ((t, st) != (p.Tag, p.Stunde) && Core.Planung.Planungsdienst.Status(dd, ix, u, t, st, 1, new[] { p }) == Core.Planung.Feldstatus.Frei
+                            && !dd.Stundenplan.Any(x => x.UnterrichtId == u.Id && x.Tag == t))
+                            ziel = (i, t, st);
+            }
+            if (ziel is { } z)
+            {
+                doc.Aendern("Selbsttest Stunde verschieben", AenderungsArt.Stundenplan, x => Core.Planung.Planungsdienst.Verschieben(x, x.Stundenplan[z.Idx], z.Tag, z.Stunde, false, false));
+                var q = AppZustand.D.Stundenplan[z.Idx];
+                if ((q.Tag, q.Stunde) != (z.Tag, z.Stunde)) throw new InvalidOperationException("Verschieben hat die Stunde nicht versetzt.");
+                var ixn = AppZustand.Doc.Index;
+                if (Core.Planung.Planungsdienst.Hindernisse(AppZustand.D, ixn, ixn.Unterrichte[q.UnterrichtId], q.Tag, q.Stunde).Count > 0)
+                    throw new InvalidOperationException("Nach dem Verschieben besteht eine Kollision.");
+                doc.Rueckgaengig();
+            }
+            // 2. Tausch zweier Stunden (erster geprüfter Tausch)
+            var dd2 = AppZustand.D;
+            var ix2 = AppZustand.Doc.Index;
+            var tausch = dd2.Stundenplan.Where(p => !p.Fixiert).Take(60)
+                .SelectMany(p => dd2.Stundenplan.Where(o => o != p && o.Tag == p.Tag && !o.Fixiert).Take(10)
+                    .Select(o => (p, o, t: Core.Planung.Planungsdienst.TauschPruefen(dd2, ix2, new[] { p }, o.Tag, o.Stunde, out _))))
+                .FirstOrDefault(x => x.t != null);
+            if (tausch.t != null)
+            {
+                var (pi, oi) = (dd2.Stundenplan.IndexOf(tausch.p), dd2.Stundenplan.IndexOf(tausch.o));
+                var (ot, os) = (tausch.o.Tag, tausch.o.Stunde);
+                doc.Aendern("Selbsttest Stunden tauschen", AenderungsArt.Stundenplan, x =>
+                {
+                    var t = Core.Planung.Planungsdienst.TauschPruefen(x, new DatenIndex(x), new[] { x.Stundenplan[pi] }, ot, os, out var g) ?? throw new InvalidOperationException(g);
+                    Core.Planung.Planungsdienst.Tauschen(x, t);
+                });
+                if ((AppZustand.D.Stundenplan[pi].Tag, AppZustand.D.Stundenplan[pi].Stunde) != (ot, os)) throw new InvalidOperationException("Tausch nicht ausgeführt.");
+                doc.Rueckgaengig();
+            }
+            // 3. Entplanen und Rückgängig
+            doc.Aendern("Selbsttest Stunde entplanen", AenderungsArt.Stundenplan, x => Core.Planung.Planungsdienst.Entplanen(x, x.Stundenplan[0]));
+            doc.Rueckgaengig();
+            var nachher = System.Text.Json.JsonSerializer.Serialize(AppZustand.D.Stundenplan.Select(x => (x.UnterrichtId, x.Tag, x.Stunde)).ToList());
+            if (nachher != vorher) throw new InvalidOperationException("Nach Rückgängig weicht der Stundenplan vom Ausgangsstand ab.");
+            Max(StundenplanFenster.Neu(ElementTyp.Klasse, AppZustand.D.Klassen.First().Id, false));
+            log.Add($"INFO  R3D Stundenplanung: verschoben {(ziel.HasValue ? "ja" : "nein")}, getauscht {(tausch.t != null ? "ja" : "nein")}, entplant ja, alles rückgängig");
+        }, -1);
+        // R3E: Planungsfolge bei offenen Fenstern (Vertretungen, Absenzen, Vertretungsvorschlag, Lehrerplan): Absenzen anlegen und löschen,
+        // Vertretung zuweisen und entfernen, Entfall, Rückgängig und Wiederholen; jede Aktualisierung der Fenster ohne Ausnahme
+        Schritt("R3E_Planungsfolge_offene_Fenster", () =>
+        {
+            ModusFuerBild(true);
+            AppZustand.DatumSetzen(tag);
+            var sicherung = Dokument.Klonen(AppZustand.D);
+            try
+            {
+                foreach (var s in new[] { "vertr", "abw", "vorschlag" }) FensterOeffnen(s);
+                var r = new Random(7);
+                var schritte = 0;
+                for (var i = 0; i < 40; i++)
+                {
+                    var d0 = AppZustand.D;
+                    switch (r.Next(6))
+                    {
+                        case 0:
+                            var l = d0.Lehrer[r.Next(d0.Lehrer.Count)].Id;
+                            AppZustand.Doc.Aendern("R3E Absenz", AenderungsArt.Vertretung, x => Core.Vertretungsplanung.AbsenzVerwaltung.Speichern(x,
+                                new[] { new Abwesenheit { Art = AbwesenheitsArt.Lehrer, ElementId = l, Von = tag, Bis = tag.AddDays(r.Next(3)) } }, Array.Empty<Abwesenheit>()));
+                            break;
+                        case 1 when d0.Abwesenheiten.Count > 0:
+                            var aid = d0.Abwesenheiten[r.Next(d0.Abwesenheiten.Count)].Id;
+                            AppZustand.Doc.Aendern("R3E Absenz löschen", AenderungsArt.Vertretung, x => Core.Vertretungsplanung.AbsenzVerwaltung.Speichern(x, Array.Empty<Abwesenheit>(), new[] { x.Abwesenheiten.First(a => a.Id == aid) }));
+                            break;
+                        case 2:
+                            if (d0.Vertretungen.FirstOrDefault(v => v.Offen && v.Datum == tag) is { } ov && Core.Vertretungsplanung.VertretungsVorschlag.Berechnen(d0, ov).FirstOrDefault() is { } k)
+                            {
+                                                                AppZustand.VertretungWaehlen(ov);
+                                AppZustand.Doc.Aendern("R3E Vertretung", AenderungsArt.Vertretung, x => Core.Vertretungsplanung.Vertretungen.VertreterSetzen(x, x.Vertretungen.First(v => v.Id == ov.Id), k.Lehrer.Id));
+                            }
+                            break;
+                        case 3:
+                            if (d0.Vertretungen.FirstOrDefault(v => v.Offen && v.Art == VertretungsArt.Vertretung) is { } ev)
+                                AppZustand.Doc.Aendern("R3E Entfall", AenderungsArt.Vertretung, x => Core.Vertretungsplanung.Vertretungen.EntfallUmschalten(x, x.Vertretungen.First(v => v.Id == ev.Id)));
+                            break;
+                        case 4 when AppZustand.Doc.KannRueckgaengig:
+                            AppZustand.Doc.Rueckgaengig();
+                            break;
+                        default:
+                            AppZustand.Doc.Wiederholen();
+                            break;
+                    }
+                    schritte++;
+                    Warten(120);
+                }
+                log.Add($"INFO  R3E Planungsfolge: {schritte} Schritte bei offenen Fenstern, {AppZustand.D.Vertretungen.Count(v => v.Datum == tag)} Zeilen am Tag");
+            }
+            finally
+            {
+                AlleSchliessen();
+                AppZustand.Setzen(new Dokument(Dokument.Klonen(sicherung)), false);
+            }
+        }, -1);
         Schritt("R3D_Einstellungen_Rundreise", () =>
         {
             // Benutzereinstellungen (einstellungen.json, gleiche Optionen wie Speichern/Laden): jedes Feld mit Nicht-Standardwert übersteht die Rundreise
