@@ -1,3 +1,6 @@
+using System.Runtime.InteropServices;
+using UntPlan.Core.Model;
+
 namespace UntPlan.App.Steuerelemente;
 
 /// <summary>Darstellung eines Eintrags in einer Auswahlliste (Hintergrund z. B. rot = nicht verfügbar, Zusatztext = Langname).</summary>
@@ -125,7 +128,10 @@ public static class SuchKombi
             b.Ausgang = g.CurrentCell?.FormattedValue?.ToString() ?? "";
             if (e.Control is not ComboBox cb || g.CurrentCell is not DataGridViewComboBoxCell zelle) return;
             var st = b.Stil;
-            ListenSuche.Einrichten(cb, st is null ? null : text => st(zelle, text));
+            // wie im Vorbild: vor jedem Eintrag das Symbol seiner Elementart (Lehrkraft mit Doktorhut, Klasse, Raum)
+            var symbol = ArtSymbol(cb);
+            ListenSuche.Einrichten(cb, st is null && symbol is null ? null : text => MitSymbol(st?.Invoke(zelle, text), text, symbol));
+            Lupe.Anbringen(cb);
             if (Pfeile.Add(cb)) cb.KeyDown += (_, k) => ZeileWechseln(cb, k);
             // die Liste zeigt genau den Wert dieser Zelle (nie einen Rest der vorher bearbeiteten Zeile)
             if (cb.Text != b.Ausgang || (cb.SelectedIndex >= 0 && cb.GetItemText(cb.SelectedItem) != b.Ausgang))
@@ -143,7 +149,10 @@ public static class SuchKombi
         {
             // eine vorher registrierte Prüfung hat die Eingabe abgelehnt (Hinweis statt stiller Ersetzung durch „leer“)
             if (e.Cancel) return;
-            if (g.Columns[e.ColumnIndex] is not DataGridViewComboBoxColumn || g.EditingControl is not ComboBox cb || cb.Items.Count == 0) return;
+            if (g.Columns[e.ColumnIndex] is not DataGridViewComboBoxColumn || g.EditingControl is not ComboBox cb) return;
+            // beim Tippen eingegrenzte Liste wieder vollständig: geprüft wird gegen alle Einträge
+            ListenSuche.FilterAufheben(cb);
+            if (cb.Items.Count == 0) return;
             // nur die Zelle prüfen, deren Bearbeitung läuft – nie eine andere Zeile mit dem Inhalt der Liste beschreiben
             if (!g.IsCurrentCellInEditMode || !IstZiel(g, b, e.RowIndex, e.ColumnIndex)) return;
             var text = cb.Text.Trim();
@@ -176,6 +185,112 @@ public static class SuchKombi
                 g.CommitEdit(DataGridViewDataErrorContexts.Commit);
         };
         g.DataError += (_, e) => e.ThrowException = false;
+    }
+
+    /// <summary>
+    /// Symbol der Elementart, zu der die Einträge der Liste gehören (Lehrkräfte, Klassen oder Räume; null bei anderen Listen wie
+    /// Absenzgründen). Maßgeblich ist die Art, zu der die meisten Einträge passen.
+    /// </summary>
+    private static Func<string, Image?>? ArtSymbol(ComboBox cb)
+    {
+        if (AppZustand.Doc is null) return null;
+        var d = AppZustand.D;
+        var namen = cb.Items.Cast<object>().Select(o => cb.GetItemText(o) ?? "").Where(t => t.Length > 0).ToList();
+        if (namen.Count == 0) return null;
+        (ElementTyp Typ, HashSet<string> Kurz, string Symbol)[] arten =
+        {
+            (ElementTyp.Lehrer, d.Lehrer.Select(x => x.Kurzname).ToHashSet(StringComparer.OrdinalIgnoreCase), "unterricht"),
+            (ElementTyp.Klasse, d.Klassen.Select(x => x.Kurzname).ToHashSet(StringComparer.OrdinalIgnoreCase), "klassen"),
+            (ElementTyp.Raum, d.Raeume.Select(x => x.Kurzname).ToHashSet(StringComparer.OrdinalIgnoreCase), "raeume"),
+        };
+        var beste = arten.Select(a => (a.Kurz, a.Symbol, Anzahl: namen.Count(a.Kurz.Contains))).OrderByDescending(a => a.Anzahl).First();
+        if (beste.Anzahl * 2 < namen.Count) return null;
+        var bild = Symbole.Get(beste.Symbol, 16);
+        return text => beste.Kurz.Contains(text) ? bild : null;
+    }
+
+    /// <summary>Darstellung des Fensters um das Symbol der Elementart ergänzen (ein eigenes Symbol des Fensters hat Vorrang).</summary>
+    private static ListenStil? MitSymbol(ListenStil? stil, string text, Func<string, Image?>? symbol)
+    {
+        if (stil?.Symbol != null || symbol?.Invoke(text) is not { } bild) return stil;
+        return stil is { } s ? s with { Symbol = bild } : new ListenStil(Color.Empty, Color.Empty, "", bild);
+    }
+
+    /// <summary>
+    /// Lupe links im Eingabefeld einer Auswahlzelle wie im Vorbild: zeigt, dass Tippen die Liste durchsucht. Das Eingabefeld bekommt
+    /// links einen Rand (der Text läuft nie unter die Lupe), die Lupe wird nach jedem Zeichnen des Felds in diesen Rand gesetzt.
+    /// </summary>
+    private sealed class Lupe : NativeWindow
+    {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ComboBox, Lupe> Angebracht = new();
+        private readonly ComboBox _cb;
+
+        private Lupe(ComboBox cb) => _cb = cb;
+
+        public static void Anbringen(ComboBox cb)
+        {
+            if (cb.DropDownStyle == ComboBoxStyle.DropDownList) return;
+            if (!Angebracht.TryGetValue(cb, out var l))
+            {
+                l = new Lupe(cb);
+                Angebracht.Add(cb, l);
+                // das Auswahlfeld wird z. B. beim Umstellen auf Eingabe neu erzeugt: dann wieder anbringen
+                cb.HandleCreated += (_, _) => cb.BeginInvoke(l.Verbinden);
+                cb.HandleDestroyed += (_, _) => l.Trennen();
+                cb.FontChanged += (_, _) => { if (cb.IsHandleCreated) cb.BeginInvoke(l.Verbinden); };
+            }
+            l.Verbinden();
+            // die Tabelle setzt Schrift und Größe beim Beginn der Bearbeitung: Rand danach noch einmal setzen
+            if (cb.IsHandleCreated) cb.BeginInvoke(l.Verbinden);
+        }
+
+        private int Breite => _cb.LogicalToDeviceUnits(16) + 3;
+
+        private void Verbinden()
+        {
+            if (_cb.IsDisposed || !_cb.IsHandleCreated) return;
+            var edit = ListenSuche.EingabeFenster(_cb);
+            if (edit == IntPtr.Zero) return;
+            if (Handle != edit)
+            {
+                if (Handle != IntPtr.Zero) ReleaseHandle();
+                AssignHandle(edit);
+            }
+            // EM_SETMARGINS, nur linker Rand
+            try { SendMessage(edit, 0x00D3, (IntPtr)1, (IntPtr)Breite); }
+            catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
+            InvalidateRect(edit, IntPtr.Zero, true);
+        }
+
+        private void Trennen()
+        {
+            if (Handle != IntPtr.Zero) ReleaseHandle();
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            const int WM_PAINT = 0x000F, WM_SETFONT = 0x0030, WM_NCDESTROY = 0x0082;
+            if (m.Msg == WM_NCDESTROY) return;
+            if (m.Msg == WM_SETFONT) { try { SendMessage(Handle, 0x00D3, (IntPtr)1, (IntPtr)Breite); } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { } }
+            if (m.Msg != WM_PAINT || Handle == IntPtr.Zero) return;
+            try
+            {
+                using var g = Graphics.FromHwnd(Handle);
+                var h = (int)g.VisibleClipBounds.Height;
+                var groesse = Math.Min(_cb.LogicalToDeviceUnits(16), Math.Max(8, h));
+                var bild = Symbole.Get("suchen", 16);
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                g.DrawImage(bild, new Rectangle(1, Math.Max(0, (h - groesse) / 2), groesse, groesse));
+            }
+            catch (Exception ex) when (ex is ExternalException or ArgumentException or InvalidOperationException) { }
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool InvalidateRect(IntPtr hwnd, IntPtr rect, bool erase);
     }
 
     /// <summary>Auswahlspalte mit Direktsuche (Werte: Kurznamen; leerer Eintrag zuerst).</summary>

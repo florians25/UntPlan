@@ -2,8 +2,9 @@ namespace UntPlan.Core.Vertretungsplanung;
 
 /// <summary>
 /// Zeilen einer gefilterten Liste (Vertretungsfenster mit „Offene Vertretungen“, „Kollisionen“ oder Elementauswahl), die
-/// nach einer Bearbeitung sichtbar bleiben, auch wenn sie nicht mehr zum Filter passen – bis eine andere Zeile gewählt wird
-/// (wie im Vorbild: Vertreter eintragen, danach Text eingeben, erst beim Zeilenwechsel verschwindet die Zeile).
+/// nach einer Bearbeitung sichtbar bleiben, auch wenn sie nicht mehr zum Filter passen (wie im Vorbild: Vertreter eintragen, danach
+/// Text eingeben; die Zeile verschwindet erst, wenn der Filter erneut angewendet wird). <see cref="Zeilenwechsel"/> gibt für Listen,
+/// die schon beim Wechsel in eine andere Zeile aufräumen, die behaltenen Zeilen frei.
 /// </summary>
 public sealed class ZeilenBehalten
 {
