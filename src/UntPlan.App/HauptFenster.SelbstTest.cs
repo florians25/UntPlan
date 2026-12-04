@@ -4137,7 +4137,7 @@ public sealed partial class HauptFenster
                     foreach (var spalte in g.Columns.OfType<DataGridViewComboBoxColumn>().Where(c => c.Visible && !c.ReadOnly).ToList())
                         ZellePruefen($"{name}/{g.Name}.{spalte.HeaderText}", g, spalte);
             }
-            foreach (var schluessel in new[] { "vertr", "abw", "veranst", "st:Lehrer", "st:Raum", "u:Klasse", "u:Lehrer" })
+            foreach (var schluessel in new[] { "vertr", "abw", "veranst", "klaus", "bereit", "pause", "vorm", "st:Lehrer", "st:Klasse", "st:Raum", "st:Fach", "u:Klasse", "u:Lehrer" })
             {
                 AlleSchliessen();
                 if (FensterOeffnen(schluessel) is not { } f) { fehler.Add($"{schluessel}: Fenster fehlt"); continue; }
@@ -5483,13 +5483,13 @@ public sealed partial class HauptFenster
             // 600 Einträge: schnell
             gross.Focus();
             var uhr = System.Diagnostics.Stopwatch.StartNew();
-            Steuerelemente.ListenSuche.SelbsttestTippen(gross, "nummer 45");
+            Steuerelemente.ListenSuche.SelbsttestTippen(gross, "nummer 045");
             uhr.Stop();
             Warten(80);
-            Pruefen(Steuerelemente.ListenSuche.Markierter(gross) == "E045", $"„nummer 45“ markiert „{Steuerelemente.ListenSuche.Markierter(gross)}“");
+            Pruefen(Steuerelemente.ListenSuche.Markierter(gross) == "E045", $"„nummer 045“ markiert „{Steuerelemente.ListenSuche.Markierter(gross)}“");
             Pruefen(uhr.ElapsedMilliseconds < 1500, $"Tippen in 600 Einträgen dauert {uhr.ElapsedMilliseconds} ms");
             T(gross, Keys.Escape);
-            ergebnisse.Add($"600 Einträge: 9 Tasten in {uhr.ElapsedMilliseconds} ms");
+            ergebnisse.Add($"600 Einträge: 10 Tasten in {uhr.ElapsedMilliseconds} ms");
             // unterer Bildschirmrand: nach oben aufklappen
             f.Bounds = new Rectangle(bild.Left + 40, bild.Bottom - 110, 760, 100);
             cb.Top = 30;

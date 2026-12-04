@@ -143,7 +143,7 @@ public static class Aufklappliste
         TasteAusloesen?.Invoke(liste, new object[] { new KeyEventArgs(e.KeyData) });
     }
 
-    /// <summary>Hinterlegung der Fundstelle beim Tippen (helles Gelb, auf der Markierung halbtransparent).</summary>
+    /// <summary>Hinterlegung der Fundstelle beim Tippen (helles Gelb, auf der Markierung etwas kräftiger).</summary>
     public static readonly Color TrefferFarbe = Color.FromArgb(255, 228, 120);
 
     /// <summary>
@@ -160,7 +160,8 @@ public static class Aufklappliste
         var w = TextRenderer.MeasureText(g, eintrag.Substring(anfang, laenge), schrift, new Size(int.MaxValue, r.Height), ff).Width;
         var flaeche = Rectangle.Intersect(new Rectangle(r.X + x0, r.Y + 2, w + 1, r.Height - 4), r);
         if (flaeche.Width <= 0) return;
-        using var b = new SolidBrush(markiert ? Color.FromArgb(110, TrefferFarbe) : TrefferFarbe);
+        // auf der Markierung kräftiger, damit die Fundstelle auch dort deutlich zu sehen ist
+        using var b = new SolidBrush(markiert ? Color.FromArgb(255, 214, 90) : TrefferFarbe);
         g.FillRectangle(b, flaeche);
     }
 
