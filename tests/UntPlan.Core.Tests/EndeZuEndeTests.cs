@@ -61,6 +61,10 @@ public class EndeZuEndeTests
     [InlineData(10)]
     [InlineData(11)]
     [InlineData(12)]
+    [InlineData(13)]
+    [InlineData(14)]
+    [InlineData(15)]
+    [InlineData(16)]
     public void Zufaellige_Planungsfolge_haelt_alle_Regeln(int seed)
     {
         var d0 = Testdaten.Verplant();
@@ -76,7 +80,7 @@ public class EndeZuEndeTests
         {
             var d = doc.Daten;
             var tag = tage[r.Next(tage.Count)];
-            var art = r.Next(17);
+            var art = r.Next(22);
             var name = "";
             Action<Schuldatei>? aktion = null;
             switch (art)
@@ -84,7 +88,7 @@ public class EndeZuEndeTests
                 case 0 or 1:
                 {
                     var l = d.Lehrer[r.Next(d.Lehrer.Count)];
-                    var dauer = r.Next(0, 4);
+                    var dauer = r.Next(0, 7);
                     var teil = r.Next(3) == 0;
                     var sv = teil ? r.Next(1, 5) : 1;
                     name = $"Absenz {l.Kurzname} {tag:dd.MM.}+{dauer}{(teil ? $" ab {sv}." : "")}";
@@ -226,6 +230,69 @@ public class EndeZuEndeTests
                         x.Veranstaltungen.Add(new Veranstaltung { Id = x.NeueId(), Von = tag, Bis = tag, StundeVon = 2, StundeBis = 4, KlassenIds = { kl.Id }, LehrerIds = { l.Id }, Text = "Ausflug" });
                         Vertretungen.Aktualisieren(x, tag);
                     };
+                    break;
+                }
+                case 17:
+                {
+                    var se = d.Vertretungen.Where(v => v.Art == VertretungsArt.Sondereinsatz).ToList();
+                    if (se.Count == 0) continue;
+                    var v = se[r.Next(se.Count)];
+                    name = $"Sondereinsatz {v.Id} löschen";
+                    aktion = x => Verlegungsaufhebung.SondereinsaetzeLoeschen(x, new[] { v.Id });
+                    break;
+                }
+                case 18:
+                {
+                    if (d.Veranstaltungen.Count == 0) continue;
+                    var va = d.Veranstaltungen[r.Next(d.Veranstaltungen.Count)];
+                    name = $"Veranstaltung {va.Id} löschen";
+                    aktion = x => { x.Veranstaltungen.RemoveAll(y => y.Id == va.Id); Vertretungen.Aktualisieren(x, va.Von); };
+                    break;
+                }
+                case 19:
+                {
+                    if (d.Klausuren.Count == 0) continue;
+                    var k = d.Klausuren[r.Next(d.Klausuren.Count)];
+                    name = $"Klausur {k.Id} löschen";
+                    aktion = x =>
+                    {
+                        var kk = x.Klausuren.First(y => y.Id == k.Id);
+                        x.Klausuren.Remove(kk);
+                        StundenplanAenderungen.KlausurZeilenEntfernen(x, kk);
+                        Vertretungen.Aktualisieren(x, kk.Datum);
+                    };
+                    break;
+                }
+                case 20:
+                {
+                    var tp = Tagesplan.Berechnen(d, tag);
+                    var e = tp.Eintraege.Where(x => x.Findetstatt && x.Regel != null && x.Vertretung is null).ToList();
+                    if (e.Count == 0) continue;
+                    var q = e[r.Next(e.Count)];
+                    var (start, laenge) = Tagesverlegung.Blockumfang(tp, q.Stunde, 1, q.Regel!.Unterricht.Id, q.Regel.ZeilenIndex);
+                    if (laenge < 2) continue;
+                    var ziel = tage[r.Next(tage.Count)];
+                    var zs = r.Next(1, d.Zeitraster.StundenProTag - laenge + 2);
+                    var a = Tagesverlegung.Analysieren(d, tag, start, q.Regel.Unterricht.Id, q.Regel.ZeilenIndex, laenge, ziel, zs);
+                    if (a.Kollision || a.LehrerAbwesend || (tag == ziel && start == zs)) continue;
+                    name = $"Block U{q.Regel.Unterricht.Id} {tag:dd.MM.} {start}.+{laenge} nach {ziel:dd.MM.} {zs}.";
+                    aktion = x => Tagesverlegung.Ausfuehren(x, Tagesverlegung.Analysieren(x, tag, start, q.Regel.Unterricht.Id, q.Regel.ZeilenIndex, laenge, ziel, zs), VerlegeModus.Verlegen);
+                    break;
+                }
+                case 21:
+                {
+                    // Prüfung aus UntPlanWeb (wie von der Simulation gemeldet), für eine Klasse der Stunde
+                    var regel = Tagesplan.Regulaer(d, tag).Where(x => x.LehrerId.HasValue && x.KlassenIds.Count > 0).ToList();
+                    if (regel.Count == 0) continue;
+                    var rs = regel[r.Next(regel.Count)];
+                    var ix = new DatenIndex(d);
+                    var m = new UntPlan.Web.Contracts.WebRueckmeldung
+                    {
+                        Id = $"W{schritt}", Typ = UntPlan.Web.Contracts.WebRueckmeldungsTypen.Klausur, Lehrer = ix.KLehrer(rs.LehrerId), Von = tag.ToString("yyyy-MM-dd"),
+                        StundeVon = rs.Stunde, StundeBis = rs.Stunde, Klassen = { ix.K(ElementTyp.Klasse, rs.KlassenIds[0]) }, Titel = "Klassenarbeit", Erstellt = new DateTime(2026, 9, 1),
+                    };
+                    name = $"Web-Klausur {m.Klassen[0]} {tag:dd.MM.} {rs.Stunde}.";
+                    aktion = x => UntPlanWebExport.Uebernehmen(x, new[] { m });
                     break;
                 }
                 default:

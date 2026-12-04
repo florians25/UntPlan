@@ -585,6 +585,9 @@ public static class Vertretungen
             // Statistik-Kennzeichen der Klausur gilt für ihre Klausurzeilen
             if (b.Art == VertretungsArt.Klausur && b.KlausurId.HasValue) v.Statistik = b.Statistik;
             if (b.RaumVerdraengt && !v.Bearbeitet) v.RaumVerdraengt = true;
+            // Ursprung einer Verlegung bzw. eines Tausches: die Stunde findet am Ziel statt; der Abgleich übernimmt nur den Grund, Art und
+            // Lehrkraft bestimmt die Verlegung (sonst würde aus dem Ursprung wieder Prüfung, Raumvertretung oder Vertretung)
+            if (v.VerlegungsId.HasValue && v.NachDatum.HasValue) return;
             // Zeilen der Veranstaltung selbst folgen immer der Veranstaltung (Lehrkräfte, Klassen, Räume)
             if (v.Art == VertretungsArt.Veranstaltung && b.Art == VertretungsArt.Veranstaltung)
             {
