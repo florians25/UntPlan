@@ -38,6 +38,10 @@ public sealed record Simulationseinstellungen
     public bool Krankmeldungen { get; init; } = true;
     public bool Pruefungen { get; init; } = true;
     public bool Sprechtag { get; init; } = true;
+    /// <summary>Simulierte Lehrkräfte antworten auf Mitteilungen von Benutzern (Rückfragen der Vertretungsplanung).</summary>
+    public bool Antworten { get; init; } = true;
+    /// <summary>Klassentermine im Klassenbuch: Exkursion, Klassen- und Studienfahrt, Praktikum, Wandertag, Sportfest, Projekttage, Unterrichtsgänge.</summary>
+    public bool Klassentermine { get; init; } = true;
     /// <summary>Weitere Anliegen der Lehrkräfte an die Verteilerliste (Exkursion, Fortbildung, Stundentausch, Raumanfrage …).</summary>
     public bool Anfragen { get; init; } = true;
     /// <summary>Name der Verteilerliste im Mitteilungsmodul, an die die Lehrkräfte ihre Krankmeldungen schicken.</summary>
@@ -351,6 +355,7 @@ public sealed partial class Schulsimulation : BackgroundService
         }
         if (e.Pruefungen) res.AddRange(Pruefungsereignisse(s, e, w, start, bis));
         if (e.Sprechtag) res.AddRange(Sprechtagereignisse(s, e, w, start));
+        if (e.Antworten) res.AddRange(Antwortereignisse(s, w, start, bis));
         return res;
     }
 
@@ -383,6 +388,7 @@ public sealed partial class Schulsimulation : BackgroundService
         public Dictionary<(int Schueler, DateOnly Tag), Schuelerausfall> SchuelerAm { get; } = new();
         public Dictionary<string, List<string>> KlassenDerLehrkraft { get; init; } = new(Ci);
         public Simulationsintensitaet Intensitaet { get; init; } = new();
+        public bool Klassentermine { get; init; } = true;
         /// <summary>Eingetragene Abwesenheiten, zu denen sich die Lehrkraft selbst meldet (siehe <see cref="Einarbeiten"/>).</summary>
         public List<EingetrageneAbsenz> Eingetragen { get; init; } = new();
         /// <summary>Lehrkräfte mit Unterricht bzw. Pausenaufsicht am Tag (Stundenplan); ohne Angabe: alle.</summary>
@@ -457,7 +463,7 @@ public sealed partial class Schulsimulation : BackgroundService
             EingetrageneAbsenzen(s, schultage, ausgenommen), out var eingetragen);
         w = new Weltstand
         {
-            Seed = e.Seed, Start = startTag, Bis = bisTag, Schultage = schultage, Tagesliste = tage, Ausgenommen = ausgenommen, Eingetragen = eingetragen, Einsatz = einsatz,
+            Seed = e.Seed, Klassentermine = e.Klassentermine, Start = startTag, Bis = bisTag, Schultage = schultage, Tagesliste = tage, Ausgenommen = ausgenommen, Eingetragen = eingetragen, Einsatz = einsatz,
             Ausfaelle = ausfaelle,
             Schuelerausfaelle = SchuelerausfaelleBerechnen(s, e.Seed, startTag, bisTag, tage, e.I), KlassenDerLehrkraft = klassenDerLehrkraft, Intensitaet = e.I,
         };

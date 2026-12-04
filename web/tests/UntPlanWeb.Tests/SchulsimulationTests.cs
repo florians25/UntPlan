@@ -249,6 +249,12 @@ public class SchulsimulationTests
         Assert.Contains(termine, t => t.ErstelltVon.StartsWith("sim~l.") && t.Art == "einladung");
         Assert.Contains(termine, t => t.Status == "bestaetigt" && t.ErstelltVon.StartsWith("sim~l."));
         Assert.Contains(termine, t => t.Status == "bestaetigt" && t.ErstelltVon.StartsWith("sim~e."));
+        // gelegentlich sagen Eltern ab (mit Grund), teils buchen sie danach neu
+        var abgesagt = termine.Where(t => t.Status == "abgesagt").ToList();
+        Assert.NotEmpty(abgesagt);
+        Assert.All(abgesagt, t => Assert.False(string.IsNullOrWhiteSpace(t.Grund)));
+        Assert.True(abgesagt.Count <= Math.Max(2, termine.Count(t => t.Status == "bestaetigt") / 4), $"{abgesagt.Count}");
+        Assert.Contains(abgesagt, a => termine.Any(t => t.Aktiv && t.SchuelerId == a.SchuelerId && t.Lehrer == a.Lehrer && t.Id > a.Id));
         // je Lehrkraft und Zeit höchstens ein Termin
         Assert.All(termine.Where(t => t.Aktiv).GroupBy(t => (t.Lehrer, t.Abschnitt, t.Beginn)), g => Assert.Single(g));
     }

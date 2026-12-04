@@ -23,7 +23,15 @@ public sealed partial class Schulsimulation
         public bool Teil => Modus.Length > 0;
     }
 
-    public static readonly Ausfallart[] Ausfallarten =
+    /// <summary>Ausfallarten mit den zusätzlichen Formulierungen aus dem Textbaukasten (texte.json, „krankmeldungen“).</summary>
+    public static Ausfallart[] Ausfallarten => AusfallartenLaden.Value;
+
+    private static readonly Lazy<Ausfallart[]> AusfallartenLaden = new(() => BasisAusfallarten.Select(a => Textbaukasten.Standard.Krankmeldungen.TryGetValue(a.Id, out var x)
+        ? a with { Saetze = a.Saetze.Concat(x.GetValueOrDefault("saetze") ?? new()).ToArray(), Lang = a.Lang.Concat(x.GetValueOrDefault("lang") ?? new()).ToArray(),
+                   Kurz = a.Kurz.Concat(x.GetValueOrDefault("kurz") ?? new()).ToArray() }
+        : a).ToArray());
+
+    private static readonly Ausfallart[] BasisAusfallarten =
     {
         new("erkaeltung", 20, 1, 3, "", true, new[] { "Erkältung", "stark erkältet", "Halsschmerzen und Schnupfen", "keine Stimme" }, "einer Erkältung",
             new[] { "mich hat eine Erkältung erwischt", "ich habe mir eine starke Erkältung eingefangen", "ich bin stark erkältet und habe kaum Stimme", "ich habe Halsschmerzen und kaum noch Stimme" },
@@ -504,7 +512,7 @@ public sealed partial class Schulsimulation
             _ => st.Ton switch
             {
                 0 => z.Wahl(new[] { "Krank", "Krankmeldung", $"Fehle {Kurztag(a.Von)}", $"{Gross(kurz)}" }),
-                1 => z.Wahl(new[] { "Bin leider krank", $"Krankmeldung {name}", "Mich hat es erwischt", $"{Gross(kurz)}, bin raus" }),
+                1 => z.Wahl(new[] { "Bin leider krank", $"Krankmeldung {name}", "Mich hat es erwischt", $"{Gross(kurz)}, falle aus" }),
                 3 => z.Wahl(new[] { "Krankmeldung", $"Krankmeldung ab {Datum(a.Von)}", $"Dienstunfähigkeit ab {Datum(a.Von)}", $"Abwesenheit {Datum(a.Von)}" }),
                 4 => z.Wahl(new[] { mehrtaegig ? $"Krankmeldung bis voraussichtlich {Datum(bis)}" : $"Krankmeldung für {Datum(a.Von)}", $"Krankmeldung {name}", $"Ausfall {Datum(a.Von)}, {kurz}" }),
                 _ => z.Wahl(new[] { $"Krankmeldung {Datum(a.Von)}", $"Ausfall {Datum(a.Von)}", $"Krankmeldung {name}", "Krankmeldung" }),

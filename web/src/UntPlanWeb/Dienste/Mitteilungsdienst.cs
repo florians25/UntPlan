@@ -419,12 +419,12 @@ public sealed class Mitteilungsdienst
     /// Schulsimulation: Mitteilung eines simulierten Kontos (z. B. Krankmeldung an die Verteilerliste „Vertretung“) an die aufgelösten Konten,
     /// mit dem Empfängertext der Liste. Die Zeit stammt aus der Uhr (im Simulationsablauf die Zeit des Ereignisses).
     /// </summary>
-    public int Simulationszustellung(Benutzer absender, IEnumerable<int> konten, string betreff, string text, string empfaengerText)
+    public int Simulationszustellung(Benutzer absender, IEnumerable<int> konten, string betreff, string text, string empfaengerText, int? antwortAuf = null)
     {
         Pruefen(betreff, text);
         var ids = konten.Where(k => k != absender.Id).ToHashSet();
         if (ids.Count == 0) throw new ArgumentException("Keine Empfänger.");
-        return Zustellen(absender, ids, betreff, text, false, false, null, empfaengerText);
+        return Zustellen(absender, ids, betreff, text, false, false, antwortAuf, empfaengerText);
     }
 
     private int Zustellen(Benutzer ich, HashSet<int> ids, string betreff, string text, bool wichtig, bool lesebestaetigung, int? antwortAuf, string empfaengerText,

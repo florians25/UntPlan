@@ -161,6 +161,12 @@ public sealed partial class Schulsimulation
                 eintraege.Add(new(sch.Id, "fehlt", 0, $"{kp.Name} (Kammer)", "B"));
                 continue;
             }
+            // Klasse auf Fahrt, Exkursion, Wandertag bzw. im Praktikum: alle als abwesend mit Grund (zählt nicht als Fehlzeit)
+            if (KlassenterminAm(s, w, sch.Klasse, d) is { Abwesend: true } kt)
+            {
+                eintraege.Add(new(sch.Id, "fehlt", 0, kt.Art, kt.Grund));
+                continue;
+            }
             if (!w.SchuelerAm.TryGetValue((sch.Id, d), out var a)) continue;
             switch (a.Art)
             {
@@ -257,30 +263,36 @@ public sealed partial class Schulsimulation
         var sekII = karte.Klassen.Any(k => Oberstufe(s, k.K) || Stufe(s, k.K) == "bk");
         var vertretung = Vertretungslehrkraft(s, karte, l);
         var kammer = karte.Klassen.Select(x => KammerpruefungDer(s, w.Seed, x.K)).FirstOrDefault(x => x is not null && x.Tag == d);
+        var termin = karte.Klassen.Select(x => KlassenterminAm(s, w, x.K, d)).FirstOrDefault(x => x is not null);
+        var gruppe = Zuordnung(karte.Fach, s.Faecher.TryGetValue(karte.Fach, out var fh) ? fh.Name : null)?.Id;
+        // gelegentlich ein Unterrichtsgang in passenden Fächern (nicht in Vertretungen und Prüfungen)
+        var gang = termin is null && kammer is null && vertretung is null && karte.Status != "klausur" && Zufall.Fuer(w.Seed, "ug", d, u, von).Chance(0.006)
+            ? Unterrichtsgang(gruppe, Zufall.Fuer(w.Seed, "ugz", d, u)) : null;
         // Prüfung: die Klasse schreibt; eine Vertretung führt die Klausuraufsicht
         var pruefungstext = karte.Status == "klausur" ? Plandienst.OhneAufsichtsHinweis(karte.Text.Length > 0 ? karte.Text : karte.Pruefung) : "";
         var thema = kammer is not null ? $"Klasse in der {kammer.Name} (Kammer), kein Unterricht"
             : karte.Status == "klausur" && vertretung is not null ? (pruefungstext.Length > 0 ? $"Klausuraufsicht: {pruefungstext}" : "Klausuraufsicht")
             : karte.Status == "klausur" && LehrstoffFuer(s, w, e, karte, d) is { } pl && Pruefungstext(pl) && !pl.StartsWith("Rückgabe", StringComparison.Ordinal) && !pl.Contains(": Wiederholung zur ", StringComparison.Ordinal) ? pl
             : karte.Status == "klausur" && pruefungstext.Length > 0 ? pruefungstext
+            : termin is not null ? termin.Text
+            : gang is not null ? gang
             : vertretung is not null ? Vertretungsstoff(s, w, e, karte, vertretung, z, d)
             : Stilisieren(w.Seed, l, karte.Fach, s.Faecher.TryGetValue(karte.Fach, out var fs) ? fs.Name : null, u, d, karte.Von,
                 LehrstoffFuer(s, w, e, karte, d) ?? throw new InvalidOperationException("Kein Unterrichtsfach."), e.I.Ausfuehrlichkeit);
         if (Zuordnung(karte.Fach, s.Faecher.TryGetValue(karte.Fach, out var fe) ? fe.Name : null)?.Zyklisch == true) z = Zufall.Fuer(w.Seed, "kl", d, u);
         var sprache = karte.Fach.ToUpperInvariant() is "E" or "F" or "L" or "S";
         // Hausaufgaben selten, eher in den Hauptfächern; nie in Vertretungsstunden, Sport, Klassenleitung
-        var gruppe = Zuordnung(karte.Fach, s.Faecher.TryGetValue(karte.Fach, out var fh) ? fh.Name : null)?.Id;
         var hauptfach = gruppe is "deutsch" or "mathe" or "englisch" or "franzoesisch" or "latein" or "spanisch" or "fachenglisch";
         // Berufsschule (Teilzeit): gar keine Hausaufgaben
         var berufsschule = karte.Klassen.Any(x => Bildungsgang(s, x.K) == "bs");
         // gelegentlich eine kurze schriftliche Überprüfung in einem Teil der Stunde (nicht angekündigt bis kurz angekündigt)
-        if (kammer is null && vertretung is null && hauptfachOderBeruf(gruppe) && Zufall.Fuer(w.Seed, "kt", d, u, von).Chance(0.025) && !thema.StartsWith("Klass") && !thema.StartsWith("Klausur") && !thema.StartsWith("Test"))
+        if (kammer is null && termin is null && gang is null && vertretung is null && hauptfachOderBeruf(gruppe) && Zufall.Fuer(w.Seed, "kt", d, u, von).Chance(0.025) && !thema.StartsWith("Klass") && !thema.StartsWith("Klausur") && !thema.StartsWith("Test"))
             thema = $"{thema}, {Kurztest(gruppe, Zufall.Fuer(w.Seed, "ktt", d, u))}";
-        var anteil = vertretung is not null || kammer is not null || berufsschule || gruppe is "sport" or "klassenleitung" or "koerper" or "foerder" ? 0 : hauptfach ? (sekII ? 0.07 : 0.12) : 0.025;
+        var anteil = vertretung is not null || kammer is not null || termin is not null || berufsschule || gruppe is "sport" or "klassenleitung" or "koerper" or "foerder" ? 0 : hauptfach ? (sekII ? 0.07 : 0.12) : 0.025;
         var hausaufgabe = !z.Chance(Math.Min(1, anteil * Simulationsintensitaet.F(e.I.Hausaufgaben))) ? ""
-            : z.Zahlen(z.Wahl(sprache && z.Chance(0.6) ? HausaufgabenSprachen : Hausaufgaben));
+            : z.Zahlen(z.Wahl(Textbaukasten.Standard.Hausaufgaben[sprache && z.Chance(0.6) ? "sprachen" : gruppe is "mathe" && z.Chance(0.6) ? "mathe" : gruppe is "deutsch" && z.Chance(0.6) ? "deutsch" : "allgemein"]));
         DateOnly? faellig = hausaufgabe.Length > 0 ? d.AddDays(z.Chance(0.7) ? 7 : z.Zahl(1, 6)) : null;
-        var notiz = z.Chance(0.03) ? z.Wahl(Notizen) : "";
+        var notiz = z.Chance(0.03) ? z.Wahl(Textbaukasten.Standard.Notizen) : "";
         // ein Hinweis an die Klasse vom Vortag bleibt (eigene Notiz und Hausaufgabe gehen vor)
         var alt = _kb.Holen(d, Klassenbuchdienst.Schluessel(karte), u, l);
         _kb.Speichern(b, s, d, von, u, thema, hausaufgabe.Length > 0 ? hausaufgabe : alt?.Hausaufgabe ?? "", hausaufgabe.Length > 0 ? faellig : alt?.Faellig is { } af ? DateOnly.Parse(af) : null,
@@ -344,34 +356,21 @@ public sealed partial class Schulsimulation
         var karte = KarteJetzt(s, d, l, u, von);
         var b = LehrerKonto(s, l);
         var z = Zufall.Fuer(w.Seed, "vm", d, u, von, l);
+        if (karte.Klassen.Any(x => KlassenterminAm(s, w, x.K, d) is { Abwesend: true })) throw new InvalidOperationException("Die Klasse ist an diesem Tag nicht im Unterricht.");
         var anwesend = _kb.SchuelerDerStunde(s, karte, d).Where(x => !w.SchuelerAm.ContainsKey((x.Id, d))).ToList();
-        // passend zu Fach und Bildungsgang: Sportzeug nur im Sport, Taschenrechner in Mathematik und Naturwissenschaften, keine fehlenden Hausaufgaben
-        // in der Berufsschule (dort gibt es keine), Nacharbeit in der Pause nur in der Sek I
+        // passend zu Fach und Bildungsgang (Textbaukasten): Sportzeug und Sportverletzungen nur im Sport, Taschenrechner in Mathematik und Technik,
+        // keine fehlenden Hausaufgaben in der Berufsschule, Eltern nur bei Minderjährigen, Ausbildungsbetrieb in der Berufsschule
         var bg = karte.Klassen.Select(x => Bildungsgang(s, x.K)).FirstOrDefault() ?? "bk";
-        var fach = karte.Fach.ToUpperInvariant();
-        var gruppe = Zuordnung(karte.Fach, s.Faecher.TryGetValue(karte.Fach, out var fz) ? fz.Name : null)?.Id;
-        var vorlagen = Vermerke.Where(x => x.Text switch
-        {
-            "Sportzeug vergessen." => gruppe == "sport" || fach == "SP",
-            "Kein Taschenrechner dabei." => gruppe is "mathe" or "physik" or "chemie" or "elektrotechnik" or "itsysteme" || fach is "M" or "PH" or "CH",
-            _ when x.Art == "Hausaufgabe fehlt" => bg != "bs",
-            _ when x.Art == "Erzieherische Maßnahme" => bg is "sek1u" or "sek1o",
-            _ => true,
-        }).ToList();
+        var gruppe = Zuordnung(karte.Fach, s.Faecher.TryGetValue(karte.Fach, out var fz) ? fz.Name : null)?.Id ?? "";
+        var tb = Textbaukasten.Standard;
+        var vorlagen = tb.Vermerke.Where(x => (x.Gruppen.Count == 0 || x.Gruppen.Contains(gruppe)) && (x.Bg.Count == 0 || x.Bg.Contains(bg)) && !x.NichtBg.Contains(bg)).ToList();
         var v = z.Gewichtet(vorlagen, x => x.Gewicht);
         if (v.Schueler && anwesend.Count == 0) throw new InvalidOperationException("Keine Schüler*innen anwesend.");
         var sch = v.Schueler ? z.Wahl(anwesend) : null;
         var klasse = sch?.Klasse ?? karte.Klassen.FirstOrDefault()?.K ?? throw new InvalidOperationException("Stunde ohne Klasse.");
         var zeit = karte.Beginn.Length == 5 && TimeOnly.TryParse(karte.Beginn, CultureInfo.InvariantCulture, out var bt) ? bt.AddMinutes(z.Zahl(5, 35)).ToString("HH:mm", Inv) : null;
-        var text = v.Text;
-        // Gespräch wegen der Mitarbeit: Berufsschule mit dem Ausbildungsbetrieb, Volljährige selbst, sonst die Eltern
-        if (v.Art == "Elterngespräch" && sch is not null)
-        {
-            var bgs = Bildungsgang(s, sch.Klasse);
-            if (bgs == "bs") text = "Rücksprache mit dem Ausbildungsbetrieb von {n} wegen der Mitarbeit.";
-            else if (Volljaehrig(bgs, sch.Id)) text = "Gespräch mit {n} wegen der Mitarbeit, Vereinbarung getroffen.";
-        }
-        _kb.VermerkAnlegen(b, s, d, klasse, sch?.Id, text != v.Text ? "Vermerk" : v.Art, text.Replace("{n}", sch?.Vorname ?? ""), zeit);
+        var text = tb.Fuellen(z.Wahl(v.Vorlagen), z, new Dictionary<string, string> { ["n"] = sch?.Vorname ?? "" });
+        _kb.VermerkAnlegen(b, s, d, klasse, sch?.Id, v.Art, text, zeit);
     }
 
     // ------------------------------------------------------------------------------------------ Entschuldigungen der Klassenleitung
@@ -428,7 +427,11 @@ public sealed partial class Schulsimulation
 
     public static (string Text, string? Nachweis) EntschuldigungText(Schuelerausfall a, string status, Zufall z, string bildungsgang = "")
     {
-        // Berufskolleg: Entschuldigung über den Ausbildungsbetrieb bzw. bei Volljährigen durch die Schülerin bzw. den Schüler selbst, ärztliche Bescheinigung bei längerer Krankheit
+        // Berufskolleg: Entschuldigung über den Ausbildungsbetrieb bzw. bei Volljährigen durch die Schülerin bzw. den Schüler selbst, ärztliche Bescheinigung
+        // bei längerer Krankheit; Texte aus dem Textbaukasten (Eltern, Volljährige, Betriebe, Atteste)
+        var tb = Textbaukasten.Standard;
+        var werte = new Dictionary<string, string> { ["krankheit"] = z.Wahl(tb.Krankheiten) };
+        string T(string liste) => tb.Fuellen(z.Wahl(tb.Entschuldigungen[liste]), z, werte);
         var bs = bildungsgang == "bs";
         var selbst = Volljaehrig(bildungsgang, a.SchuelerId);
         if (a.Art == "betrieb")
@@ -437,29 +440,17 @@ public sealed partial class Schulsimulation
                 : (z.Wahl(new[] { "Freistellung durch den Ausbildungsbetrieb bestätigt.", "Betriebliche Gründe, schriftliche Bestätigung des Ausbildungsbetriebs liegt vor." }), "schriftlich");
         if (status != "unentschuldigt" && a.Art == "krank" && (bs || bildungsgang == "fs" || selbst))
         {
-            if (a.Tage.Count >= 3) return (bs ? "Arbeitsunfähigkeitsbescheinigung liegt vor, Betrieb informiert." : "Ärztliche Bescheinigung liegt vor.", "attest");
-            if (bs) return (z.Wahl(new[] { "Entschuldigung vom Ausbildungsbetrieb gegengezeichnet.", "Krankmeldung vor Unterrichtsbeginn, Bestätigung des Ausbildungsbetriebs liegt vor.",
-                "Eigene schriftliche Entschuldigung, vom Betrieb abgezeichnet." }), "schriftlich");
-            return (z.Wahl(new[] { "Eigene schriftliche Entschuldigung (volljährig).", "Krankmeldung per E-Mail, eigene Entschuldigung nachgereicht." }), selbst ? "schriftlich" : "email");
+            if (a.Tage.Count >= 3) return (bs ? "Arbeitsunfähigkeitsbescheinigung liegt vor, Betrieb informiert." : T("attest"), "attest");
+            return bs ? (T("betrieb_krank"), "schriftlich") : (T("selbst_krank"), "schriftlich");
         }
-        if (status == "unentschuldigt") return (z.Wahl(new[] { "Keine Entschuldigung eingegangen, Frist abgelaufen.", "Trotz Erinnerung keine Entschuldigung abgegeben." }), null);
-        // Verspätung und Arzttermin: Volljährige bzw. Auszubildende entschuldigen selbst (keine Eltern), Minderjährige über die Eltern
-        if (a.Art == "verspaetet" && (selbst || bs))
-            return a.Grund == "Z" ? (z.Wahl(new[] { "Zugausfall, Verspätungsbescheinigung der Bahn vorgelegt.", "Bus verspätet, selbst schriftlich entschuldigt." }), "schriftlich")
-                : (z.Wahl(new[] { "Verschlafen, selbst gemeldet.", "Arzttermin am Morgen, Bescheinigung liegt vor." }), "muendlich");
+        if (status == "unentschuldigt") return (T("unentschuldigt"), null);
         if (a.Art == "verspaetet")
-            return a.Grund == "Z" ? (z.Wahl(new[] { "Bus verspätet, Bestätigung der Eltern.", "Zugausfall, Mitteilung der Mutter." }), "schriftlich")
-                : (z.Wahl(new[] { "Verschlafen, Eltern haben sich gemeldet.", "Arzttermin am Morgen, Bescheinigung liegt vor." }), "muendlich");
-        if (a.Art == "arzt") return (z.Wahl(selbst || bs ? new[] { "Arzttermin, Bescheinigung liegt vor.", "Termin beim Facharzt, Terminbestätigung abgegeben." }
-            : new[] { "Arzttermin, Bescheinigung liegt vor.", "Kieferorthopäde, Terminbestätigung abgegeben.", "Termin beim Facharzt, Entschuldigung der Eltern." }), "schriftlich");
-        var (t, n) = z.Wahl(new[]
-        {
-            ("Entschuldigung der Eltern liegt vor (Erkältung).", "schriftlich"), ("Schriftliche Entschuldigung, Magen-Darm-Infekt.", "schriftlich"),
-            ("Attest vorgelegt.", "attest"), ("Telefonische Krankmeldung der Mutter, schriftliche Entschuldigung nachgereicht.", "telefonisch"),
-            ("Entschuldigung per E-Mail durch den Vater.", "email"), ("Fieber, Entschuldigung über das Elternportal.", "email"), ("Krank, Entschuldigung der Eltern.", "schriftlich"),
-        });
-        if (a.Grund == "F") return ("Familiäre Gründe, Entschuldigung der Eltern liegt vor.", "schriftlich");
-        return (a.Tage.Count >= 4 && z.Chance(0.7) ? "Ärztliches Attest liegt vor." : t, a.Tage.Count >= 4 ? "attest" : n);
+            return a.Grund == "Z" ? (T(selbst || bs ? "selbst_bahn" : "eltern_bahn"), "schriftlich") : (T(selbst || bs ? "selbst_spaet" : "eltern_spaet"), "muendlich");
+        if (a.Art == "arzt") return (T(selbst || bs ? "selbst_arzt" : "eltern_arzt"), "schriftlich");
+        if (a.Grund == "F") return (T("familie"), "schriftlich");
+        if (a.Tage.Count >= 4 && z.Chance(0.7)) return (T("attest"), "attest");
+        var t = T("eltern_krank");
+        return (t, t.Contains("E-Mail") || t.Contains("Elternportal") ? "email" : t.StartsWith("Telefon") ? "telefonisch" : "schriftlich");
     }
 
     // ------------------------------------------------------------------------------------------ Krankmeldungen der Lehrkräfte
@@ -638,7 +629,7 @@ public sealed partial class Schulsimulation
     public List<Pruefungsplan> Pruefungsplanung(Stand s, Simulationseinstellungen e, Weltstand w, DateOnly hv, DateOnly hb, DateTime start)
     {
         var (sekI, sekII) = Pruefungsfaecher(s, e);
-        var schluessel = $"{w.Seed}|{s.Empfangen}|{hv:yyyy-MM-dd}|{start:yyyy-MM-dd HH:mm}|{string.Join(",", sekI.Order(StringComparer.Ordinal))}|{string.Join(",", sekII.Order(StringComparer.Ordinal))}|{string.Join(",", w.Ausgenommen.Order(StringComparer.Ordinal))}|{e.Start}|{e.I.Tests}";
+        var schluessel = $"{w.Seed}|{s.Empfangen}|{hv:yyyy-MM-dd}|{start:yyyy-MM-dd HH:mm}|{string.Join(",", sekI.Order(StringComparer.Ordinal))}|{string.Join(",", sekII.Order(StringComparer.Ordinal))}|{string.Join(",", w.Ausgenommen.Order(StringComparer.Ordinal))}|{e.Start}|{e.I.Tests}|{w.Klassentermine}";
         if (_pruefungsCache.TryGetValue(schluessel, out var fertig)) return fertig;
         if (_pruefungsCache.Count > 4) _pruefungsCache.Clear();
         var res = new List<Pruefungsplan>();
@@ -660,6 +651,8 @@ public sealed partial class Schulsimulation
             foreach (var d in tage)
             {
                 List<Karte> karten;
+                // keine Prüfung an Fahrt-, Exkursions-, Praktikums- und Projekttagen der Klasse
+                if (KlassenterminAm(s, w, kl.Kurz, d) is not null) continue;
                 try { karten = _plan.Karten(s, d, Elementtyp.Klasse, kl.Kurz); }
                 catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException) { continue; }
                 foreach (var k in karten.Where(k => k.Unterricht.HasValue && k.Status is "regulaer" && k.Fach.Length > 0 && erlaubt.Contains(k.Fach) && !k.Bereitschaft
@@ -809,6 +802,18 @@ public sealed partial class Schulsimulation
                     if (von == DateTime.MinValue || bis <= von) continue;
                     var zeit = Max(Einschnitt(von, bis, zb), frueh.AddMinutes(30));
                     yield return new($"st|{t.Id}|bu|{l}|{sid}", zeit, () => Buchen(s, t, l, sid, zb, true));
+                    // gelegentlich sagen Eltern einige Tage später ab und buchen teils neu
+                    var za = Zufall.Fuer(w.Seed, "stabs", t.Id, l, sid);
+                    var absage = zeit.AddDays(za.Zahl(1, 6)).AddMinutes(za.Zahl(0, 300));
+                    if (za.Chance(0.1) && DateOnly.TryParse(t.K.Abschnitte[0].Datum, out var sptag) && absage < sptag.ToDateTime(TimeOnly.MinValue))
+                    {
+                        yield return new($"st|{t.Id}|abs|{l}|{sid}", absage, () => SprechtagAbsagen(s, t, l, sid, za));
+                        // neu buchen geht erst in der freien Anmeldephase
+                        var neu = absage.AddMinutes(za.Zahl(5, 90));
+                        if (p2 is DateTime f2 && neu < f2) neu = f2.AddMinutes(za.Zahl(10, 600));
+                        if (za.Chance(0.5) && (p2b is not DateTime e2 || neu < e2))
+                            yield return new($"st|{t.Id}|um|{l}|{sid}", neu, () => Buchen(s, t, l, sid, za, false));
+                    }
                 }
             }
             if (p2 is DateTime v2 && p2b is DateTime b2 && b2 > v2)
@@ -841,6 +846,17 @@ public sealed partial class Schulsimulation
         var tag = DateOnly.FromDateTime(von).AddDays(Math.Min(tage, (int)(Math.Pow(z.Wert(), 2) * (tage + 1))));
         var t = Um(tag, z.Chance(0.6) ? z.Zahl(18 * 60, 22 * 60) : z.Zahl(7 * 60, 17 * 60));
         return t < von ? von.AddMinutes(z.Zahl(5, 120)) : t > bis ? bis.AddMinutes(-z.Zahl(5, 60)) : t;
+    }
+
+    /// <summary>Absage eines gebuchten Termins durch die Eltern bzw. den Ausbildungsbetrieb (mit Grund).</summary>
+    private void SprechtagAbsagen(Stand s, Sprechtag t, string lehrer, int schuelerId, Zufall z)
+    {
+        var aktuell = _st.HolenOderFehler(t.Id);
+        var termin = _st.Termine(t.Id).FirstOrDefault(x => x.Aktiv && x.SchuelerId == schuelerId && Ci.Equals(x.Lehrer, lehrer))
+                     ?? throw new InvalidOperationException("Kein gebuchter Termin.");
+        var grund = z.Wahl(new[] { "Wir sind an dem Tag leider beruflich verhindert.", "Unser Kind ist krank, wir melden uns für einen neuen Termin.",
+            "Terminüberschneidung mit einem anderen Gespräch, wir buchen neu.", "Leider kurzfristig verhindert, Entschuldigung.", "Ein Elternteil kann nicht, wir suchen einen anderen Termin." });
+        _st.Absagen(s, aktuell, ElternKonto(s, schuelerId), termin, grund);
     }
 
     private void Buchen(Stand s, Sprechtag t, string lehrer, int schuelerId, Zufall z, bool einladung)
