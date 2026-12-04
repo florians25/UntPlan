@@ -340,12 +340,13 @@ public sealed partial class Schulsimulation : BackgroundService
             if (d < DateOnly.FromDateTime(start) || !w.Schultag(d)) continue;
             if (e.Klassenbuch || e.Abwesenheiten || e.Lehreraktionen) res.AddRange(TagesereignisseGemerkt(s, e, w, d));
             res.AddRange(Verspaetungsereignisse(s, e, w, d));
+            // Klassenleitungen bearbeiten offene Abwesenheiten in ihrem Rhythmus
+            if (e.Entschuldigungen && e.Abwesenheiten) res.AddRange(Klassenleitungsdurchgaenge(s, e, w, d));
         }
         if (e.Krankmeldungen) res.AddRange(w.Ausfaelle.SelectMany(a => Meldungen(s, e, w, a)));
         if (e.Anfragen) res.AddRange(Anfrageereignisse(s, e, w, start, bis));
         if (e.Entschuldigungen && e.Abwesenheiten)
         {
-            res.AddRange(w.Schuelerausfaelle.Select(a => Entschuldigung(s, e, w, a)).OfType<Ereignis>());
             res.AddRange(w.Schuelerausfaelle.Select(a => Schuelerkrankmeldung(s, e, w, a)).OfType<Ereignis>());
         }
         if (e.Pruefungen) res.AddRange(Pruefungsereignisse(s, e, w, start, bis));

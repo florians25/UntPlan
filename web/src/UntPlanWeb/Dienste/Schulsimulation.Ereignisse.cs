@@ -377,8 +377,11 @@ public sealed partial class Schulsimulation
     // ------------------------------------------------------------------------------------------ Entschuldigungen der Klassenleitung
 
     /// <summary>Klassenleitung der Klasse, für die die Automatik läuft (nicht ausgenommen); null = keine.</summary>
-    private static string? Klassenleitung(Stand s, Weltstand w, string klasse) =>
-        s.Klassen.TryGetValue(klasse, out var kl) ? kl.Klassenleitung.FirstOrDefault(x => !w.Ausgenommen.Contains(x) && s.Lehrer.ContainsKey(x)) : null;
+    private static string? Klassenleitung(Stand s, Weltstand w, string klasse) => Klassenleitungen(s, w, klasse).FirstOrDefault();
+
+    /// <summary>Eingetragene Klassenleitungen der Klasse (erste: Klassenleitung, zweite: Stellvertretung), ohne ausgenommene Lehrkräfte.</summary>
+    private static List<string> Klassenleitungen(Stand s, Weltstand w, string klasse) =>
+        s.Klassen.TryGetValue(klasse, out var kl) ? kl.Klassenleitung.Where(x => !w.Ausgenommen.Contains(x) && s.Lehrer.ContainsKey(x)).Take(2).ToList() : new();
 
     /// <summary>Ein Teil der Krankheiten wird gemeldet (E-Mail, Sekretariat, Betrieb): die Klassenleitung trägt sie als Zeitraum ein und entschuldigt sofort.</summary>
     private static bool Gemeldet(Weltstand w, Schuelerausfall a) => a.Art == "krank"
@@ -421,43 +424,6 @@ public sealed partial class Schulsimulation
         else liste.AddRange(new[] { ("Krankmeldung per E-Mail der Mutter", "email"), ("Krankmeldung per E-Mail des Vaters", "email"), ("Anruf der Mutter im Sekretariat", "telefonisch"),
             ("Telefonisch im Sekretariat gemeldet", "telefonisch"), ("Krankmeldung über das Elternportal", "schriftlich") });
         return z.Wahl(liste);
-    }
-
-    private Ereignis? Entschuldigung(Stand s, Simulationseinstellungen e, Weltstand w, Schuelerausfall a)
-    {
-        if (Gemeldet(w, a)) return null;
-        var leitung = Klassenleitung(s, w, a.Klasse);
-        if (leitung is null) return null;
-        var z = Zufall.Fuer(w.Seed, "en", a.SchuelerId, a.Von);
-        // Intensität: Faktor auf den Anteil entschuldigter Fehlzeiten bzw. auf den Verzug
-        var fe = Simulationsintensitaet.F(w.Intensitaet.Entschuldigungen);
-        var status = a.Art switch
-        {
-            "verspaetet" => z.Gewichtet(new[] { ("entschuldigt", 45.0 * fe), ("unentschuldigt", 35.0), ("", 20.0) }, x => x.Item2).Item1,
-            "arzt" => z.Gewichtet(new[] { ("entschuldigt", 90.0 * fe), ("", 10.0) }, x => x.Item2).Item1,
-            "betrieb" => z.Gewichtet(new[] { ("entschuldigt", 45.0 * fe), ("unentschuldigt", 45.0), ("", 10.0) }, x => x.Item2).Item1,
-            _ => z.Gewichtet(new[] { ("entschuldigt", 82.0 * fe), ("unentschuldigt", 7.0), ("", 11.0) }, x => x.Item2).Item1,
-        };
-        if (status.Length == 0) return null;
-        var verzug = status == "unentschuldigt" ? z.Zahl(8, 12) : z.Zahl(1, 7);
-        if (status != "unentschuldigt" && w.Intensitaet.Entschuldigungsverzug != 100) verzug = (int)Math.Round(verzug * Simulationsintensitaet.F(w.Intensitaet.Entschuldigungsverzug));
-        var tag = w.Schultag(a.Bis, verzug);
-        // Klassenleitung nach Unterrichtsschluss bzw. vor der ersten Stunde; ist sie krank, später
-        var zeit = z.Chance(0.75) ? Um(tag, z.Zahl(13 * 60 + 20, 17 * 60 + 40)) : Um(tag, z.Zahl(7 * 60 + 10, 7 * 60 + 50));
-        return new($"en|{a.SchuelerId}|{a.Von:yyyy-MM-dd}|{a.Art}", zeit, () =>
-        {
-            if (w.Krank(leitung, DateOnly.FromDateTime(_uhr.Jetzt), 1)) throw new InvalidOperationException("Die Klassenleitung ist krank.");
-            var ids = _db.Liste("""
-                SELECT id FROM fehlzeiten WHERE schueler_id = @s AND datum >= @v AND datum <= @b AND status = 'offen'
-                    AND benutzer_id IN (SELECT id FROM benutzer WHERE login LIKE 'sim~%')
-                """, r => r.Zahl("id"), Db.P("@s", a.SchuelerId), Db.P("@v", a.Von), Db.P("@b", a.Bis));
-            if (ids.Count == 0) throw new InvalidOperationException("Keine offenen Fehlzeiten.");
-            var (text, nachweis) = EntschuldigungText(a, status, z, Bildungsgang(s, a.Klasse));
-            var b = LehrerKonto(s, leitung);
-            _ent.AbwesenheitEntschuldigen(b, s, ids, status, text, Plandienst.Iso(DateOnly.FromDateTime(_uhr.Jetzt)), nachweis);
-            if (status == "entschuldigt" && Convert.ToInt32(_db.Wert("SELECT COUNT(*) FROM abwesenheitsgruende WHERE kurz = @k", Db.P("@k", a.Grund)) ?? 0) > 0)
-                foreach (var id in ids) _db.Ausfuehren("UPDATE fehlzeiten SET grund = @g WHERE id = @i", Db.P("@g", a.Grund), Db.P("@i", id));
-        });
     }
 
     public static (string Text, string? Nachweis) EntschuldigungText(Schuelerausfall a, string status, Zufall z, string bildungsgang = "")

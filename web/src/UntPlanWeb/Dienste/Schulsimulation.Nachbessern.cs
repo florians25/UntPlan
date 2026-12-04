@@ -269,6 +269,14 @@ public sealed partial class Schulsimulation
                 AuftraegeSpeichern();
                 TagBearbeitet?.Invoke("nachbessern", Plandienst.Iso(tag));
             }
+            // Rückstände der Klassenleitungen (nach den Tagen, die Kontrollen ergänzt haben können): offene simulierte Abwesenheiten mit Entschuldigung bzw. abgelaufener Frist bearbeiten
+            if (e.Entschuldigungen && e.Abwesenheiten && einzelstunden is not null)
+                lock (_sperre)
+                {
+                    var bearbeitet = new[] { einzelstunden.Vorher, einzelstunden.Betrieb }.OfType<Weltstand>().Sum(x => Bearbeiten(s, x, null, null, heute));
+                    korrigiert += bearbeitet;
+                    Merke("Rückstände offener Abwesenheiten bearbeitet", bearbeitet);
+                }
             _nachbessern = _nachbessern with { Laeuft = false, Tag = "", Geprueft = geprueft, Korrigiert = korrigiert, Entfernt = entfernt, Ende = Zeit(_uhr.Jetzt), Zusammenfassung = Zusammenfassung() };
             AuftraegeSpeichern();
             lock (_sperre) { _cache.Clear(); _tageCache.Clear(); }
