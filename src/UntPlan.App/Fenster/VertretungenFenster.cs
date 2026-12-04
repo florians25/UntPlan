@@ -2684,6 +2684,25 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
         ZelleGeaendert(_g, new DataGridViewCellEventArgs(_g.CurrentCell.ColumnIndex, _g.CurrentCell.RowIndex));
     }
 
+    /// <summary>Selbsttest: die Liste (für Tasten und Rechtsklick wie vom Benutzer).</summary>
+    internal DataGridView SelbsttestTabelle => _g;
+
+    /// <summary>
+    /// Selbsttest: Zelle einer Vertretung wählen, in den sichtbaren Bereich rollen und ihre Mitte (Koordinaten der Liste) liefern,
+    /// z. B. für einen echten Rechtsklick; null, wenn die Vertretung nicht in der Liste steht.
+    /// </summary>
+    internal Point? SelbsttestZelle(int vertretungId, string spalte)
+    {
+        var r = _g.Rows.Cast<DataGridViewRow>().FirstOrDefault(x => x.Tag is Vertretung v && v.Id == vertretungId);
+        if (r is null || _g.Columns[spalte] is not { Visible: true } c) return null;
+        _g.ClearSelection();
+        _g.CurrentCell = r.Cells[c.Index];
+        r.Selected = true;
+        if (!r.Displayed) _g.FirstDisplayedScrollingRowIndex = r.Index;
+        var rect = _g.GetCellDisplayRectangle(c.Index, r.Index, true);
+        return rect.Width < 4 || rect.Height < 4 ? null : new Point(rect.X + rect.Width / 2, rect.Y + rect.Height / 2);
+    }
+
     /// <summary>Selbsttest: Einträge der Auswahlliste einer Spalte (z. B. „Vertreter“).</summary>
     internal List<string> SelbsttestAuswahl(string spalte) =>
         _g.Columns[spalte] is DataGridViewComboBoxColumn cb ? cb.Items.Cast<object>().Select(x => x.ToString() ?? "").ToList() : new();

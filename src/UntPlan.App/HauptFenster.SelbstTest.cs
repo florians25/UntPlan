@@ -5190,6 +5190,139 @@ public sealed partial class HauptFenster
                 AppZustand.Setzen(new Dokument(Dokument.Klonen(sicherung)), false);
             }
         }, -1);
+        // R3E: Hauptszenarien der Vertretungsplanung wie vom Benutzer bedient (echte Tasten, Rechtsklick mit Kontextmenü, Eintippen,
+        // Doppelklick im Vorschlag, Strg+Z/Strg+Y) bei offenen Fenstern; danach gelten die Datenregeln (erneuter Abgleich ändert nichts,
+        // keine Lehrkraft zweimal in derselben Stunde)
+        Schritt("R3E_Bedienung_Klicks_Tasten", () =>
+        {
+            ModusFuerBild(true);
+            AppZustand.DatumSetzen(tag);
+            var sicherung = Dokument.Klonen(AppZustand.D);
+            var erledigt = new List<string>();
+            try
+            {
+                var abw = Max(FensterOeffnen("abw")!) as AbwesenheitenFenster ?? throw new InvalidOperationException("Absenzfenster fehlt");
+                var vertr = FensterOeffnen("vertr") as VertretungenFenster ?? throw new InvalidOperationException("Vertretungsfenster fehlt");
+                var vorschlag = FensterOeffnen("vorschlag") as VertretungsvorschlagFenster ?? throw new InvalidOperationException("Vorschlagsfenster fehlt");
+                LayoutMdi(MdiLayout.TileVertical);
+                Warten(300);
+                List<Vertretung> Offene() => AppZustand.D.Vertretungen.Where(v => v.Datum == tag && v.Offen && v.Art == VertretungsArt.Vertretung).OrderBy(v => v.Stunde).ToList();
+                // 1. Absenz per Tastatur: Kurzname in die Eingabezeile tippen, Enter
+                abw.SelbsttestReiter(0);
+                var dd = AppZustand.D;
+                var lehrer = dd.Lehrer.Where(l => !dd.Abwesenheiten.Any(a => a.Art == AbwesenheitsArt.Lehrer && a.ElementId == l.Id && tag >= a.Von && tag <= a.Bis))
+                    .OrderByDescending(l => Core.Vertretungsplanung.Tagesplan.Berechnen(dd, tag).VonLehrer(l.Id).Count(e => e.Findetstatt)).First();
+                Pruefen(abw.SelbsttestTippen("E", lehrer.Kurzname), $"Absenz {lehrer.Kurzname}: Eingabe abgelehnt");
+                Warten(400);
+                var absenz = AppZustand.D.Abwesenheiten.FirstOrDefault(a => a.Art == AbwesenheitsArt.Lehrer && a.ElementId == lehrer.Id && a.Von == tag)
+                             ?? throw new InvalidOperationException($"Absenz {lehrer.Kurzname} nicht angelegt");
+                Pruefen(Offene().Count > 0, "Absenz ohne offene Vertretung");
+                erledigt.Add($"Absenz {lehrer.Kurzname} getippt ({Offene().Count} offen)");
+                // 2. Rechtsklick auf eine offene Zeile › „Vertreter (bester Vorschlag)“ › erster Vorschlag
+                Point? zelle;
+                ToolStripMenuItem? Eintrag(ContextMenuStrip m, string anfang) =>
+                    m.Items.OfType<ToolStripMenuItem>().FirstOrDefault(i => i.Available && i.Enabled && (i.Text ?? "").StartsWith(anfang, StringComparison.Ordinal));
+                bool Kontext(int vid, string eintrag, bool untermenue = false)
+                {
+                    vertr.Activate();
+                    Warten(100);
+                    if ((zelle = vertr.SelbsttestZelle(vid, "Nr")) is not Point p) return false;
+                    MenuesSchliessen();
+                    RechtsKlick(vertr.SelbsttestTabelle, p);
+                    var m = OffeneKontextmenues().FirstOrDefault();
+                    var i = m is null ? null : Eintrag(m, eintrag);
+                    if (i is null) { MenuesSchliessen(); return false; }
+                    var ziel = untermenue ? i.DropDownItems.OfType<ToolStripMenuItem>().FirstOrDefault(x => x.Enabled) : i;
+                    MenuesSchliessen();
+                    if (ziel is null) return false;
+                    ziel.PerformClick();
+                    Warten(300);
+                    return true;
+                }
+                var o1 = Offene()[0];
+                Pruefen(Kontext(o1.Id, "Vertreter (bester Vorschlag)", true), "Kontextmenü „Vertreter (bester Vorschlag)“ fehlt bzw. leer");
+                Pruefen(AppZustand.D.Vertretungen.First(v => v.Id == o1.Id).VertreterId.HasValue, "Vertreter aus dem Kontextmenü nicht eingesetzt");
+                erledigt.Add($"Kontextmenü Vertreter {o1.Stunde}. Std.");
+                // 3. Entf auf der Vertreterzelle: wieder offen; Strg+Z setzt den Vertreter wieder ein, Strg+Y nimmt ihn wieder heraus
+                Pruefen(vertr.SelbsttestZelle(o1.Id, "Vertreter") != null, "Zeile nach dem Einsetzen nicht mehr in der Liste");
+                Steuerelemente.Tabellenbedienung.Senden(vertr.SelbsttestTabelle, Keys.Delete);
+                Warten(300);
+                Pruefen(AppZustand.D.Vertretungen.First(v => v.Id == o1.Id).Offen, "Entf auf dem Vertreter macht die Stunde nicht wieder offen");
+                Steuerelemente.Tabellenbedienung.Senden(vertr.SelbsttestTabelle, Keys.Control | Keys.Z);
+                Warten(300);
+                Pruefen(AppZustand.D.Vertretungen.First(v => v.Id == o1.Id).VertreterId.HasValue, "Strg+Z stellt den Vertreter nicht wieder her");
+                Steuerelemente.Tabellenbedienung.Senden(vertr.SelbsttestTabelle, Keys.Control | Keys.Y);
+                Warten(300);
+                Pruefen(AppZustand.D.Vertretungen.First(v => v.Id == o1.Id).Offen, "Strg+Y wiederholt das Entfernen nicht");
+                erledigt.Add("Entf, Strg+Z, Strg+Y");
+                // 4. Rechtsklick › „Entfall“, danach „Entfall rückgängig machen“
+                var o2 = Offene()[0];
+                Pruefen(Kontext(o2.Id, "Entfall"), "Kontextmenü „Entfall“ fehlt");
+                Pruefen(AppZustand.D.Vertretungen.First(v => v.Id == o2.Id).IstEntfall, "Entfall aus dem Kontextmenü nicht gesetzt");
+                Pruefen(Kontext(o2.Id, "Entfall rückgängig machen"), "Kontextmenü „Entfall rückgängig machen“ fehlt");
+                Pruefen(AppZustand.D.Vertretungen.First(v => v.Id == o2.Id).Offen, "Entfall nicht rückgängig gemacht");
+                erledigt.Add($"Kontextmenü Entfall {o2.Stunde}. Std. und zurück");
+                // 5. F3 springt zur nächsten offenen Vertretung, Doppelklick im Vorschlag setzt die erste Lehrkraft ein
+                vertr.SelbsttestZelle(o2.Id, "Nr");
+                Steuerelemente.Tabellenbedienung.Senden(vertr.SelbsttestTabelle, Keys.F3);
+                Warten(300);
+                Pruefen(vertr.SelbsttestTabelle.CurrentRow?.Tag is Vertretung { Offen: true }, "F3 steht nicht auf einer offenen Vertretung");
+                if (Offene().FirstOrDefault() is { } o3)
+                {
+                    AppZustand.VertretungWaehlen(o3);
+                    Warten(300);
+                    if (vorschlag.SelbsttestKandidaten().FirstOrDefault() is { Lehrer: { } k })
+                    {
+                        vorschlag.SelbsttestDoppelklick(k.Id);
+                        Warten(300);
+                        Pruefen(AppZustand.D.Vertretungen.First(v => v.Id == o3.Id).VertreterId == k.Id, $"Doppelklick im Vorschlag setzt {k.Kurzname} nicht ein");
+                        erledigt.Add($"Vorschlag-Doppelklick {k.Kurzname}");
+                    }
+                }
+                // 6. Vertreter eintippen
+                if (Offene().FirstOrDefault() is { } o4)
+                {
+                    var tp = Core.Vertretungsplanung.Tagesplan.Berechnen(AppZustand.D, tag);
+                    if (Core.Vertretungsplanung.VertretungsVorschlag.Berechnen(AppZustand.D, o4).Select(x => x.Lehrer)
+                            .FirstOrDefault(l => Core.Vertretungsplanung.Vertretungen.LehrerBelegt(AppZustand.D, tp, l.Id, o4.Stunde, o4) is null) is { } frei)
+                    {
+                        vertr.SelbsttestEingeben(o4.Id, "Vertreter", frei.Kurzname);
+                        Warten(300);
+                        Pruefen(AppZustand.D.Vertretungen.First(v => v.Id == o4.Id).VertreterId == frei.Id, $"eingetippter Vertreter {frei.Kurzname} nicht übernommen");
+                        erledigt.Add($"{frei.Kurzname} eingetippt");
+                    }
+                }
+                // 7. Absenz mit Entf löschen (Rückfrage mit Ja): die Vertretungen verschwinden, Strg+Z bringt sie zurück
+                abw.Activate();
+                abw.SelbsttestWaehlen("E", absenz.Id);
+                abw.SelbsttestTaste(Keys.Delete);
+                Warten(400);
+                Pruefen(AppZustand.D.Abwesenheiten.All(a => a.Id != absenz.Id), "Entf löscht die Absenz nicht");
+                Pruefen(AppZustand.D.Vertretungen.All(v => v.AbwesenheitId != absenz.Id), "Vertretungen der gelöschten Absenz bleiben stehen");
+                Ui.Rueckgaengig();
+                Warten(400);
+                Pruefen(AppZustand.D.Abwesenheiten.Any(a => a.Id == absenz.Id), "Strg+Z stellt die gelöschte Absenz nicht wieder her");
+                erledigt.Add("Absenz Entf und Strg+Z");
+                // Datenregeln: erneuter Abgleich ändert nichts, keine Lehrkraft zweimal in derselben Stunde
+                var stand = Dokument.Klonen(AppZustand.D);
+                var vorher = System.Text.Json.JsonSerializer.Serialize(stand.Vertretungen, Dokument.JsonOptionen);
+                Core.Vertretungsplanung.Vertretungen.Aktualisieren(stand, tag);
+                Pruefen(System.Text.Json.JsonSerializer.Serialize(stand.Vertretungen, Dokument.JsonOptionen) == vorher, "erneuter Abgleich nach der Bedienung ändert die Vertretungen");
+                var tpEnde = Core.Vertretungsplanung.Tagesplan.Berechnen(AppZustand.D, tag);
+                var doppelt = tpEnde.Eintraege.Where(e => e.Findetstatt && !tpEnde.IstBereitschaft(e) && e.Vertretung?.Mitbetreuung != true
+                                  && e.Vertretung?.Art is not (VertretungsArt.Betreuung or VertretungsArt.Klausur or VertretungsArt.Veranstaltung or VertretungsArt.Pausenaufsicht or VertretungsArt.Sondereinsatz))
+                    .SelectMany(e => e.LehrerIds.Select(l => (l, e.Stunde, U: e.Unterricht?.Id ?? e.Vertretung?.UnterrichtId ?? -(e.Vertretung?.Id ?? 0))))
+                    .GroupBy(x => (x.l, x.Stunde)).Where(g => g.Select(x => x.U).Distinct().Count() > 1).ToList();
+                Pruefen(doppelt.Count == 0, "Lehrkraft doppelt: " + string.Join(", ", doppelt.Select(g => $"{AppZustand.Doc.Index.KLehrer(g.Key.l)} {g.Key.Stunde}. Std.")));
+                log.Add("INFO  R3E Bedienung: " + string.Join("; ", erledigt));
+            }
+            finally
+            {
+                MenuesSchliessen();
+                AlleSchliessen();
+                AppZustand.Setzen(new Dokument(Dokument.Klonen(sicherung)), false);
+            }
+        }, -1);
         // Planen per Tastatur: Pfeil wählt die Nachbarstunde, Strg+Pfeil verschiebt in ein freies Feld, Rückgängig stellt her
         Schritt("R3D_Tastaturplanung", () =>
         {
