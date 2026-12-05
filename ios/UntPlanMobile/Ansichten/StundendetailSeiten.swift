@@ -2178,8 +2178,8 @@ struct SchuelerSeite: View {
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(hatVermerk ? "Klassenbucheintrag vorhanden, neuer Klassenbucheintrag" : "Neuer Klassenbucheintrag")
-            .padding(.leading, 12)
-            // Vorlage: Buch Mitte 305 pt, Uhr (24 pt) Mitte 351 pt, also 16 pt zwischen den 30-pt-Feldern (Buch ragt rechts 2,7 pt über)
+            .padding(.leading, 14.7)
+            // Vorlage: Buch Mitte 305 pt, Uhr (24 pt) Mitte 351 pt, also 16 pt zwischen den 30-pt-Feldern
             WischKnopf {
                 abwesenheitenVon = s
             } label: {
@@ -2187,7 +2187,7 @@ struct SchuelerSeite: View {
                     .frame(width: 30, height: 30)
             }
             .buttonStyle(.borderless)
-            .padding(.leading, 18.7)
+            .padding(.leading, 16)
             .accessibilityLabel("Abwesenheiten von \(s.anzeige)")
         }
         // Vorlage: Zeile 62 pt, Symbole 1 pt über der Mitte
