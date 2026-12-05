@@ -96,6 +96,8 @@ const WT_KURZ = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 export function karteDialog(karte, kontext = {}) {
   const ich = kontext.ich ?? {};
   const kollegium = !!ich.kollegium;
+  /** Eigene Stunde der angemeldeten Lehrkraft: nur dann zeigt der Lehrstoff den Haken „eingetragen“ (fremde Stunden nie). */
+  const eigeneStunde = () => kollegium && !!ich.element && (k.lehrer || []).some(w => String(w.k || '').toLowerCase() === String(ich.element).toLowerCase());
   const liste = (kontext.liste ?? [karte]).filter(x => !x.ereignis).slice()
     .sort((a, b) => a.datum.localeCompare(b.datum) || a.von - b.von);
 
@@ -303,7 +305,7 @@ export function karteDialog(karte, kontext = {}) {
       // wie im Vorbild: rechts orange Pille(n), daneben „Abwesenheitskontrolle ab: Datum - Uhrzeit“ (Beginn der Stunde)
       const ab = `${datumDe(k.datum)} - ${e(b.beginn || '')}`;
       return `<div class="sd-fuss sd-status">
-        ${stoff ? '<span class="ok"><i class="bi bi-check-circle-fill"></i> Lehrstoffeintragung vorhanden</span>'
+        ${stoff ? (eigeneStunde() ? '<span class="ok"><i class="bi bi-check-circle-fill"></i> Lehrstoffeintragung vorhanden</span>' : '<span>Lehrstoffeintragung vorhanden</span>')
           : daten.darf ? '<button type="button" class="sd-orange" data-bearbeiten="thema">Lehrstoff eingeben</button>' : '<span><i class="bi bi-circle"></i> Keine Lehrstoffeintragung</span>'}
         ${kontrolliert ? '<span class="ok"><i class="bi bi-check-circle-fill"></i> Abwesenheiten wurden kontrolliert</span>'
           : kannKontrolle ? '<button type="button" class="sd-orange" data-kontrolle>Abwesenheiten kontrollieren</button>'
@@ -561,6 +563,16 @@ export function karteDialog(karte, kontext = {}) {
 
   // ---------------------------------------------------------------- Details (nur das Nötige wie im Original)
 
+  /** Name der Prüfung (ältere Pakete ohne Termin: Bezeichnung aus Art und Text). */
+  function pruefungName() { return k.pruefung || k.pruefungDetails || [k.art, k.text].filter(Boolean).join(': '); }
+
+  /** Blatt „Prüfung“ wie in der Vorlage: NAME, darunter BESCHREIBUNG (leere Felder entfallen). */
+  function pruefungDialog() {
+    const felder = [['Name', pruefungName()], ['Beschreibung', k.pruefungBeschreibung || '']].filter(([, w]) => w);
+    kbDialog({ titel: 'Prüfung', breite: 's', wurzel: el, klasse: 'sd-pruefung-blatt',
+      inhalt: felder.map(([n, w]) => `<div class="sd-pruefung-feld"><div class="sd-pruefung-name">${n}</div><div class="sd-pruefung-wert">${e(w)}</div></div>`).join('') });
+  }
+
   function detailsHtml() {
     if (k.aufsicht) return aufsichtDetailsHtml();
     const ein = daten.eintrag;
@@ -591,9 +603,11 @@ export function karteDialog(karte, kontext = {}) {
     if (vertretung && k.zusaetzlich && k.fachAlt && k.status !== 'klausur') teile.push(reihe('<i class="bi bi-info-circle sd-detail-symbol" aria-hidden="true"></i>', 'Information zur Stunde', `<p class="sd-text">${e(vertretung)}</p>`));
     // Veranstaltung: der Name steht nur hier (oben im Kopf keine Bezeichnung)
     if (k.status === 'veranstaltung' && !k.fach && (k.text || k.art)) teile.push(reihe(datei, 'Information zur Stunde', `<p class="sd-text">${e(k.text || k.art)}</p>`));
-    // Prüfung: Name und Angaben nur hier (je einmal „Klausur“); ein vom Planer eingegebener Text steht darunter als Information zur Stunde
+    // Prüfung wie in der Vorlage: Zeile mit dem Namen, Klick zeigt Name und Beschreibung; ein vom Planer eingegebener Text steht darunter
+    // als Information zur Stunde
     if (k.status === 'klausur') {
-      teile.push(reihe(datei, 'Prüfung', `<p class="sd-text">${e(k.pruefungDetails || k.pruefung || [k.art, k.text].filter(Boolean).join(': '))}</p>`));
+      teile.push(reihe(datei, 'Prüfung', `<button type="button" class="sd-pruefung-link" data-pruefung-info aria-haspopup="dialog">
+        <span>${e(pruefungName())}</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>`));
       if (k.pruefung && k.text) teile.push(reihe('<i class="bi bi-info-circle sd-detail-symbol" aria-hidden="true"></i>', 'Information zur Stunde', `<p class="sd-text">${e(k.text)}</p>`));
     }
     const stoffHinweis = ebenenHinweis('thema');
@@ -964,6 +978,7 @@ export function karteDialog(karte, kontext = {}) {
       anwesenheitSpeichern(m);
     });
     q('[data-kontrolle]')?.addEventListener('click', () => anwesenheitSpeichern(fzKarte()));
+    q('[data-pruefung-info]')?.addEventListener('click', pruefungDialog);
     alle('[data-werkzeug]', b => b.onclick = () => {
       if (b.dataset.werkzeug === 'druck') window.print();
       else if (b.dataset.werkzeug === 'mail') { modal.hide(); kontext.navigieren?.('#/mitteilungen'); }

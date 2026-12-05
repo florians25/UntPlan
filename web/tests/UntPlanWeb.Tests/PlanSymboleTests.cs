@@ -180,6 +180,16 @@ public class PlanSymboleTests
     public void Pruefungsbezeichnung_nennt_die_Pruefungsart_einmal(string titel, string angaben, string erwartet) =>
         Assert.Equal(erwartet, Plandienst.Pruefungsbezeichnung(titel, angaben));
 
+    /// <summary>Blatt „Prüfung“ der Stundendetails: Name und Beschreibung getrennt.</summary>
+    [Theory]
+    [InlineData("MB", "Formatierungen in WORD", "Formatierungen in WORD")]
+    [InlineData("MB", "MB: Formatierungen in WORD", "Formatierungen in WORD")]
+    [InlineData("MB", "MBA Thema", "MBA Thema")]
+    [InlineData("Mathe-Arbeit", "", "")]
+    [InlineData("Klausur FB", "Klausuraufsicht: Klausur FB", "")]
+    public void Pruefungsbeschreibung_ohne_Namen(string titel, string angaben, string erwartet) =>
+        Assert.Equal(erwartet, Plandienst.Pruefungsbeschreibung(titel, angaben));
+
     [Fact]
     public void Pruefung_mit_abwesender_Aufsicht_ohne_Klausur_in_der_Info()
     {
@@ -204,6 +214,7 @@ public class PlanSymboleTests
         Assert.Equal("", karte.Text);
         Assert.Equal("Klausur FB", karte.Pruefung);
         Assert.Equal("Klausur FB Fachbez. Unterricht", karte.PruefungDetails);
+        Assert.Equal("Klausur: Fachbez. Unterricht", karte.PruefungBeschreibung);
     }
 
     // ------------------------------------------------------------------ Prüfung im Raumplan wie im Klassenplan
@@ -237,6 +248,7 @@ public class PlanSymboleTests
             Assert.Equal("Mathe-Arbeit", k.Pruefung);
             Assert.Equal("", k.Text);
             Assert.StartsWith("Mathe-Arbeit Klassenarbeit: Bruchrechnung", k.PruefungDetails);
+            Assert.StartsWith("Klassenarbeit: Bruchrechnung", k.PruefungBeschreibung);
             Assert.Equal(fach, k.Fach);
             Assert.Equal(new[] { "pruefung" }, k.Marker.Take(1));
             Assert.Contains(k.Klassen, w => w.K == ix.K(ElementTyp.Klasse, r.KlassenIds[0]));
@@ -247,6 +259,25 @@ public class PlanSymboleTests
         var js = File.ReadAllText(Path.Combine(Wurzel(), "src", "UntPlanWeb", "wwwroot", "js", "plangitter.js"));
         Assert.Contains("k.status === 'klausur' && k.pruefung", js);
         Assert.Contains("`Prüfung: ${k.pruefung || k.text}`", js);
+    }
+
+    /// <summary>Web-Stundendetails wie in der Vorlage: Zeile „Prüfung“ mit dem Namen, Klick öffnet das Blatt mit Name und Beschreibung.</summary>
+    [Fact]
+    public void Web_Stundendetails_Pruefung_mit_Blatt_fuer_Name_und_Beschreibung()
+    {
+        var sd = File.ReadAllText(Path.Combine(Wurzel(), "src", "UntPlanWeb", "wwwroot", "js", "stundendetails.js"));
+        Assert.Contains("data-pruefung-info", sd);
+        Assert.Contains("q('[data-pruefung-info]')?.addEventListener('click', pruefungDialog);", sd);
+        Assert.Contains("[['Name', pruefungName()], ['Beschreibung', k.pruefungBeschreibung || '']].filter(([, w]) => w)", sd);
+    }
+
+    /// <summary>Haken „Lehrstoffeintragung vorhanden“ nur in eigenen Stunden der angemeldeten Lehrkraft, in fremden Stunden nie.</summary>
+    [Fact]
+    public void Web_Stundendetails_Lehrstoffhaken_nur_in_eigenen_Stunden()
+    {
+        var sd = File.ReadAllText(Path.Combine(Wurzel(), "src", "UntPlanWeb", "wwwroot", "js", "stundendetails.js"));
+        Assert.Contains("const eigeneStunde = () => kollegium && !!ich.element", sd);
+        Assert.Contains("${stoff ? (eigeneStunde() ? '<span class=\"ok\"><i class=\"bi bi-check-circle-fill\"></i> Lehrstoffeintragung vorhanden</span>' : '<span>Lehrstoffeintragung vorhanden</span>')", sd);
     }
 
     private static string Wurzel()
