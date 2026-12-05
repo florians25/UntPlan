@@ -2144,11 +2144,9 @@ struct SchuelerSeite: View {
                     Image(systemName: "clock.arrow.circlepath")
                         .foregroundStyle(Color(hexWert: 0xF2B705))
                 } else if f != nil {
-                    Image(systemName: "clock")
-                        .foregroundStyle(Farben.entfallRand)
+                    Zeilensymbol(art: .uhr, farbe: Farben.entfallRand)
                 } else {
-                    Image(systemName: "checkmark.circle")
-                        .foregroundStyle(Farben.gruen)
+                    Zeilensymbol(art: .haken, farbe: Zeilensymbol.gruen)
                 }
             }
             // Vorlage: Statuskreis 24 pt (Mitte 30 pt), Strich wie die Symbole rechts
@@ -2185,9 +2183,7 @@ struct SchuelerSeite: View {
             WischKnopf {
                 abwesenheitenVon = s
             } label: {
-                Image(systemName: "clock")
-                    .font(.system(size: 24.3, weight: .regular))
-                    .foregroundStyle(Farben.tinte2)
+                Zeilensymbol(art: .uhr)
                     .frame(width: 30, height: 30)
             }
             .buttonStyle(.borderless)
@@ -2380,19 +2376,70 @@ struct BuchPlusSymbol: View {
     var vorhanden: Bool = false
 
     var body: some View {
-        Image(systemName: "book.closed")
-            .font(.system(size: 20, weight: .regular))
-            .foregroundStyle(Farben.tinte2)
-            .overlay(alignment: .bottomTrailing) {
-                if !vorhanden {
-                    Image(systemName: "plus.circle")
-                        .font(.system(size: 11, weight: .regular))
-                        .foregroundStyle(Farben.tinte2)
-                        .background(Circle().fill(Farben.blatt).padding(1))
-                        .offset(x: 4, y: 3)
-                }
-            }
+        Zeilensymbol(art: vorhanden ? .buch : .buchPlus)
             .frame(width: 30, height: 30)
+    }
+}
+
+/// Liniensymbole der Schülerzeile (eigene Zeichnung): Feld 24 × 24 pt, Strich 1,5 pt mit runden Enden.
+/// Gemessen in der Vorlage: Kreise 24 pt, Buch 22,6 × 24 pt, Uhr und Buch fast weiß, Haken gedecktes Grün.
+struct Zeilensymbol: View {
+    enum Art { case haken, uhr, buch, buchPlus }
+
+    let art: Art
+    var farbe: Color = Color(hell: 0x48606F, dunkel: 0xF3F4F6)
+    static let gruen = Color(hell: 0x007D64, dunkel: 0x5BBDA1)
+
+    var body: some View {
+        Zeilensymbolform(art: art)
+            .stroke(farbe, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            .frame(width: 24, height: 24)
+    }
+}
+
+struct Zeilensymbolform: Shape {
+    let art: Zeilensymbol.Art
+
+    func path(in rect: CGRect) -> Path {
+        let f = min(rect.width, rect.height) / 24
+        var p = Path()
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * f, y: rect.minY + y * f) }
+        func linie(_ punkte: [(CGFloat, CGFloat)]) {
+            guard let a = punkte.first else { return }
+            p.move(to: pt(a.0, a.1))
+            for q in punkte.dropFirst() { p.addLine(to: pt(q.0, q.1)) }
+        }
+        func kreis(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) {
+            p.addEllipse(in: CGRect(x: rect.minX + (x - r) * f, y: rect.minY + (y - r) * f, width: 2 * r * f, height: 2 * r * f))
+        }
+        switch art {
+        case .haken:
+            kreis(12, 12, 11.25)
+            linie([(6.2, 13.3), (9.6, 16.6), (17.8, 8.8)])
+        case .uhr:
+            kreis(12, 12, 11.25)
+            linie([(12, 7.0), (12, 12), (17.0, 17.0)])
+        case .buch, .buchPlus:
+            let plus = art == .buchPlus
+            // Rücken links, oben runde Ecke, rechts bis zum Plus (oder ganz hinunter)
+            p.move(to: pt(19.15, plus ? 7.75 : 21.2))
+            p.addLine(to: pt(19.15, 0.75))
+            p.addLine(to: pt(3.95, 0.75))
+            p.addQuadCurve(to: pt(1.45, 3.25), control: pt(1.45, 0.75))
+            p.addLine(to: pt(1.45, 21.25))
+            p.addQuadCurve(to: pt(3.45, 23.25), control: pt(1.45, 23.25))
+            p.addLine(to: pt(plus ? 9.55 : 19.15, 23.25))
+            // Seitenkante unten
+            p.move(to: pt(1.45, 21.0))
+            p.addQuadCurve(to: pt(3.45, 18.7), control: pt(1.45, 18.7))
+            p.addLine(to: pt(plus ? 7.1 : 19.15, 18.7))
+            if plus {
+                kreis(16.4, 17.25, 5.95)
+                linie([(16.4, 14.45), (16.4, 20.05)])
+                linie([(13.6, 17.25), (19.2, 17.25)])
+            }
+        }
+        return p
     }
 }
 

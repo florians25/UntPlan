@@ -481,14 +481,14 @@ struct Profilsymbolform: Shape {
             // Trichter mit Mundstück links, Griff und Schallzeichen rechts
             linie([(20.4, 2.9), (20.4, 20.1)])
             p.move(to: pt(20.4, 3.7))
-            p.addQuadCurve(to: pt(5.8, 8.6), control: pt(12.4, 7.6))
-            bogen(5.8, 11.6, 3, -90, 90, true)
-            p.addQuadCurve(to: pt(20.4, 19.3), control: pt(12.4, 15.4))
-            p.move(to: pt(8.4, 14.8))
-            p.addQuadCurve(to: pt(10.2, 20.4), control: pt(8.8, 18.6))
+            p.addQuadCurve(to: pt(4.0, 8.6), control: pt(11.6, 7.6))
+            bogen(4.0, 11.6, 3, -90, 90, true)
+            p.addQuadCurve(to: pt(20.4, 19.3), control: pt(11.6, 15.4))
+            p.move(to: pt(7.0, 14.9))
+            p.addQuadCurve(to: pt(8.8, 20.4), control: pt(7.4, 18.6))
             linie([(23.0, 9.8), (23.0, 13.4)])
         case .stern:
-            p.addRoundedRect(in: CGRect(origin: pt(1.0, 0.5), size: CGSize(width: 21.8 * f, height: 21.6 * f)),
+            p.addRoundedRect(in: CGRect(origin: pt(1.0, 0.1), size: CGSize(width: 21.8 * f, height: 22.4 * f)),
                              cornerSize: CGSize(width: 3.4 * f, height: 3.4 * f), style: .continuous)
             var ecken: [CGPoint] = []
             for i in 0..<10 {
@@ -500,7 +500,7 @@ struct Profilsymbolform: Shape {
             for e in ecken.dropFirst() { p.addLine(to: e) }
             p.closeSubpath()
         case .info:
-            p.addEllipse(in: CGRect(origin: pt(11.9 - 10.85, 10.9 - 10.85), size: CGSize(width: 21.7 * f, height: 21.7 * f)))
+            p.addEllipse(in: CGRect(origin: pt(11.9 - 11.2, 11.0 - 11.2), size: CGSize(width: 22.4 * f, height: 22.4 * f)))
             linie([(9.8, 9.0), (11.9, 9.0), (11.9, 16.6)])
             linie([(9.8, 16.6), (14.0, 16.6)])
         case .abmelden:

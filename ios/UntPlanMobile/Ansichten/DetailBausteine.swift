@@ -1099,9 +1099,6 @@ struct Listensymbol: View {
         // Kamera: Zeichenfläche 22 mit 1,35er-Linien
         case "SymbolOnline":
             return CGSize(width: 24.4, height: 24.4)
-        // Gruppe: 24 × 18 mit 1,5er-Linien
-        case "SymbolSchueler":
-            return CGSize(width: 24, height: 18)
         default:
             return CGSize(width: 24, height: 24)
         }
