@@ -265,14 +265,20 @@ struct Glasknopf<Inhalt: View>: View {
     }
 }
 
-/// Person mit Ab-/Auf-Pfeilen unten rechts (Profil wechseln) wie in der Vorlage.
+/// Person mit Auf-/Ab-Pfeilen unten rechts (Profil wechseln) wie in der Vorlage: eine Vektorgrafik (ProfilWechsel)
+/// mit durchgehend gleicher Strichstärke, die Pfeile (ab, auf) unten rechts neben der Schulter.
 struct KontoSymbol: View {
     var groesse: CGFloat = 26
 
     var body: some View {
-        // Tabler „user“ (Schulter rechts offen) mit „arrows-down-up“ unten rechts
-        Tablersymbol(name: "TablerPersonWechsel", faktor: groesse / 26)
+        Image("ProfilWechsel")
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: groesse, height: groesse)
             .foregroundStyle(Farben.gedaempft)
+            .offset(x: 1)
+            .accessibilityHidden(true)
     }
 }
 
@@ -835,8 +841,8 @@ struct Listenkarte: View {
         // Unterkante; Text ab 74,3 pt, Symbol mittig bei 44,5 pt; Ecken 8 pt
         HStack(alignment: .center, spacing: 0) {
             Group {
-                // Eigene Vektorsymbole (z. B. „TablerPruefung“ wie in den Stundendetails), sonst SF Symbols
-                if symbol.hasPrefix("Symbol") || symbol.hasPrefix("Tabler") {
+                // Eigene Vektorsymbole (z. B. „SymbolPruefung“ wie in den Stundendetails), sonst SF Symbols
+                if symbol.hasPrefix("Symbol") {
                     Listensymbol(name: symbol, groesse: 24, einpassen: true)
                 } else {
                     Image(systemName: symbol)
@@ -962,10 +968,12 @@ struct Abwesenheitskarte: View {
     }
 }
 
-/// Trichter wie im Kopf der Vorlage (Filter): Tabler „filter“, 22 pt.
+/// Trichter wie im Kopf der Vorlage (Filter): dieselbe Form wie `Trichter` (Meine Termine), die in der Vorlage auch im
+/// Kopf von „Meine Abwesenheiten“ steht.
 struct TrichterSymbol: View {
     var body: some View {
-        Tablersymbol(name: "TablerTrichter")
+        Trichter()
+            .accessibilityHidden(true)
     }
 }
 
@@ -1011,12 +1019,27 @@ extension View {
     }
 }
 
-/// Trichter (Filter) wie in der Vorlage 33da91d4 (3 px/pt): Tabler „filter“ im 24-pt-Feld, Linie 1,67 pt; gefüllt, solange ein
-/// Filter gesetzt ist.
+/// Trichter (Filter) wie in der Vorlage 33da91d4 (3 px/pt): 24-pt-Feld, Umriss 1,67 pt mit runden Ecken oben, schräge
+/// Seiten bis zum Hals bei 12,33 pt, links der Hals bis 22 pt, rechts kürzer und schräg zurück zur linken Seite.
 struct Trichter: View {
     var gefuellt = false
 
     var body: some View {
-        Tablersymbol(name: gefuellt ? "TablerTrichterVoll" : "TablerTrichter")
+        let form = Path { p in
+            p.move(to: CGPoint(x: 9.5, y: 22))
+            p.addLine(to: CGPoint(x: 9.5, y: 12.33))
+            p.addLine(to: CGPoint(x: 2.5, y: 4.4))
+            p.addQuadCurve(to: CGPoint(x: 4.6, y: 1.85), control: CGPoint(x: 1.2, y: 1.85))
+            p.addLine(to: CGPoint(x: 19.4, y: 1.85))
+            p.addQuadCurve(to: CGPoint(x: 21.5, y: 4.4), control: CGPoint(x: 22.8, y: 1.85))
+            p.addLine(to: CGPoint(x: 14.5, y: 12.33))
+            p.addLine(to: CGPoint(x: 14.5, y: 16.9))
+            p.addLine(to: CGPoint(x: 9.5, y: 20.8))
+        }
+        ZStack {
+            if gefuellt { form.fill() }
+            form.stroke(style: StrokeStyle(lineWidth: 1.67, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: 24, height: 24)
     }
 }

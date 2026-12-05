@@ -831,32 +831,32 @@ private struct StundendetailSeite: View {
             }
             // Prüfung: eigene Zeile direkt nach „Findet online statt“ mit dem Namen der Prüfung als Untertitel
             if karte.istPruefung && !karte.istEntfall {
-                link(.pruefung, Detailzeile(symbol: "TablerPruefung", titel: "Prüfung", untertitel: pruefungsName))
+                link(.pruefung, Detailzeile(symbol: "SymbolPruefung", titel: "Prüfung", untertitel: pruefungsName))
             }
             if kollegium && daten.raumAenderbar && !istVeranstaltung {
                 RaumZeile(raeume: daten.aktuelleRaeume, ziel: $raumZiel)
             }
             if istVeranstaltung {
                 if !veranstaltungsInfo.isEmpty {
-                    link(.info, Detailzeile(symbol: "TablerInfo", titel: "Information zur Stunde", untertitel: veranstaltungsInfo))
+                    link(.info, Detailzeile(symbol: "SymbolInfo", titel: "Information zur Stunde", untertitel: veranstaltungsInfo))
                 }
             } else if !detailText.isEmpty {
                 // Information zur Stunde mit dem Info-Zeichen (info.svg), Vertretungstext mit dem Notizblatt; bloße
                 // Art-Bezeichnungen wie „Sondereinsatz“ erscheinen nicht; Zusatzstunde: Plakette
                 // „Zusätzl. Unterrichtsstunde“ im Kopf, dazu nur ein manuell eingegebener Vertretungstext
-                link(.text, Detailzeile(symbol: textTitel == "Information zur Stunde" ? "TablerInfo" : "TablerText",
+                link(.text, Detailzeile(symbol: textTitel == "Information zur Stunde" ? "SymbolInfo" : "SymbolNotiz",
                                         titel: textTitel, untertitel: detailText))
             }
             if !istVeranstaltung && !detailText.isEmpty && karte.zusaetzlich && !(karte.fachAlt ?? "").isEmpty
                 && textTitel != "Information zur Stunde" {
                 // Fachänderung (zusätzliche Unterrichtsstunde mit neuem Fach) wie in der Vorlage: der Text zusätzlich als Information
-                link(.text, Detailzeile(symbol: "TablerInfo", titel: "Information zur Stunde", untertitel: detailText))
+                link(.text, Detailzeile(symbol: "SymbolInfo", titel: "Information zur Stunde", untertitel: detailText))
             }
             if mitUnterricht && (kollegium || !(daten.eintrag?.thema ?? "").isEmpty) {
                 let thema = daten.eintrag?.thema ?? ""
                 // Einzelstunde ohne eigenen Lehrstoff: der Lehrstoff des ganzen Blocks gilt (grau, nur lesend)
                 let geerbt = daten.geerbterEintrag?.thema ?? ""
-                link(.lehrstoff, Detailzeile(symbol: "TablerText", titel: "Lehrstoff",
+                link(.lehrstoff, Detailzeile(symbol: "SymbolLehrstoff", titel: "Lehrstoff",
                                              untertitel: thema.isEmpty && !geerbt.isEmpty ? "Block: \(geerbt)" : thema) {
                     // Haken „eingetragen“ nur in eigenen Stunden der angemeldeten Lehrkraft
                     if !thema.isEmpty && eigeneStunde {
@@ -880,19 +880,19 @@ private struct StundendetailSeite: View {
                 })
             }
             if mitUnterricht || istVeranstaltung {
-                link(.hausaufgaben, Detailzeile(symbol: "TablerHausaufgabe", titel: "Hausaufgaben",
+                link(.hausaufgaben, Detailzeile(symbol: "SymbolHausaufgaben", titel: "Hausaufgaben",
                                                 zahl: daten.hausaufgabenAnzahl))
             }
             if kollegium && !daten.klassen.isEmpty && !istVeranstaltung {
-                link(.klassenbuch, Detailzeile(symbol: "TablerBuch", titel: "Klassenbucheinträge",
+                link(.klassenbuch, Detailzeile(symbol: "SymbolKlassenbuch", titel: "Klassenbucheinträge",
                                                zahl: daten.geladen ? daten.vermerke.count : nil))
             }
             if (kollegium && mitUnterricht) || !daten.notizSchueler.isEmpty {
-                link(.notizSchueler, Detailzeile(symbol: "TablerText", titel: "Notizen für Schüler*innen", untertitel: daten.notizSchueler))
+                link(.notizSchueler, Detailzeile(symbol: "SymbolNotiz", titel: "Notizen für Schüler*innen", untertitel: daten.notizSchueler))
             }
             // Notizen für Lehrkräfte sehen (und bearbeiten) nur Lehrkräfte
             if kollegium && (mitUnterricht || !daten.notizLehrer.isEmpty) {
-                link(.notizLehrer, Detailzeile(symbol: "TablerText", titel: "Notizen für Lehrkräfte", untertitel: daten.notizLehrer))
+                link(.notizLehrer, Detailzeile(symbol: "SymbolNotiz", titel: "Notizen für Lehrkräfte", untertitel: daten.notizLehrer))
             }
         }
     }
@@ -924,7 +924,7 @@ private struct StundendetailSeite: View {
 
     /// „Findet online statt“ – speicherbar für Lehrkräfte mit Schreibrecht (optimistisch, bei Fehler zurück).
     private var onlineZeile: some View {
-        Detailzeile(symbol: "TablerOnline", titel: "Findet online statt", pfeil: false) {
+        Detailzeile(symbol: "SymbolOnline", titel: "Findet online statt", pfeil: false) {
             Toggle("Findet online statt", isOn: Binding(
                 get: { daten.istOnline },
                 set: { neu in
@@ -937,7 +937,7 @@ private struct StundendetailSeite: View {
                     }
                 }))
                 .labelsHidden()
-                .tint(Farben.gruen)
+                .tint(Farben.schalter)
                 .disabled(!daten.darf || !daten.geladen)
         }
     }
@@ -949,7 +949,7 @@ private struct StundendetailSeite: View {
             Button {
                 oeffneURL(url)
             } label: {
-                Detailzeile(symbol: "TablerOnline", titel: "Online-Unterricht beitreten", untertitel: url.host ?? daten.onlineLink) {
+                Detailzeile(symbol: "SymbolOnline", titel: "Online-Unterricht beitreten", untertitel: url.host ?? daten.onlineLink) {
                     Image(systemName: "arrow.up.right.square")
                         .font(.system(size: 20, weight: .light))
                         .foregroundStyle(Farben.gruen)
@@ -959,7 +959,7 @@ private struct StundendetailSeite: View {
             .buttonStyle(OhneTippStil())
             .accessibilityHint("Öffnet den Link zum Online-Unterricht")
         } else {
-            Detailzeile(symbol: "TablerOnline", titel: "Findet online statt", untertitel: "Noch kein Link hinterlegt", pfeil: false)
+            Detailzeile(symbol: "SymbolOnline", titel: "Findet online statt", untertitel: "Noch kein Link hinterlegt", pfeil: false)
         }
     }
 

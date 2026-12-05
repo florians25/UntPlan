@@ -65,6 +65,8 @@ enum Farben {
     static let knopfSymbolAus = Color(hell: 0xB0B0B1, dunkel: 0x5C5C60)
     /// Oranger Haken im Glasknopf „Sichern“, sobald gesichert werden kann (Vorlagen fbcdb9e9 hell #fe6033, f32d5ffe dunkel #ff6d41)
     static let hakenAktiv = Color(hell: 0xFE6033, dunkel: 0xFF6D41)
+    /// Eingeschaltete Schalter (z. B. „Findet online statt“): Orange wie der aktive Haken
+    static let schalter = Color(hell: 0xFE6033, dunkel: 0xFF6D41)
     /// Filter-Pills der Hausaufgaben (Vorlagen 4dd89173 hell, ffb86f46 dunkel)
     static let filterFlaeche = Color(hell: 0x323C45, dunkel: 0xDBDEE4)
     static let filterRand = Color(hell: 0x5E7382, dunkel: 0x818F9C)

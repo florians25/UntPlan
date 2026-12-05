@@ -316,7 +316,7 @@ struct AbwesenheitsfilterView: View {
                     .font(.system(size: 17))
                     .foregroundStyle(Farben.tinte)
             }
-            .tint(Farben.gruen)
+            .tint(Farben.schalter)
             .frame(height: 68)
             Filterlinie()
             if kinder.count > 1 {

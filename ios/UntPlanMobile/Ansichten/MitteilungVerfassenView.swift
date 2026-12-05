@@ -339,7 +339,8 @@ struct MitteilungVerfassenView: View {
                 }
                 .scrollIndicators(.hidden)
                 .allowsHitTesting(empfaenger.count > 3)
-                Tablersymbol(name: "TablerWeiterGross")
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 22, weight: .light))
                     .foregroundStyle(Color(hell: 0x48606F, dunkel: 0xC7CBD3))
             }
             .padding(.leading, 16.2)
