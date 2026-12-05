@@ -61,7 +61,8 @@ export function gekuerzt(liste, max = 3, entfall = false, lehrkraft = false) {
   const l = liste || [];
   // gekürzt: „…“ zeigt beim Überfahren die vollständige Liste (grauer Hover)
   return l.length <= max + 1 ? werte(l, entfall, lehrkraft)
-    : `${werte(l.slice(0, max), entfall, lehrkraft)}${KOMMA}<span class="mehr" data-hover="${e(kuerzelListe(l).join(', '))}" data-hover-art="grau">…</span>`;
+    // „…“ im grünen Label nur, wenn unter den ausgeblendeten Werten eine Änderung ist; sonst ohne Label (nie ein weißes Label)
+    : `${werte(l.slice(0, max), entfall, lehrkraft)}${KOMMA}<span class="mehr${!entfall && l.slice(max).some(w => w.alt || w.neu) ? ' lbl' : ''}" data-hover="${e(kuerzelListe(l).join(', '))}" data-hover-art="grau">…</span>`;
 }
 
 const kuerzelListe = l => (l || []).map(w => w.k || w.alt).filter(Boolean);

@@ -1031,6 +1031,7 @@ html:not(.is-mac) .std.entfall :is(.z1, .z2, .zt) {
 /* ------------------------------------------------------------------ Ergänzungen */
 
 .std .mehr { color: var(--u-grau); font-weight: 600; }
+.std .mehr.lbl { color: #fff; }
 .nav-tabs .nav-link .bi { font-size: 1rem; }
 .u-raster-2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1rem; }
 .u-einstellungen { max-width: 760px; }
