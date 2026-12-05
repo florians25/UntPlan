@@ -150,7 +150,10 @@ struct SchuelerAuswahlView: View {
     var body: some View {
         DetailSeitenRahmen(titel: "Schüler*innen", untertitel: "\(gewaehlt.count) ausgewählt") {
             VStack(spacing: 0) {
-                Suchleiste(text: $suche, platzhalter: "Suchen")
+                GlasSuchfeld(text: $suche, platzhalter: "Suchen", fuellung: Rundknopf.fuellung)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 2)
+                    .padding(.bottom, 10)
                 List(treffer) { s in
                     Button {
                         if gewaehlt.contains(s.id) { gewaehlt.remove(s.id) } else { gewaehlt.insert(s.id) }
@@ -361,8 +364,10 @@ struct SchuelerAbwesenheitenView: View {
                     }
                 }
                 .scrollIndicators(.hidden)
-                Suchleiste(text: $suche, platzhalter: "Suchen")
-                    .padding(.bottom, 6)
+                GlasSuchfeld(text: $suche, platzhalter: "Suchen", fuellung: Rundknopf.fuellung)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 10)
             }
         } rechts: {
             Button {

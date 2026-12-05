@@ -225,9 +225,10 @@ struct GlasTabLeiste: View {
         .background {
             if aktiv {
                 Capsule()
-                    .fill(Color(hell: 0xDCDFE4, dunkel: 0xFFFFFF, deckkraftHell: 1, deckkraftDunkel: 0.18))
+                    // Vorlagen (dunkel): der aktive Reiter ist DUNKLER als die Leiste (#0A0A0A über Schwarz)
+                    .fill(Color(hell: 0xDCDFE4, dunkel: 0x000000, deckkraftHell: 1, deckkraftDunkel: 0.65))
                     .overlay {
-                        Capsule().strokeBorder(Color(hell: 0xFFFFFF, dunkel: 0xFFFFFF, deckkraftHell: 0.7, deckkraftDunkel: 0.12), lineWidth: 0.5)
+                        Capsule().strokeBorder(Color(hell: 0xFFFFFF, dunkel: 0xFFFFFF, deckkraftHell: 0.7, deckkraftDunkel: 0), lineWidth: 0.5)
                     }
                     .padding(.vertical, 4)
                     .padding(.horizontal, -5)

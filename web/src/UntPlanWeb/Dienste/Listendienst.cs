@@ -138,7 +138,7 @@ public sealed class Listendienst
         foreach (var t in s.Paket.Termine.Where(t => t.Art == "klausur" && DateOnly.TryParse(t.Von, out var d) && d >= von && d <= bis && Passt(t.Klassen, t.Lehrer)
                                                      && !Rueckmeldungsdienst.Geloescht(t, weg, s.Paket.Termine)))
             res.Add(new Pruefung(t.Von, t.StundeVon, Math.Max(t.StundeVon, t.StundeBis), Beginn(t.StundeVon), Ende(Math.Max(t.StundeVon, t.StundeBis)), t.Titel,
-                t.Klassen, t.Lehrer, t.Raeume, "geplant", "") { Art = PruefungsArt(t.Titel, "") , Fach = FachAus(s, t.Titel) });
+                t.Klassen, t.Lehrer, t.Raeume, "geplant", t.Text) { Art = PruefungsArt(t.Titel, t.Text), Fach = FachAus(s, t.Titel) });
         foreach (var m in offeneKlausuren)
         {
             if (!DateOnly.TryParse(m.Von, out var d) || d < von || d > bis) continue;

@@ -220,6 +220,36 @@ jobs:
             curl -s -c $SC -b $SC -H 'X-UntPlanWeb: 1' -H 'Content-Type: application/json' -d '{"login":"schueler1","passwort":"Schueler1234!x"}' $S/anmelden > /dev/null
             curl -s -b $SC -X POST -H 'X-UntPlanWeb: 1' $S/mitteilungen/$MID/gelesen; echo
           fi
+          # Mehrere Mitteilungen an die Erziehungsberechtigten der 6a (erfundene Inhalte): gemeinsame Karte der Liste und
+          # Detail mit dem Antwortknopf unten rechts; die älteste mit PDF-Anhang (Büroklammer)
+          ZIEL=$(curl -s -b $B -H 'X-UntPlanWeb: 1' $S/mitteilungen/empfaenger | python3 -c '
+          import json, sys
+          ids = [e.get("id", "") for e in json.load(sys.stdin)]
+          for k in ["eltern:6a", "gruppe:eltern"]:
+              if k in ids: print(k); sys.exit()
+          print(next((i for i in ids if i.startswith("benutzer:")), ""))' || true)
+          echo "Ziel Eltern: $ZIEL"
+          EID=$(curl -s -b $B -H 'X-UntPlanWeb: 1' -H 'Content-Type: application/json' \
+            -d "{\"empfaenger\":[\"$ZIEL\"],\"betreff\":\"Einladung zum Elternabend\",\"text\":\"Liebe Eltern, im Anhang finden Sie die Einladung zum Elternabend der Klasse 6a mit der Tagesordnung.\",\"wichtig\":false}" \
+            $S/mitteilungen/entwurf | python3 -c 'import json,sys; print(json.load(sys.stdin).get("id",""))' || true)
+          printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Root 1 0 R>>\n%%%%EOF\n' > $RUNNER_TEMP/Einladung_Elternabend.pdf
+          curl -s -b $B -H 'X-UntPlanWeb: 1' -F "datei=@$RUNNER_TEMP/Einladung_Elternabend.pdf;type=application/pdf" $S/mitteilungen/$EID/anhaenge; echo
+          curl -s -b $B -X POST -H 'X-UntPlanWeb: 1' $S/mitteilungen/$EID/senden; echo
+          sleep 1
+          for z in "Wandertag am Freitag|Liebe Eltern, am Freitag findet unser Wandertag statt. Bitte geben Sie Ihrem Kind festes Schuhwerk und ausreichend zu trinken mit." \
+                   "Sprechstunde verlegt|Liebe Eltern, meine Sprechstunde findet in dieser Woche ausnahmsweise am Mittwoch in der 4. Stunde statt."; do
+            IFS='|' read -r betreff text <<< "$z"
+            curl -s -b $B -H 'X-UntPlanWeb: 1' -H 'Content-Type: application/json' \
+              -d "{\"empfaenger\":[\"$ZIEL\"],\"betreff\":\"$betreff\",\"text\":\"$text\",\"wichtig\":false}" $S/mitteilungen; echo
+            sleep 1
+          done
+          # Wie in der Vorlage gelesen (und kein Zähler an der Tab-Leiste der übrigen Elternfotos)
+          EC=$RUNNER_TEMP/eltern.cookies
+          curl -s -c $EC -b $EC -H 'X-UntPlanWeb: 1' -H 'Content-Type: application/json' -d '{"login":"eltern1","passwort":"Eltern1234!x"}' $S/anmelden > /dev/null
+          for id in $(curl -s -b $EC -H 'X-UntPlanWeb: 1' $S/mitteilungen | python3 -c 'import json,sys; print(" ".join(str(m["id"]) for m in json.load(sys.stdin)))' || true); do
+            curl -s -b $EC -X POST -H 'X-UntPlanWeb: 1' $S/mitteilungen/$id/gelesen > /dev/null
+          done
+          echo "Mitteilungen der Eltern: $(curl -s -b $EC -H 'X-UntPlanWeb: 1' $S/mitteilungen | head -c 600)"
           # Stunde für die Schülerliste: ab Donnerstag die 3. Stunde (D 6a, ohne Abwesenheiten), sonst Montag 2. Stunde
           if [ "$(date +%u)" -ge 4 ]; then echo "SL_TAG=$DO" >> $GITHUB_ENV; echo "SL_STUNDE=3" >> $GITHUB_ENV
           else echo "SL_TAG=$MO" >> $GITHUB_ENV; echo "SL_STUNDE=2" >> $GITHUB_ENV; fi
@@ -301,6 +331,10 @@ jobs:
           foto 23_Schueler_kontrolliert -uiLogin bec -uiPasswort Lehrer1234!x -uiDatum $SL_TAG -uiStunde $SL_STUNDE -uiAnsicht details -uiSeite schueler -uiKontrolle 1
           foto 24_Stundendetails_Pruefung -uiLogin bec -uiPasswort Lehrer1234!x -uiPlan klasse:6a -uiDatum $MI -uiStunde 3 -uiAnsicht details
           foto 25_Pruefung -uiLogin bec -uiPasswort Lehrer1234!x -uiPlan klasse:6a -uiDatum $MI -uiStunde 3 -uiAnsicht details -uiSeite pruefung
+          # Mehrere Mitteilungen (gemeinsame Karte), Detail mit Antwortknopf, Schülerliste mit abwesender Person (Montag)
+          foto 26_Mitteilungen_mehrere $EL -uiAnsicht mitteilungen
+          foto 27_Mitteilung_Detail $EL -uiAnsicht mitteilung
+          foto 28_Schueler_Abwesend -uiLogin bec -uiPasswort Lehrer1234!x -uiDatum $MO -uiStunde 2 -uiAnsicht details -uiSeite schueler
           ls -la fotos
 
       # Volle Auflösung (1206 × 2622, PNG wie aufgenommen) – für den Abgleich mit den Vorlagen im Maßstab 3 px/pt
@@ -329,7 +363,18 @@ jobs:
       - name: Bilder ins Protokoll (3)
         if: always()
         run: |
-          for f in $(ls fotos/*.png | tail -n +17); do
+          for f in $(ls fotos/*.png | sed -n 17,22p); do
+            n=$(basename "$f")
+            echo "BILD-ANFANG $n"
+            base64 -i "$f" | tr -d '\n' | fold -w 4000 | sed 's/^/B64 /'
+            echo
+            echo "BILD-ENDE $n"
+          done
+
+      - name: Bilder ins Protokoll (4)
+        if: always()
+        run: |
+          for f in $(ls fotos/*.png | tail -n +23); do
             n=$(basename "$f")
             echo "BILD-ANFANG $n"
             base64 -i "$f" | tr -d '\n' | fold -w 4000 | sed 's/^/B64 /'

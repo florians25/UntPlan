@@ -3,7 +3,7 @@
 Aufruf:
     python3 ios/Gestaltung/vergleich.py VORLAGEN_ORDNER FOTO_ORDNER AUSGABE_ORDNER [--massstab 1.5] [--nur 2_mitteilungen ...]
 
-VORLAGEN_ORDNER enthält die Vorlagen (z. B. 2_mitteilungen.png; nicht im Repository), FOTO_ORDNER die Fotos aus dem Artefakt
+VORLAGEN_ORDNER enthält die Vorlagen (z. B. 2_mitteilungen.png oder .jpg; nicht im Repository), FOTO_ORDNER die Fotos aus dem Artefakt
 „Bildschirmfotos-iOS“ des Workflows ios.yml (z. B. 14_Mitteilungen.png). Beide werden auf dieselbe Breite in Punkten
 gebracht (iPhone 16 Pro und 17 Pro: 402 × 874 pt, 3 px/pt) und je Paar entstehen in AUSGABE_ORDNER:
     <vorlage>_nebeneinander.png  Vorlage | App | Differenz (hell = Abweichung)
@@ -39,6 +39,7 @@ ZUORDNUNG = {
     "11_meine_termine": "05_Meine_Termine",
     "12_pruefung_sheet": "25_Pruefung",
     "13_stundendetail_pruefung": "24_Stundendetails_Pruefung",
+    "14_mitteilungen_mehrere": "26_Mitteilungen_mehrere",
 }
 
 # Benannte Bereiche (x0, y0, x1, y1 in pt) für Farbmittelwerte; „*“ gilt für alle Paare
@@ -62,6 +63,8 @@ BEREICHE = {
     "11_meine_termine": {"Suchfeld": (200, 130, 330, 148), "Karte": (200, 360, 350, 370)},
     "12_pruefung_sheet": {"Blatt": (150, 400, 250, 600), "Linie": (60, 222.2, 340, 222.8)},
     "13_stundendetail_pruefung": {"Blatt": (150, 820, 250, 860), "Linie": (60, 288.3, 340, 288.9), "Pille": (205, 550, 210, 560)},
+    "14_mitteilungen_mehrere": {"Suchfeld": (300, 130, 330, 148), "Karte": (24, 300, 40, 310), "Trennlinie": (200, 317.4, 300, 318.0),
+                                "Avatar": (52, 255, 56, 259)},
 }
 
 # Spalten (pt) für die Kantensuche
@@ -290,6 +293,8 @@ def main():
         if a.nur and name not in a.nur:
             continue
         pv = os.path.join(a.vorlagen, name + ".png")
+        if not os.path.exists(pv) and os.path.exists(os.path.join(a.vorlagen, name + ".jpg")):
+            pv = os.path.join(a.vorlagen, name + ".jpg")
         pf = os.path.join(a.fotos, foto + ".png")
         if not os.path.exists(pv) or not os.path.exists(pf):
             print(f"{name}: übersprungen (fehlt: {'Vorlage' if not os.path.exists(pv) else foto + '.png'})")

@@ -773,7 +773,6 @@ struct MeineTermineView: View {
     @State private var laedt = false
     @State private var art = ""
     @State private var suche = ""
-    @FocusState private var sucheFokus: Bool
 
     private var rand: CGFloat { groessenklasse == .compact ? 16 : 18 }
 
@@ -875,40 +874,9 @@ struct MeineTermineView: View {
         .accessibilityLabel("Filter")
     }
 
-    /// Suchkapsel wie in den Mitteilungen: 44 pt, Lupe 14 pt vom Rand, Platzhalter „Suchen“ (17 pt, grau).
+    /// Suchkapsel wie in den Mitteilungen (Liquid Glass): 44 pt, Lupe 14 pt vom Rand, Platzhalter „Suchen“ (17 pt, grau).
     private var suchfeld: some View {
-        HStack(spacing: 0) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 19, weight: .regular))
-                .foregroundStyle(Farben.tinte)
-                .frame(width: 18)
-                .padding(.trailing, 9.3)
-                .accessibilityHidden(true)
-            TextField("", text: $suche, prompt: Text("Suchen").foregroundStyle(MitteilungenView.platzhalterFarbe))
-                .font(.system(size: 17))
-                .foregroundStyle(Farben.tinte)
-                .tint(Farben.akzent)
-                .focused($sucheFokus)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-                .accessibilityLabel("Termine durchsuchen")
-            if !suche.isEmpty {
-                Button {
-                    suche = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 17))
-                        .foregroundStyle(MitteilungenView.platzhalterFarbe)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Suche leeren")
-            }
-        }
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, minHeight: Detailmass.knopf, maxHeight: Detailmass.knopf)
-        .liquidGlas(Capsule())
-        .contentShape(Capsule())
-        .onTapGesture { sucheFokus = true }
+        GlasSuchfeld(text: $suche, platzhalter: "Suchen")
     }
 
     private var leertext: String {
@@ -953,9 +921,7 @@ struct MeineTermineView: View {
     private func zeilen(_ t: MeinTermin) -> [Listenkartenzeile] {
         var z: [Listenkartenzeile] = []
         let kopf = ueberschrift(t)
-        // Vorlage: unter dem Fach die Lehrkraft (Kürzel)
-        let lehrer = t.lehrer.filter { !$0.isEmpty }
-        if !lehrer.isEmpty { z.append(Listenkartenzeile(text: lehrer.joined(separator: ", "))) }
+        // Vorlage: unter „Fach (Kürzel)“ der Name der Prüfung (kurz, z. B. „PK“), dann das Thema, die Klassen und der Raum
         if t.istPruefung && !t.fach.isEmpty && !t.titel.isEmpty && t.titel != kopf {
             z.append(Listenkartenzeile(text: t.titel))
         }

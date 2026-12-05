@@ -415,7 +415,7 @@ enum Startsteuerung {
     static var login: String? { wert("uiLogin") }
     static var passwort: String? { wert("uiPasswort") }
     /// woche (Standard), tag, details, aufsicht, termine, abwesenheiten, filter, startzeitraum, klassenabwesenheiten,
-    /// mitteilungen, verfassen, profil, passwort
+    /// mitteilungen, mitteilung (Detail der ersten Mitteilung mit Anhang), verfassen, profil, passwort
     static var ansicht: String? { wert("uiAnsicht")?.lowercased() }
     /// Angezeigter Tag (yyyy-MM-dd)
     static var datum: Date? { wert("uiDatum").flatMap { Datumsformat.datum($0) } }
@@ -458,7 +458,7 @@ enum Startsteuerung {
     static var reiter: AppReiter {
         switch ansicht {
         case "termine", "abwesenheiten", "filter", "startzeitraum", "klassenabwesenheiten", "start": return .start
-        case "mitteilungen", "verfassen": return .mitteilungen
+        case "mitteilungen", "mitteilung", "verfassen": return .mitteilungen
         case "profil", "passwort": return .profil
         default: return .stundenplan
         }

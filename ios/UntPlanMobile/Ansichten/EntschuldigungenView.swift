@@ -657,8 +657,10 @@ struct EntschuldigungenView: View {
             if auswahlModus {
                 auswahlLeiste
             } else {
-                Suchleiste(text: $suche, platzhalter: "Suchen")
-                    .padding(.bottom, 6)
+                GlasSuchfeld(text: $suche, platzhalter: "Suchen", fuellung: Rundknopf.fuellung)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 10)
             }
         }
         .background(Farben.blatt.ignoresSafeArea())
@@ -1113,7 +1115,6 @@ struct KlassenleitungAbwesenheitenView: View {
     @Environment(\.horizontalSizeClass) private var groessenklasse
     @Environment(\.dismiss) private var zurueck
     @Environment(\.isPresented) private var eingeblendet
-    @FocusState private var sucheFokus: Bool
     @State private var abwesenheiten: [EntschuldigungsAbwesenheit]? = nil
     @State private var fehler: String? = nil
     @State private var suche = ""
@@ -1139,7 +1140,7 @@ struct KlassenleitungAbwesenheitenView: View {
     var body: some View {
         VStack(spacing: 0) {
             // Kopf, Suche und Filter auf einer Fläche wie Mitteilungen und Stundenplan
-            VStack(spacing: 16) {
+            VStack(spacing: 10.3) {
                 kopf
                 suchfeld
             }
@@ -1257,44 +1258,10 @@ struct KlassenleitungAbwesenheitenView: View {
         .accessibilityLabel("Filter")
     }
 
-    /// Suchfeld im Stil der Vorlage „Passwort ändern“: Beschriftung „SUCHE“, dunkel gefülltes Feld mit Lupe.
+    /// Suchfeld wie bei den Mitteilungen: Liquid-Glass-Kapsel 44 pt, 16 pt vom Rand, 10,3 pt unter den Kopfknöpfen.
     private var suchfeld: some View {
-        Vorlagenfeldrahmen(titel: "Suche", aktiv: sucheFokus) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 16, weight: .regular))
-                    .foregroundStyle(Farben.abwSymbol)
-                    .accessibilityHidden(true)
-                TextField("", text: $suche, prompt: Text("Name, Klasse oder Grund").foregroundStyle(Farben.abwSymbol))
-                    .font(.system(size: 17))
-                    .foregroundStyle(Farben.tinte)
-                    .tint(PasswortView.orange)
-                    .focused($sucheFokus)
-                    .submitLabel(.search)
-                    .autocorrectionDisabled()
-                    .accessibilityLabel("Suche")
-                if !suche.isEmpty {
-                    Button {
-                        suche = ""
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(Color(hexWert: 0x10171D))
-                            .frame(width: 17, height: 17)
-                            .background(Vorlagenfeldrahmen<EmptyView>.rand, in: Circle())
-                            .frame(width: 30, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Suche leeren")
-                }
-            }
-            .padding(.leading, 12)
-            .padding(.trailing, 3)
-            .contentShape(Rectangle())
-            .onTapGesture { sucheFokus = true }
-        }
-        .padding(.horizontal, 16)
+        GlasSuchfeld(text: $suche, platzhalter: "Name, Klasse oder Grund")
+            .padding(.horizontal, 16)
     }
 
     // MARK: Liste

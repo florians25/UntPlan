@@ -481,25 +481,39 @@ struct Rundknopf: View {
     }
 
     private func glas<V: View>(_ inhalt: V) -> some View {
-        inhalt.liquidGlas(Circle())
+        inhalt.liquidGlas(Circle(), fuellung: Self.fuellung)
     }
+
+    /// Vorlage (Blattköpfe, dunkel): Knopfmitte #3A3A3D auf dem Blatt #1C1C1E; hell reines Glas.
+    static let fuellung = Color(hell: 0xFFFFFF, dunkel: 0x3A3A3D, deckkraftHell: 0, deckkraftDunkel: 1)
 }
 
 /// Liquid Glass für Knöpfe in Kopfzeilen (Kreis bzw. Kapsel): ab iOS 26 echtes, interaktives Glas, davor ein
 /// Milchglas-Feld (ultraThinMaterial) mit feinem hellen Rand und weichem Schatten.
 struct Liquidglas<Form: InsettableShape>: ViewModifier {
     let form: Form
+    /// Fläche im Glas (Vorlage: Knöpfe der Blattköpfe dunkel #3A3A3D statt durchsichtig); nil = reines Glas
+    var fuellung: Color? = nil
 
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            content.glassEffect(.regular.interactive(), in: form)
+            gefuellt(content).glassEffect(.regular.interactive(), in: form)
         } else {
-            milchglas(content)
+            milchglas(gefuellt(content))
         }
         #else
-        milchglas(content)
+        milchglas(gefuellt(content))
         #endif
+    }
+
+    @ViewBuilder
+    private func gefuellt<V: View>(_ inhalt: V) -> some View {
+        if let fuellung {
+            inhalt.background(form.fill(fuellung))
+        } else {
+            inhalt
+        }
     }
 
     private func milchglas<V: View>(_ inhalt: V) -> some View {
@@ -518,8 +532,8 @@ struct Liquidglas<Form: InsettableShape>: ViewModifier {
 
 extension View {
     /// Liquid Glass (ab iOS 26) bzw. Milchglas mit feinem Rand – wie die runden Knöpfe der Kopfzeilen.
-    func liquidGlas<Form: InsettableShape>(_ form: Form) -> some View {
-        modifier(Liquidglas(form: form))
+    func liquidGlas<Form: InsettableShape>(_ form: Form, fuellung: Color? = nil) -> some View {
+        modifier(Liquidglas(form: form, fuellung: fuellung))
     }
 }
 
@@ -1085,9 +1099,6 @@ struct Listensymbol: View {
         // Kamera: Zeichenfläche 22 mit 1,35er-Linien
         case "SymbolOnline":
             return CGSize(width: 24.4, height: 24.4)
-        // Gruppe: 24 × 18 mit 1,5er-Linien
-        case "SymbolSchueler":
-            return CGSize(width: 24, height: 18)
         default:
             return CGSize(width: 24, height: 24)
         }
