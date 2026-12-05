@@ -576,37 +576,19 @@ private struct StundendetailSeite: View {
     }
 
     private var textTitel: String {
-        karte.keineVertretung || karte.status == "regulaer" ? "Information zur Stunde" : "Vertretungstext"
+        // Prüfung (Vorlage): der Text des Planers steht als „Information zur Stunde“ unter der Zeile „Prüfung“
+        karte.keineVertretung || karte.status == "regulaer" || karte.istPruefung ? "Information zur Stunde" : "Vertretungstext"
     }
 
     /// Infotext einer Veranstaltung (Zeile „Information zur Stunde“) – nur hier steht die Bezeichnung der Veranstaltung.
     private var veranstaltungsInfo: String { Kachelbau.veranstaltungsInfo(karte) }
 
-    /// Untertitel der Zeile „Prüfung“ (Vorlage 140: das Fach, sonst Text bzw. Art).
-    private var pruefungsUntertitel: String {
-        if !karte.fach.isEmpty { return karte.fach }
+    /// Name der Prüfung (Untertitel der Zeile „Prüfung“ und Feld „NAME“ im Blatt); ältere Server ohne Namen: Bezeichnung bzw. Fach.
+    private var pruefungsName: String {
         if !karte.pruefung.isEmpty { return karte.pruefung }
-        if !karte.anzeigeText.isEmpty { return karte.anzeigeText }
+        if !karte.pruefungDetails.isEmpty { return karte.pruefungDetails }
+        if !karte.fach.isEmpty { return karte.fach }
         return karte.anzeigeArt
-    }
-
-    /// Angaben zur Prüfung für die Unterseite „Prüfung“.
-    private var pruefungsText: String {
-        var zeilen: [String] = []
-        // Name und Angaben der Prüfung (vom Server, „Klausur“ nur einmal); ältere Server: die Art
-        let name = !karte.pruefungDetails.isEmpty ? karte.pruefungDetails : !karte.pruefung.isEmpty ? karte.pruefung : karte.anzeigeArt
-        zeilen.append(name.isEmpty ? "Prüfung" : name)
-        let fach = karte.fachName.isEmpty ? karte.fach : (karte.fach.isEmpty ? karte.fachName : "\(karte.fachName) (\(karte.fach))")
-        if !fach.isEmpty { zeilen.append("Fach: \(fach)") }
-        let klassen = ohneDoppelte(karte.klassen.map { $0.k.isEmpty ? ($0.alt ?? "") : $0.k })
-        if !klassen.isEmpty { zeilen.append((klassen.count == 1 ? "Klasse: " : "Klassen: ") + klassen.joined(separator: ", ")) }
-        let raeume = ohneDoppelte(daten.aktuelleRaeume.map(\.k))
-        if !raeume.isEmpty { zeilen.append((raeume.count == 1 ? "Raum: " : "Räume: ") + raeume.joined(separator: ", ")) }
-        let lehrer = ohneDoppelte(karte.lehrer.map(\.k))
-        if !lehrer.isEmpty { zeilen.append("Lehrkraft: " + lehrer.joined(separator: ", ")) }
-        zeilen.append("Zeit: \(stundentext)" + (karte.beginn.isEmpty ? "" : ", \(karte.beginn) - \(karte.ende)"))
-        if !karte.anzeigeText.isEmpty && karte.anzeigeText != name { zeilen.append("\n" + karte.anzeigeText) }
-        return zeilen.joined(separator: "\n")
     }
 
     private var stundentext: String {
@@ -822,9 +804,9 @@ private struct StundendetailSeite: View {
             if !istVeranstaltung && daten.istOnline && !(kollegium && daten.darf) {
                 beitretenZeile
             }
-            // Prüfung: eigene Zeile mit dem Fach als Untertitel (Vorlage 140)
+            // Prüfung: eigene Zeile direkt nach „Findet online statt“ mit dem Namen der Prüfung als Untertitel
             if karte.istPruefung && !karte.istEntfall {
-                link(.pruefung, Detailzeile(symbol: "SymbolPruefung", titel: "Prüfung", untertitel: pruefungsUntertitel))
+                link(.pruefung, Detailzeile(symbol: "SymbolPruefung", titel: "Prüfung", untertitel: pruefungsName))
             }
             if kollegium && daten.raumAenderbar && !istVeranstaltung {
                 RaumZeile(raeume: daten.aktuelleRaeume, ziel: $raumZiel)
@@ -851,7 +833,8 @@ private struct StundendetailSeite: View {
                 let geerbt = daten.geerbterEintrag?.thema ?? ""
                 link(.lehrstoff, Detailzeile(symbol: "SymbolLehrstoff", titel: "Lehrstoff",
                                              untertitel: thema.isEmpty && !geerbt.isEmpty ? "Block: \(geerbt)" : thema) {
-                    if !thema.isEmpty {
+                    // Haken „eingetragen“ nur in eigenen Stunden der angemeldeten Lehrkraft
+                    if !thema.isEmpty && eigeneStunde {
                         // Vorlage: Kreis mit Haken 24 pt, wie die Symbole
                         Image(systemName: "checkmark.circle")
                             .font(.system(size: 23.5, weight: .light))
@@ -887,6 +870,13 @@ private struct StundendetailSeite: View {
                 link(.notizLehrer, Detailzeile(symbol: "SymbolNotiz", titel: "Notizen für Lehrkräfte", untertitel: daten.notizLehrer))
             }
         }
+    }
+
+    /// Eigene Stunde der angemeldeten Lehrkraft (ihr Kürzel unter den Lehrkräften der Stunde): nur hier zeigt die Zeile
+    /// „Lehrstoff“ den Haken „eingetragen“; in fremden Stunden nie, auch wenn dort Lehrstoff eingetragen ist.
+    private var eigeneStunde: Bool {
+        guard kollegium, let ich = zustand.benutzer?.element, !ich.isEmpty else { return false }
+        return karte.lehrer.contains { $0.k.caseInsensitiveCompare(ich) == .orderedSame }
     }
 
     /// Menüpunkt ohne Trennlinie und ohne Tipp-Animation (wie in der Vorlage): iPhone als Unterblatt, iPad als Unterseite.
@@ -954,7 +944,7 @@ private struct StundendetailSeite: View {
         case .text:
             DetailTextSeite(titel: textTitel, text: detailText, karte: karte)
         case .pruefung:
-            DetailTextSeite(titel: "Prüfung", text: pruefungsText, karte: karte)
+            PruefungSeite(name: pruefungsName, beschreibung: karte.pruefungBeschreibung)
         case .info:
             DetailTextSeite(titel: "Information zur Stunde", text: veranstaltungsInfo, karte: karte)
         case .lehrstoff:
@@ -969,6 +959,55 @@ private struct StundendetailSeite: View {
             NotizSeite(art: .schueler)
         case .notizLehrer:
             NotizSeite(art: .lehrer)
+        }
+    }
+}
+
+/// Blatt „Prüfung“ nach Vorlage: runder X-Knopf, Titel mittig; darunter die Felder „NAME“ und „BESCHREIBUNG“ (grau in
+/// Großbuchstaben über dem Wert), getrennt durch eine Linie über die volle Breite. Felder ohne Inhalt entfallen.
+struct PruefungSeite: View {
+    let name: String
+    let beschreibung: String
+
+    private struct Feld: Identifiable {
+        let titel: String
+        let wert: String
+        var id: String { titel }
+    }
+
+    private var felder: [Feld] {
+        [Feld(titel: "Name", wert: name), Feld(titel: "Beschreibung", wert: beschreibung)]
+            .map { Feld(titel: $0.titel, wert: $0.wert.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            .filter { !$0.wert.isEmpty }
+    }
+
+    var body: some View {
+        DetailSeitenRahmen(titel: "Prüfung") {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(felder) { feld in
+                        if feld.id != felder.first?.id {
+                            Rectangle()
+                                .fill(Farben.trennlinie)
+                                .frame(height: 1)
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(feld.titel.uppercased())
+                                .font(.system(size: 15))
+                                .foregroundStyle(Farben.gedaempft)
+                            Text(feld.wert)
+                                .font(.system(size: 18))
+                                .foregroundStyle(Farben.tinte)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 14)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(.top, 4)
+            }
         }
     }
 }

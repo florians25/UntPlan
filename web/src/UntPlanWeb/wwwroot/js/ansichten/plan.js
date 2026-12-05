@@ -2,7 +2,7 @@
 // Datumsbereich als Pille mit eigenem Kalender (Wochenauswahl mit KW-Spalte), weißer „Heute“-Knopf rechts,
 // Raster mit Zeitspalte und Jetzt-Linie, Legende als schwebende Pillenleiste mit Menü „⋮“ (Symbole anzeigen, Abwesenheiten,
 // Drucken, Öffentlichen Link kopieren), Hilfe unten rechts. Keine A/B-Woche im Kopf.
-import { e, holen, heuteIso, plusTage, montag, lade, dialog, toast, druckenMitAusrichtung } from '../ui.js';
+import { e, holen, planHeuteIso, plusTage, montag, lade, dialog, toast, druckenMitAusrichtung } from '../ui.js';
 import { wochenGitter, tagAuswahl, kartenBinden, karteDialog } from '../plangitter.js';
 import { kopfWahl } from '../elementwahl.js';
 
@@ -171,7 +171,7 @@ export async function zeigen(seite, kontext, [typParam, elementParam, datumParam
   const typ = erlaubt.includes(typParam) ? typParam : (ich.typ && erlaubt.includes(ich.typ) ? ich.typ : 'klasse');
   // ohne Datum in der Adresse (Menü „Klasse“, „Lehrkraft“, „Raum“, „Mein Stundenplan“) aus einem anderen Stundenplan heraus: zuletzt gewählter Tag
   const datum = /^\d{4}-\d{2}-\d{2}$/.test(datumParam ?? '') ? datumParam
-    : kontext.vorherigeAnsicht === 'plan' && gemerkterTag ? gemerkterTag : heuteIso();
+    : kontext.vorherigeAnsicht === 'plan' && gemerkterTag ? gemerkterTag : planHeuteIso();
   gemerkterTag = datum;
   let element = elementParam;
   if (!element) element = typ === ich.typ && ich.element ? ich.element : el[LISTE[typ]][0]?.kurz;
@@ -205,7 +205,7 @@ export async function zeigen(seite, kontext, [typParam, elementParam, datumParam
         <span class="position-relative"><button type="button" class="zeitraum" data-kalender title="Datum wählen" aria-haspopup="dialog">${wochenText(mo)}</button></span>
         <button type="button" class="rundknopf woche-pfeil" data-woche="7" title="Nächste Woche" aria-label="Nächste Woche">${WOCHE_PFEIL('M1 1l6 6-6 6')}</button>
       </div>
-      <div class="rechts"><button type="button" class="heute-pill${mo === montag(heuteIso()) ? ' aktuell' : ''}" data-woche="0">Heute</button></div>
+      <div class="rechts"><button type="button" class="heute-pill${mo === montag(planHeuteIso()) ? ' aktuell' : ''}" data-woche="0">Heute</button></div>
       ${istMein ? '' : '<div class="kw-raster" data-raster hidden></div>'}
     </div>
     <div data-inhalt>${lade(true)}</div>`;
@@ -224,7 +224,7 @@ export async function zeigen(seite, kontext, [typParam, elementParam, datumParam
   seite.querySelectorAll('[data-woche]').forEach(b => b.onclick = () => {
     const n = Number(b.dataset.woche);
     // Woche vor bzw. zurück: derselbe Wochentag (Tagesansicht)
-    zuDatum(n === 0 ? heuteIso() : plusTage(gemerkterTag && montag(gemerkterTag) === mo ? gemerkterTag : mo, n));
+    zuDatum(n === 0 ? planHeuteIso() : plusTage(gemerkterTag && montag(gemerkterTag) === mo ? gemerkterTag : mo, n));
   });
   kalenderBinden(seite.querySelector('[data-kalender]'), mo, zuDatum);
   // Kopf (Elementwahl, Zeitraum, Heute) und Tageskopf bleiben beim Scrollen oben stehen: Höhe der Leiste für den Tageskopf

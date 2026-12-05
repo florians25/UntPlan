@@ -175,6 +175,11 @@ public sealed record Karte(
     /// </summary>
     public string PruefungDetails { get; init; } = "";
     /// <summary>
+    /// Nur bei Prüfungen: Beschreibung der Prüfung (freie Angaben des Termins ohne den Namen) für das Blatt „Prüfung“ der Stundendetails;
+    /// leer, wenn die Prüfung keine Beschreibung hat.
+    /// </summary>
+    public string PruefungBeschreibung { get; init; } = "";
+    /// <summary>
     /// Die Stunde entfällt wegen einer Veranstaltung (Klasse bzw. Lehrkraft nimmt an ihr teil): kein Vertretungstext und kein Info-Symbol
     /// auf der Karte (auch kein „Klasse abwesend“) – die Information steht allein an der Veranstaltung.
     /// </summary>
@@ -924,8 +929,20 @@ public sealed class Plandienst
             var automatisch = text.Length == 0 || text.Equals(titel, StringComparison.OrdinalIgnoreCase) || text.StartsWith(titel + " ", StringComparison.OrdinalIgnoreCase)
                               || text.Equals(t.Text.Trim(), StringComparison.OrdinalIgnoreCase) || text.Equals(Pruefungsbezeichnung(titel, t.Text), StringComparison.OrdinalIgnoreCase);
             var angaben = t.Text.Trim().Length > 0 ? t.Text : automatisch && text.StartsWith(titel + " ", StringComparison.OrdinalIgnoreCase) ? text[titel.Length..] : "";
-            return k with { Pruefung = titel, PruefungDetails = Pruefungsbezeichnung(titel, angaben), Text = automatisch ? "" : k.Text };
+            return k with { Pruefung = titel, PruefungDetails = Pruefungsbezeichnung(titel, angaben), PruefungBeschreibung = Pruefungsbeschreibung(titel, angaben),
+                Text = automatisch ? "" : k.Text };
         }).ToList();
+    }
+
+    /// <summary>Beschreibung einer Prüfung: ihre Angaben ohne vorangestellten Namen („MB: Formatierungen“ mit Name „MB“ ergibt „Formatierungen“).</summary>
+    public static string Pruefungsbeschreibung(string titel, string? angaben)
+    {
+        titel = titel.Trim();
+        var rest = OhneAufsichtsHinweis(angaben ?? "").Trim();
+        if (titel.Length > 0 && rest.StartsWith(titel, StringComparison.OrdinalIgnoreCase)
+            && (rest.Length == titel.Length || rest[titel.Length] is ' ' or ':'))
+            rest = rest[titel.Length..].TrimStart(' ', ':').Trim();
+        return rest;
     }
 
     /// <summary>

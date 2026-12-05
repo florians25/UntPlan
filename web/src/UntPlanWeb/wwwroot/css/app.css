@@ -2146,3 +2146,13 @@ body:has(.u-app:not([data-ansicht="heute"])) :is(.ic-wurzel, .ic-hinweis), body:
 .u-leiste:not(.mit-unter) .u-jahr.mit-pfeil .bi { display: none; }
 .u-leiste:not(.mit-unter) .u-jahr.mit-pfeil.anders { border-color: var(--u-akzent); color: var(--u-akzent-dunkel); }
 .u-app.zu .u-marke-schule .logo { visibility: visible; }
+
+/* Stundendetails: Zeile „Prüfung“ mit Name und Pfeil, Blatt mit NAME und BESCHREIBUNG wie in der Vorlage */
+.sd-pruefung-link { display: flex; align-items: center; justify-content: space-between; gap: .75rem; width: 100%; padding: 0; border: 0; background: none;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.sd-pruefung-link .bi { color: var(--bs-secondary-color); font-size: .9rem; }
+.sd-pruefung-link:hover .bi { color: var(--bs-body-color); }
+.sd-pruefung-feld { padding: .75rem 0; }
+.sd-pruefung-feld + .sd-pruefung-feld { border-top: 1px solid var(--bs-border-color); }
+.sd-pruefung-name { text-transform: uppercase; color: var(--bs-secondary-color); font-size: .8rem; letter-spacing: .02em; margin-bottom: .25rem; }
+.sd-pruefung-wert { white-space: pre-wrap; }
