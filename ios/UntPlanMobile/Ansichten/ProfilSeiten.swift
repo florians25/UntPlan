@@ -109,6 +109,7 @@ struct PasswortView: View {
                 }
                 Button {
                     fokus = nil
+                    guard bereit, !speichert else { return }
                     Task { await aendern() }
                 } label: {
                     ZStack {
@@ -126,7 +127,8 @@ struct PasswortView: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .disabled(!bereit)
+                // nicht .disabled: der schlichte Knopfstil würde ihn abblenden (Vorlage: immer voll orange)
+                .accessibilityHint(bereit ? "" : "Bitte alle drei Felder ausfüllen")
                 .padding(.top, 14)
                 Button {
                     if let url = URL(string: zustand.api.serverAdresse) { oeffnen(url) }
