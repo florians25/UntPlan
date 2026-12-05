@@ -29,6 +29,7 @@
 		5A1F0C000000000000000075 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 5A1F0C000000000000000074 /* LaunchScreen.storyboard */; };
 		5A1F0C000000000000000038 /* PlanAuswahlView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1F0C000000000000000037 /* PlanAuswahlView.swift */; };
 		5A1F0C00000000000000003A /* TabLeiste.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1F0C000000000000000039 /* TabLeiste.swift */; };
+		5A1F0C0000000000000000F2 /* Tablersymbole.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1F0C0000000000000000F1 /* Tablersymbole.swift */; };
 		5A1F0C00000000000000003C /* Favoriten.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1F0C00000000000000003B /* Favoriten.swift */; };
 		5A1F0C000000000000000046 /* Schnellaktionen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1F0C000000000000000045 /* Schnellaktionen.swift */; };
 		5A1F0C00000000000000003E /* StundendetailSeiten.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1F0C00000000000000003D /* StundendetailSeiten.swift */; };
@@ -72,6 +73,7 @@
 		5A1F0C000000000000000074 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		5A1F0C000000000000000037 /* PlanAuswahlView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanAuswahlView.swift; sourceTree = "<group>"; };
 		5A1F0C000000000000000039 /* TabLeiste.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabLeiste.swift; sourceTree = "<group>"; };
+		5A1F0C0000000000000000F1 /* Tablersymbole.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tablersymbole.swift; sourceTree = "<group>"; };
 		5A1F0C00000000000000003B /* Favoriten.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Favoriten.swift; sourceTree = "<group>"; };
 		5A1F0C000000000000000045 /* Schnellaktionen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Schnellaktionen.swift; sourceTree = "<group>"; };
 		5A1F0C00000000000000003D /* StundendetailSeiten.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StundendetailSeiten.swift; sourceTree = "<group>"; };
@@ -141,6 +143,7 @@
 				5A1F0C000000000000000033 /* StundendetailView.swift */,
 				5A1F0C000000000000000035 /* StundenplanView.swift */,
 				5A1F0C000000000000000039 /* TabLeiste.swift */,
+				5A1F0C0000000000000000F1 /* Tablersymbole.swift */,
 				5A1F0C00000000000000003F /* ProfilSeiten.swift */,
 				5A1F0C00000000000000003D /* StundendetailSeiten.swift */,
 				5A1F0C000000000000000043 /* DetailBausteine.swift */,
@@ -296,6 +299,7 @@
 				5A1F0C00000000000000004C /* MeineAbwesenheitenView.swift in Sources */,
 				5A1F0C00000000000000004E /* GeheZuDatumView.swift in Sources */,
 				5A1F0C00000000000000003A /* TabLeiste.swift in Sources */,
+				5A1F0C0000000000000000F2 /* Tablersymbole.swift in Sources */,
 				5A1F0C000000000000000038 /* PlanAuswahlView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

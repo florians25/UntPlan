@@ -58,6 +58,10 @@ die App mit dem gemerkten Passwort selbst wieder an.
 - Alle ändernden Aufrufe senden den Kopf `X-UntPlanWeb: 1`, den UntPlanWeb als Schutz verlangt.
 - Das App-Symbol ist ein Platzhalter: Eine Grafik mit 1024 × 1024 Pixeln in
   `UntPlanMobile/Assets.xcassets/AppIcon.appiconset` ablegen.
+- Die Liniensymbole `Assets.xcassets/Tabler*.imageset` stammen aus [Tabler Icons](https://tabler.io/icons) (MIT, Lizenz in
+  `Gestaltung/LIZENZ-Tabler.txt`). Neu erzeugen (Größen und Linienbreiten wie im Vorbild gemessen):
+  `python3 Gestaltung/tabler_symbole.py <@tabler/icons>/icons/outline` – schreibt die Bildsätze und
+  `Ansichten/Tablersymbole.swift`.
 
 ## Genutzte Endpunkte
 

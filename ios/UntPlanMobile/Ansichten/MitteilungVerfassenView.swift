@@ -294,8 +294,8 @@ struct MitteilungVerfassenView: View {
             Button {
                 Task { await senden() }
             } label: {
-                Image(systemName: "paperplane")
-                    .font(.system(size: 21, weight: .light))
+                // Tabler „send“, 22 pt
+                Tablersymbol(name: "TablerSenden")
                     .foregroundStyle(bereit ? Self.schreibmarke : Color(hell: 0x9AA5AE, dunkel: 0x6D6E70))
                     .frame(width: Detailmass.knopf, height: Detailmass.knopf)
                     // Vorlage: Senden heller als das X (#5F5F62)
@@ -339,8 +339,7 @@ struct MitteilungVerfassenView: View {
                 }
                 .scrollIndicators(.hidden)
                 .allowsHitTesting(empfaenger.count > 3)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 22, weight: .light))
+                Tablersymbol(name: "TablerWeiterGross")
                     .foregroundStyle(Color(hell: 0x48606F, dunkel: 0xC7CBD3))
             }
             .padding(.leading, 16.2)

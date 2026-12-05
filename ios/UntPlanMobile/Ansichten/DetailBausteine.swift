@@ -451,6 +451,9 @@ struct Rundknopf: View {
     /// Farbe des Zeichens (Vorlage: hell #7f8d9a, dunkel #8e9caa)
     var farbe: Color = Farben.knopfSymbol
 
+    /// SF-Symbolnamen, für die ein Tabler-Symbol gezeichnet wird
+    static let tabler = ["xmark": "TablerX", "chevron.left": "TablerZurueck", "plus": "TablerPlus"]
+
     var body: some View {
         glas(
             zeichen
@@ -469,10 +472,9 @@ struct Rundknopf: View {
                 Circle().frame(width: 4, height: 4)
                 Circle().frame(width: 4, height: 4)
             }
-        } else if symbol == "xmark" {
-            // X der Vorlage: 17,33 × 17,33 pt, dünne Linie
-            Image(systemName: symbol)
-                .font(.system(size: 21, weight: .light))
+        } else if let tabler = Self.tabler[symbol] {
+            // Tabler-Symbole in der Größe der Vorlage (X 17,33 pt, Zurück 10,67 × 20,67 pt, Plus 18,67 pt)
+            Tablersymbol(name: tabler)
         } else {
             Image(systemName: symbol)
                 .font(.system(size: groesse, weight: gewicht))
@@ -1094,11 +1096,8 @@ struct Listensymbol: View {
     static func grundgroesse(_ name: String) -> CGSize {
         switch name {
         // 28er-Zeichenfläche mit 1,5er-Linien (Raum, Klasse, Lehrkraft, Schüler*innen, Hausaufgaben)
-        case "SymbolRaum", "SymbolKlasse", "SymbolLehrer", "SymbolSchuelerPlan", "SymbolHausaufgaben":
+        case "SymbolRaum", "SymbolKlasse", "SymbolLehrer", "SymbolSchuelerPlan":
             return CGSize(width: 28, height: 28)
-        // Kamera: Zeichenfläche 22 mit 1,35er-Linien
-        case "SymbolOnline":
-            return CGSize(width: 24.4, height: 24.4)
         default:
             return CGSize(width: 24, height: 24)
         }
@@ -1108,7 +1107,7 @@ struct Listensymbol: View {
         // Kleinere Felder (z. B. 26 pt in der Raumliste) verkleinern alles im selben Verhältnis
         let faktor = min(1, groesse / 30)
         Group {
-            if name.hasPrefix("Symbol") {
+            if name.hasPrefix("Symbol") || name.hasPrefix("Tabler") {
                 let roh = Self.grundgroesse(name)
                 let g = einpassen ? CGSize(width: roh.width * groesse / max(roh.width, roh.height) / faktor,
                                            height: roh.height * groesse / max(roh.width, roh.height) / faktor) : roh
@@ -1293,13 +1292,7 @@ struct RaumZeile: View {
 /// Pfeil rechts in den Detailzeilen wie in der Vorlage f29923a9 (3 px/pt): 32 × 62 px, Strich 1,2 pt mit runden Enden.
 struct Listenpfeil: View {
     var body: some View {
-        Path { p in
-            p.move(to: CGPoint(x: 0.6, y: 0.6))
-            p.addLine(to: CGPoint(x: 10.07, y: 10.33))
-            p.addLine(to: CGPoint(x: 0.6, y: 20.07))
-        }
-        .stroke(style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
-        .frame(width: 10.67, height: 20.67)
-        .accessibilityHidden(true)
+        // Tabler „chevron-right“, 10,67 × 20,67 pt, Linie 1,2 pt
+        Tablersymbol(name: "TablerWeiterGross")
     }
 }

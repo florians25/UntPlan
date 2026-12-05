@@ -433,17 +433,14 @@ struct KeineAbwesenheiten: View {
                 Circle()
                     .fill(Farben.flaeche)
                     .frame(width: 60, height: 60)
-                Image(systemName: "cylinder.split.1x2")
-                    .font(.system(size: 22, weight: .light))
+                // Tabler „database“ (24 × 27 pt) mit „help-circle“ (17 pt) unten rechts wie in der Vorlage
+                Tablersymbol(name: "TablerDatenbank")
                     .foregroundStyle(Farben.abwSymbol)
-                    .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: "questionmark.circle")
-                            .font(.system(size: 12, weight: .regular))
-                            .foregroundStyle(Farben.abwSymbol)
-                            .background(Circle().fill(Farben.flaeche).padding(-1.5))
-                            .offset(x: 6, y: 4)
-                    }
-                    .offset(x: -2, y: -1)
+                    .offset(x: -2, y: 0)
+                Tablersymbol(name: "TablerFrageKreis")
+                    .foregroundStyle(Farben.abwSymbol)
+                    .background(Circle().fill(Farben.flaeche).padding(-0.5))
+                    .offset(x: 5.5, y: 5.8)
             }
             .accessibilityHidden(true)
             Text("Keine Abwesenheiten")

@@ -181,7 +181,8 @@ extension View {
     }
 }
 
-/// Kalenderblatt als Linienzeichen mit Tageszahl oder Stern (Reiter „Stundenplan“, „Mein Stundenplan“).
+/// Kalenderblatt mit Tageszahl oder Stern (Reiter „Stundenplan“, „Mein Stundenplan“): Blatt aus Tabler „calendar“
+/// (ohne dessen Ziffer, Linie 1,67 pt bei 24 pt), 0,88 der Feldgröße wie im Vorbild (24,33 pt im 27,6-pt-Feld der Leiste).
 struct KalenderSymbol: View {
     enum Inhalt {
         case tag(Int)
@@ -190,23 +191,12 @@ struct KalenderSymbol: View {
 
     let inhalt: Inhalt
     var groesse: CGFloat = 24
-    var strich: CGFloat = 1.6
 
     var body: some View {
         let b = groesse
         ZStack(alignment: .top) {
-            RoundedRectangle(cornerRadius: b * 0.16, style: .continuous)
-                .strokeBorder(lineWidth: strich)
-                .frame(width: b * 0.86, height: b * 0.78)
-                .offset(y: b * 0.16)
-            Rectangle()
-                .frame(width: b * 0.86, height: strich)
-                .offset(y: b * 0.36)
-            HStack(spacing: b * 0.34) {
-                Capsule().frame(width: strich, height: b * 0.2)
-                Capsule().frame(width: strich, height: b * 0.2)
-            }
-            .offset(y: b * 0.06)
+            Tablersymbol(name: "TablerKalender", faktor: b * 0.88 / 24)
+                .offset(y: b * 0.05)
             Group {
                 switch inhalt {
                 case .tag(let tag):
@@ -221,7 +211,7 @@ struct KalenderSymbol: View {
                 }
             }
             .frame(width: b * 0.8, height: b * 0.5)
-            .offset(y: b * 0.4)
+            .offset(y: b * 0.41)
         }
         .frame(width: b, height: b, alignment: .top)
     }
@@ -275,20 +265,14 @@ struct Glasknopf<Inhalt: View>: View {
     }
 }
 
-/// Person mit Auf-/Ab-Pfeilen unten rechts (Profil wechseln) wie in der Vorlage: eine Vektorgrafik (ProfilWechsel)
-/// mit durchgehend gleicher Strichstärke, die Pfeile (ab, auf) unten rechts neben der Schulter.
+/// Person mit Ab-/Auf-Pfeilen unten rechts (Profil wechseln) wie in der Vorlage.
 struct KontoSymbol: View {
     var groesse: CGFloat = 26
 
     var body: some View {
-        Image("ProfilWechsel")
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .frame(width: groesse, height: groesse)
+        // Tabler „user“ (Schulter rechts offen) mit „arrows-down-up“ unten rechts
+        Tablersymbol(name: "TablerPersonWechsel", faktor: groesse / 26)
             .foregroundStyle(Farben.gedaempft)
-            .offset(x: 1)
-            .accessibilityHidden(true)
     }
 }
 
@@ -753,7 +737,7 @@ struct Hinweisfeld: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            KalenderSymbol(inhalt: .stern, groesse: 24, strich: 1.5)
+            KalenderSymbol(inhalt: .stern, groesse: 24)
                 .foregroundStyle(Self.symbolFarbe)
                 .frame(width: 24, height: 24)
                 .accessibilityHidden(true)
@@ -851,8 +835,8 @@ struct Listenkarte: View {
         // Unterkante; Text ab 74,3 pt, Symbol mittig bei 44,5 pt; Ecken 8 pt
         HStack(alignment: .center, spacing: 0) {
             Group {
-                // Eigene Vektorsymbole (z. B. „SymbolPruefung“ wie in den Stundendetails), sonst SF Symbols
-                if symbol.hasPrefix("Symbol") {
+                // Eigene Vektorsymbole (z. B. „TablerPruefung“ wie in den Stundendetails), sonst SF Symbols
+                if symbol.hasPrefix("Symbol") || symbol.hasPrefix("Tabler") {
                     Listensymbol(name: symbol, groesse: 24, einpassen: true)
                 } else {
                     Image(systemName: symbol)
@@ -900,6 +884,21 @@ struct Abwesenheitskartenzeile {
     var symbol: String
     var text: String
     var symbolFarbe: Color = Farben.abwSymbol
+
+    /// Tabler-Symbole (14 pt) statt der SF Symbols, mittig auf der Versalhöhe der 15-pt-Schrift.
+    static let tabler = ["clock": "TablerUhrKlein", "info.circle": "TablerInfoKlein", "checkmark.circle": "TablerHakenKlein",
+                         "xmark.circle": "TablerXKreisKlein", "questionmark.circle": "TablerFrageKreisKlein"]
+
+    @ViewBuilder
+    static func zeichen(_ symbol: String) -> some View {
+        if let name = tabler[symbol] {
+            Tablersymbol(name: name)
+                .alignmentGuide(.firstTextBaseline) { d in d.height / 2 + 5.3 }
+        } else {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .light))
+        }
+    }
 }
 
 /// Karte von „Meine Abwesenheiten“ wie in der Vorlage 82e54208 (Dunkelmodus, 3 px/pt): dunkelgraue Fläche #1C1C1E mit 8 pt Ecken,
@@ -918,8 +917,7 @@ struct Abwesenheitskarte: View {
                 .padding(.bottom, 1)
             ForEach(Array(zeilen.enumerated()), id: \.offset) { e in
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Image(systemName: e.element.symbol)
-                        .font(.system(size: 15, weight: .light))
+                    Abwesenheitskartenzeile.zeichen(e.element.symbol)
                         .foregroundStyle(e.element.symbolFarbe)
                         .frame(width: 15)
                         .accessibilityHidden(true)
@@ -963,21 +961,10 @@ struct Abwesenheitskarte: View {
     }
 }
 
-/// Trichter wie im Kopf der Vorlage (Filter), als Linie gezeichnet.
+/// Trichter wie im Kopf der Vorlage (Filter): Tabler „filter“, 22 pt.
 struct TrichterSymbol: View {
     var body: some View {
-        Path { p in
-            p.move(to: CGPoint(x: 1, y: 2))
-            p.addLine(to: CGPoint(x: 19, y: 2))
-            p.addLine(to: CGPoint(x: 12, y: 10.5))
-            p.addLine(to: CGPoint(x: 12, y: 17))
-            p.addLine(to: CGPoint(x: 8, y: 19.5))
-            p.addLine(to: CGPoint(x: 8, y: 10.5))
-            p.closeSubpath()
-        }
-        .stroke(style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
-        .frame(width: 20, height: 21)
-        .accessibilityHidden(true)
+        Tablersymbol(name: "TablerTrichter")
     }
 }
 
@@ -1023,27 +1010,12 @@ extension View {
     }
 }
 
-/// Trichter (Filter) wie in der Vorlage 33da91d4 (3 px/pt): 24-pt-Feld, Umriss 1,67 pt mit runden Ecken oben, schräge
-/// Seiten bis zum Hals bei 12,33 pt, links der Hals bis 22 pt, rechts kürzer und schräg zurück zur linken Seite.
+/// Trichter (Filter) wie in der Vorlage 33da91d4 (3 px/pt): Tabler „filter“ im 24-pt-Feld, Linie 1,67 pt; gefüllt, solange ein
+/// Filter gesetzt ist.
 struct Trichter: View {
     var gefuellt = false
 
     var body: some View {
-        let form = Path { p in
-            p.move(to: CGPoint(x: 9.5, y: 22))
-            p.addLine(to: CGPoint(x: 9.5, y: 12.33))
-            p.addLine(to: CGPoint(x: 2.5, y: 4.4))
-            p.addQuadCurve(to: CGPoint(x: 4.6, y: 1.85), control: CGPoint(x: 1.2, y: 1.85))
-            p.addLine(to: CGPoint(x: 19.4, y: 1.85))
-            p.addQuadCurve(to: CGPoint(x: 21.5, y: 4.4), control: CGPoint(x: 22.8, y: 1.85))
-            p.addLine(to: CGPoint(x: 14.5, y: 12.33))
-            p.addLine(to: CGPoint(x: 14.5, y: 16.9))
-            p.addLine(to: CGPoint(x: 9.5, y: 20.8))
-        }
-        ZStack {
-            if gefuellt { form.fill() }
-            form.stroke(style: StrokeStyle(lineWidth: 1.67, lineCap: .round, lineJoin: .round))
-        }
-        .frame(width: 24, height: 24)
+        Tablersymbol(name: gefuellt ? "TablerTrichterVoll" : "TablerTrichter")
     }
 }
