@@ -482,15 +482,18 @@ struct Profilsymbolform: Shape {
             p.move(to: pt(13.83, 20.44))
             bogen(12, 20.44, 1.83, 0, 180, false)
         case .megafon:
-            // Trichter mit Mundstück links, Griff und Schallzeichen rechts
-            linie([(20.4, 2.9), (20.4, 20.1)])
-            p.move(to: pt(20.4, 3.7))
-            p.addQuadCurve(to: pt(4.0, 8.6), control: pt(11.6, 7.6))
-            bogen(4.0, 11.6, 3, -90, 90, true)
-            p.addQuadCurve(to: pt(20.4, 19.3), control: pt(11.6, 15.4))
-            p.move(to: pt(7.0, 14.9))
-            p.addQuadCurve(to: pt(8.8, 20.4), control: pt(7.4, 18.6))
-            linie([(23.0, 9.8), (23.0, 13.4)])
+            // Nach Vorlage vermessen: Schallbecher öffnet sich nach rechts bis zum senkrechten Rand (16,5 pt hoch),
+            // Kanten leicht durchhängend, links runder Abschluss; innen der Steg, der unten als Griff schräg ausläuft;
+            // rechts daneben ein kurzer Schallstrich.
+            linie([(20.0, 4.5), (20.0, 21.0)])
+            linie([(23.2, 11.45), (23.2, 14.05)])
+            p.move(to: pt(20.0, 4.5))
+            p.addQuadCurve(to: pt(4.3, 8.9), control: pt(10.3, 10.5))
+            p.addCurve(to: pt(0.9, 12.75), control1: pt(2.53, 8.9), control2: pt(0.9, 10.63))
+            p.addCurve(to: pt(4.3, 16.6), control1: pt(0.9, 14.87), control2: pt(2.53, 16.6))
+            p.addQuadCurve(to: pt(20.0, 21.0), control: pt(10.3, 15.0))
+            linie([(6.97, 9.45), (6.97, 16.75)])
+            p.addQuadCurve(to: pt(8.9, 21.75), control: pt(7.2, 19.75))
         case .stern:
             p.addRoundedRect(in: CGRect(origin: pt(1.0, 0.1), size: CGSize(width: 21.8 * f, height: 22.4 * f)),
                              cornerSize: CGSize(width: 3.4 * f, height: 3.4 * f), style: .continuous)

@@ -434,14 +434,13 @@ struct KeineAbwesenheiten: View {
                 Circle()
                     .fill(Farben.flaeche)
                     .frame(width: 60, height: 60)
-                // Tabler „database“ (24 × 27 pt) mit „help-circle“ (17 pt) unten rechts wie in der Vorlage
-                Tablersymbol(name: "TablerDatenbank")
+                // Eigene Zeichnung nach Vorlage vermessen (Feld = Kreis 60 pt, Linie 1,6 pt): Zylinder 26,3 × 27 pt mit drei
+                // Bögen, unten rechts ausgespart für den Kreis mit Fragezeichen (Radius 6,85 pt)
+                Image("SymbolLeerDatenbank")
+                    .renderingMode(.template)
+                    .resizable()
+                    .frame(width: 60, height: 60)
                     .foregroundStyle(Farben.abwSymbol)
-                    .offset(x: -2, y: 0)
-                Tablersymbol(name: "TablerFrageKreis")
-                    .foregroundStyle(Farben.abwSymbol)
-                    .background(Circle().fill(Farben.flaeche).padding(-0.5))
-                    .offset(x: 5.5, y: 5.8)
             }
             .accessibilityHidden(true)
             Text("Keine Abwesenheiten")
