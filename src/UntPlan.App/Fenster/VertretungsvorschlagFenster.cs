@@ -631,7 +631,7 @@ public sealed class VertretungsvorschlagFenster : MdiFenster
         }
         _betreuung.Rows.AddRange(betreuungen.ToArray());
         _raeume.Langname = langname;
-        _raeume.Setzen(Raumvertretungen.MoeglicheRaeume(D, v, _besetzt.Checked, Block));
+        _raeume.Setzen(RaumZeilen() is { Count: > 1 } zeilen ? Raumvertretungen.MoeglicheRaeume(D, zeilen, _besetzt.Checked) : Raumvertretungen.MoeglicheRaeume(D, v, _besetzt.Checked, Block));
         foreach (var g in new[] { _vorschlag, _betreuung, _vorziehung, _vorziehung2 })
             if (g.Rows.Count > 0) g.CurrentCell = g.Rows[0].Cells[0];
         Zaehlerstaende();
@@ -1283,9 +1283,46 @@ public sealed class VertretungsvorschlagFenster : MdiFenster
         return wahl;
     }
 
+    /// <summary>Vertretungszeilen, denen ein Raum zugeordnet wird (markierte Zeilen, Stundenblock, Dauervertretung); Pausenaufsichten ohne Raum.</summary>
+    private List<Vertretung> RaumZeilen()
+    {
+        var ids = Ziele();
+        return D.Vertretungen.Where(x => ids.Contains(x.Id) && x.Art != VertretungsArt.Pausenaufsicht).OrderBy(x => x.Datum).ThenBy(x => x.Stunde).ToList();
+    }
+
     private void Raum()
     {
         if (_v is null || _raeume.Aktuell is not { } r) return;
+        var zeilen = RaumZeilen();
+        if (zeilen.Count > 1)
+        {
+            // mehrere Stunden: jede Stunde einzeln prüfen; ist der Raum nur in einem Teil belegt, genau diese Stunden nennen
+            var pruefung = Raumvertretungen.Pruefen(D, zeilen, r.Raum.Id);
+            var freie = pruefung.Count(p => p.Frei);
+            var mehrLoesung = RaumKollisionsLoesung.MitKollision;
+            if (freie < pruefung.Count)
+            {
+                var text = Raumvertretungen.KollisionsText(D, r.Raum, pruefung);
+                RaumKollisionsLoesung? w;
+                if (pruefung.All(p => p.Belegung.Count == 0))
+                    w = freie > 0 ? RaumZuordnenVertretungDialog.KollisionFragen(this, text, freie, pruefung.Count)
+                        : Ui.Frage(text + "\n\nTrotzdem zuordnen?", "UntPlan - Raum gesperrt") ? RaumKollisionsLoesung.MitKollision : null;
+                else w = RaumZuordnenVertretungDialog.KollisionFragen(this, text, freie, pruefung.Count);
+                if (w is null or RaumKollisionsLoesung.NichtVerplanen) return;
+                mehrLoesung = w.Value;
+            }
+            var ids = zeilen.Select(x => x.Id).ToHashSet();
+            var raumId = r.Raum.Id;
+            var zusatzMehr = _zusatzRaum.Checked;
+            var warOffen = _v.OffenOderRaumOffen;
+            var anzahl = mehrLoesung == RaumKollisionsLoesung.NurFreieStunden ? freie : zeilen.Count;
+            Aendern($"Raum {r.Raum.Kurzname} ({anzahl} Stunden)", AenderungsArt.Vertretung, d =>
+                Raumvertretungen.Zuordnen(d, d.Vertretungen.Where(x => ids.Contains(x.Id)).ToList(), raumId, zusatzMehr, mehrLoesung, AppZustand.Benutzer));
+            _v = D.Vertretungen.FirstOrDefault(x => x.Id == _v.Id);
+            Neuaufbau();
+            Weiter(warOffen);
+            return;
+        }
         if (r.Gesperrt && !Ui.Frage($"Der Raum {r.Raum.Kurzname} ist am {Format.Datum(_v.Datum)} in der {_v.Stunde}. Stunde gesperrt.\n\nTrotzdem zuordnen?", "UntPlan - Raum gesperrt")) return;
         var loesung = RaumKollisionsLoesung.MitKollision;
         if (r.Belegung.FirstOrDefault() is { Eintrag: not null } b)
