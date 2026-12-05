@@ -252,7 +252,7 @@ export async function zeigen(seite, kontext) {
   const termine = [gruppe({
     titel: 'Prüfungen (4 Wochen)', href: '#/pruefungen', leer: 'Keine Prüfungen',
     zeilen: pruefungen.map(p => zeile({ links: e(tagKurz(p.datum)), titel: e(p.titel), neben: e((p.klassen ?? []).join(', ')),
-      rechts: `${stundenText(p.stundeVon, p.stundeBis)} Std.${p.raeume?.length ? `, ${e(p.raeume.join(', '))}` : ''}${p.status === 'vorgemerkt' ? ' <span class="nl-chip grau">vorgemerkt</span>' : ''}` })),
+      rechts: `${stundenText(p.stundeVon, p.stundeBis)} Std.${p.raeume?.length ? `, ${e(p.raeume.join(', '))}` : ''}` })),
   })];
   if (kollegium && element)
     termine.push(gruppe({

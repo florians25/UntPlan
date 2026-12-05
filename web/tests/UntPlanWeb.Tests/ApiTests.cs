@@ -556,7 +556,7 @@ public class BuchbarUndFehlzeitenTests
         var raum = frei[0]!["kurz"]!.GetValue<string>();
         await Testserver.JsonAsync(await c.PostAsJsonAsync("/api/app/meldungen/raumbuchung", new { datum = "2026-10-16", stundeVon = k.Von, stundeBis = k.Von, raum, klassen = new[] { "7a" }, titel = "Raumänderung" }));
         var k2 = karten.First(x => x.Von != k.Von);
-        await Testserver.JsonAsync(await c.PostAsJsonAsync("/api/app/meldungen/klausur", new { datum = "2026-10-16", stundeVon = k2.Von, stundeBis = k2.Von, klassen = new[] { "7a" }, titel = "Mathe-Arbeit" }));
+        await Testserver.JsonAsync(await c.PostAsJsonAsync("/api/app/meldungen/klausur", new { datum = "2026-10-16", stundeVon = k2.Von, stundeBis = k2.Von, klassen = new[] { "7a" }, titel = "Mathe-Arbeit", text = "Kapitel 3" }));
 
         var p = await Testserver.HolenAsync(c, "/api/app/plan?typ=klasse&element=7a&datum=2026-10-16");
         var amTag = p["karten"]!.AsArray().Where(x => x!["datum"]!.GetValue<string>() == "2026-10-16").ToList();
@@ -567,8 +567,13 @@ public class BuchbarUndFehlzeitenTests
         Assert.Equal(k.Status, mitRaum["status"]!.GetValue<string>());
         Assert.Equal(raum, mitRaum["raeume"]![0]!["k"]!.GetValue<string>());
         var klausur = amTag.Single(x => x!["von"]!.GetValue<int>() == k2.Von && x["fach"]!.GetValue<string>() == k2.Fach);
+        // noch nicht übernommen und trotzdem genau wie eine übernommene Prüfung: Art „Klausur“, Name in „pruefung“, kein Vertretungstext
         Assert.Equal("klausur", klausur!["status"]!.GetValue<string>());
-        Assert.Equal("Mathe-Arbeit", klausur["text"]!.GetValue<string>());
+        Assert.Equal("Klausur", klausur["art"]!.GetValue<string>());
+        Assert.Equal("Mathe-Arbeit", klausur["pruefung"]!.GetValue<string>());
+        Assert.Equal("Kapitel 3", klausur["pruefungBeschreibung"]!.GetValue<string>());
+        Assert.Equal("", klausur["text"]!.GetValue<string>());
+        Assert.DoesNotContain("vorgemerkt", p.ToJsonString(), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

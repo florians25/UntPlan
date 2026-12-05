@@ -562,7 +562,8 @@ public sealed class Rueckmeldungsdienst
             for (var st = m.StundeVon ?? 1; st <= (m.StundeBis ?? m.StundeVon ?? 1); st++)
                 yield return new Rohstunde(st, m.Typ == WebRueckmeldungsTypen.Raumbuchung ? m.Unterricht : null, "", m.Klassen, lehrer,
                     m.Raeume.Count > 0 || m.Unterricht.HasValue ? m.Raeume : (m.Raum is null ? new List<string>() : new List<string> { m.Raum }),
-                    "vorgemerkt", null, m.Titel ?? "", m.Typ switch { WebRueckmeldungsTypen.Klausur => "Klausur", WebRueckmeldungsTypen.KlausurLoeschen => "KlausurLoeschen", _ => "Raumbuchung" });
+                    "vorgemerkt", null, m.Titel ?? "", m.Typ switch { WebRueckmeldungsTypen.Klausur => "Klausur", WebRueckmeldungsTypen.KlausurLoeschen => "KlausurLoeschen", _ => "Raumbuchung" })
+                { Beschreibung = m.Typ == WebRueckmeldungsTypen.Klausur ? m.Text ?? "" : "" };
         }
         if (!mitBuchungen) yield break;
         foreach (var r in Buchungsdienst.Planstunden(_db, d, () => s is null ? null : _plan.Rohstunden(s, d))) yield return r;
