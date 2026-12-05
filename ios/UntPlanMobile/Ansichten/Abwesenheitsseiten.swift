@@ -575,7 +575,7 @@ struct AbwesenheitBearbeitenView: View {
                                 .font(.system(size: 15))
                                 .foregroundStyle(Farben.tinte)
                         }
-                        .tint(Farben.gruen)
+                        .tint(Farben.schalter)
                         .disabled(!verwalten)
                         .padding(.horizontal, 16)
                         .padding(.top, 14)

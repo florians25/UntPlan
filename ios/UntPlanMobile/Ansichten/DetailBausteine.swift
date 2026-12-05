@@ -1096,8 +1096,11 @@ struct Listensymbol: View {
     static func grundgroesse(_ name: String) -> CGSize {
         switch name {
         // 28er-Zeichenfläche mit 1,5er-Linien (Raum, Klasse, Lehrkraft, Schüler*innen, Hausaufgaben)
-        case "SymbolRaum", "SymbolKlasse", "SymbolLehrer", "SymbolSchuelerPlan":
+        case "SymbolRaum", "SymbolKlasse", "SymbolLehrer", "SymbolSchuelerPlan", "SymbolHausaufgaben":
             return CGSize(width: 28, height: 28)
+        // Kamera: Zeichenfläche 22 mit 1,35er-Linien
+        case "SymbolOnline":
+            return CGSize(width: 24.4, height: 24.4)
         default:
             return CGSize(width: 24, height: 24)
         }
@@ -1107,7 +1110,7 @@ struct Listensymbol: View {
         // Kleinere Felder (z. B. 26 pt in der Raumliste) verkleinern alles im selben Verhältnis
         let faktor = min(1, groesse / 30)
         Group {
-            if name.hasPrefix("Symbol") || name.hasPrefix("Tabler") {
+            if name.hasPrefix("Symbol") {
                 let roh = Self.grundgroesse(name)
                 let g = einpassen ? CGSize(width: roh.width * groesse / max(roh.width, roh.height) / faktor,
                                            height: roh.height * groesse / max(roh.width, roh.height) / faktor) : roh
@@ -1292,7 +1295,13 @@ struct RaumZeile: View {
 /// Pfeil rechts in den Detailzeilen wie in der Vorlage f29923a9 (3 px/pt): 32 × 62 px, Strich 1,2 pt mit runden Enden.
 struct Listenpfeil: View {
     var body: some View {
-        // Tabler „chevron-right“, 10,67 × 20,67 pt, Linie 1,2 pt
-        Tablersymbol(name: "TablerWeiterGross")
+        Path { p in
+            p.move(to: CGPoint(x: 0.6, y: 0.6))
+            p.addLine(to: CGPoint(x: 10.07, y: 10.33))
+            p.addLine(to: CGPoint(x: 0.6, y: 20.07))
+        }
+        .stroke(style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
+        .frame(width: 10.67, height: 20.67)
+        .accessibilityHidden(true)
     }
 }

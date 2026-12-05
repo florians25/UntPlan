@@ -339,7 +339,8 @@ struct MitteilungVerfassenView: View {
                 }
                 .scrollIndicators(.hidden)
                 .allowsHitTesting(empfaenger.count > 3)
-                Tablersymbol(name: "TablerWeiterGross")
+                // Pfeil wie in den Detailzeilen (eigene Zeichnung 10,67 × 20,67 pt), im Vorbild 10,67 × 20 pt
+                Listenpfeil()
                     .foregroundStyle(Color(hell: 0x48606F, dunkel: 0xC7CBD3))
             }
             .padding(.leading, 16.2)

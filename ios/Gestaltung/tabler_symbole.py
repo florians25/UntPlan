@@ -23,10 +23,6 @@ VERSION = "3.35.0"
 HIER = os.path.dirname(os.path.abspath(__file__))
 ZIEL = os.path.join(HIER, "..", "UntPlanMobile", "Assets.xcassets")
 
-# Rahmen mit Ecken 3 (aus Tabler „photo“)
-RAHMEN = "M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12z"
-
-
 def teil(name, transform="", ohne=(), nur=None):
     return dict(name=name, transform=transform, ohne=ohne, nur=nur)
 
@@ -37,53 +33,10 @@ def eigen(d, transform="", quelle=""):
 
 # name: (Teile, Feld (b, h), Umriss (b, h), Strich, Versatz (x, y))
 SYMBOLE = {
-    # Reiterleiste (Strich 1,67 pt)
-    "TablerUmschlag": ([teil("mail")], (23, 17), (23, 16.67), 1.67, (0, 0)),
-    # Person mit breiteren Schultern wie im Vorbild
-    "TablerPerson": ([eigen("M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0", quelle="user"),
-                      eigen("M5 21v-1.5a5 5 0 0 1 5 -5h4a5 5 0 0 1 5 5v1.5", quelle="user")],
-                     (17.33, 19.67), (17.33, 19.67), 1.67, (0, 0)),
     # Kalenderblatt ohne die Ziffer (die App schreibt die Tageszahl hinein), etwas breiter wie im Vorbild
     "TablerKalender": ([eigen("M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-12z", quelle="calendar"),
                         eigen("M16.5 3v4"), eigen("M7.5 3v4"), eigen("M3 10.5h18")],
                        (24.33, 24), (24.33, 24), 1.67, (0, 0)),
-    # Profil (Feld 24 pt, Strich 1,5 pt)
-    "TablerSchlossPfeile": ([teil("lock-up", ohne=(0, 1, 3, 4)),
-                             eigen("M11 21h-4a2 2 0 0 1 -2 -2v-6a2 2 0 0 1 2 -2h10a2 2 0 0 1 1.739 1.01", quelle="lock-up"),
-                             eigen("M18.5 14v8m-2 -2l2 2l2 -2", quelle="arrows-down-up"),
-                             eigen("M14.5 22v-8m-2 2l2 -2l2 2", quelle="arrows-down-up")],
-                            (24, 24), (18.67, 24), 1.5, (0, 0)),
-    "TablerGlocke": ([teil("bell")], (24, 24), (18, 20), 1.5, (0, 0)),
-    "TablerMegafon": ([teil("speakerphone")], (24, 24), (24, 19), 1.5, (0, 0)),
-    "TablerSternRahmen": ([eigen(RAHMEN, quelle="photo"), teil("star", "translate(6.6 6.6) scale(0.45)")],
-                          (24, 24), (22.4, 22.4), 1.5, (0, 0)),
-    "TablerInfo": ([teil("info-circle")], (24, 24), (24, 24), 1.5, (0, 0)),
-    "TablerTuerAus": ([teil("door-exit")], (24, 24), (24, 24), 1.5, (0, 0)),
-    "TablerEinstellungen": ([teil("settings")], (24, 24), (23, 23), 1.5, (0, 0)),
-    # Profil wechseln: Person (Schulter rechts offen) mit Pfeilen ab/auf
-    "TablerPersonWechsel": ([eigen("M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0", quelle="user"),
-                             eigen("M6 21v-2a4 4 0 0 1 4 -4h3", quelle="user"),
-                             teil("arrows-down-up", "translate(10.5 11) scale(0.55)")],
-                            (26, 26), (24.33, 24.33), 1.5, (1, 0)),
-    # Stundendetails (Feld 24 pt, Strich 1,5 pt)
-    "TablerOnline": ([eigen(RAHMEN, quelle="photo"), teil("video", "translate(4.8 4.8) scale(0.6)")],
-                     (24, 24), (22.67, 22.67), 1.5, (0, 0)),
-    "TablerPruefung": ([teil("copy"), teil("list-check", "translate(10.2 10.4) scale(0.45)")],
-                       (24, 24), (24, 24), 1.5, (0, 0)),
-    "TablerText": ([teil("file-text")], (24, 24), (22.67, 24), 1.5, (0, 0)),
-    "TablerHausaufgabe": ([teil("file-text", ohne=(1, 4)),
-                           eigen("M10.5 21h-3.5a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v3.5", quelle="file-text"),
-                           eigen("M9 17h1.5", quelle="file-text"),
-                           teil("school", "translate(11.5 12.5) scale(0.5)")],
-                          (24, 24), (24, 24), 1.5, (0, 0)),
-    "TablerBuch": ([teil("book-2", ohne=(2,))], (24, 24), (20, 24), 1.5, (0, 0)),
-    # Schülerzeile
-    "TablerKreisHaken": ([teil("circle-check")], (24, 24), (24, 24), 1.5, (0, 0)),
-    "TablerUhr": ([teil("clock")], (24, 24), (24, 24), 1.5, (0, 0)),
-    "TablerBuchPlus": ([eigen("M19 10.5v-6.5h-12a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h3", quelle="book-2"),
-                        eigen("M10 16h-3a2 2 0 0 0 -2 2", quelle="book-2"),
-                        teil("circle-plus", "translate(9.3 9.8) scale(0.6)")],
-                       (24, 24), (22.67, 24), 1.5, (0, 0)),
     # Meine Abwesenheiten (Karten: 14 pt) und leerer Zustand
     "TablerUhrKlein": ([teil("clock")], (15, 15), (14, 14), 1.2, (0, 0)),
     "TablerInfoKlein": ([teil("info-circle")], (15, 15), (14, 14), 1.2, (0, 0)),
@@ -96,18 +49,9 @@ SYMBOLE = {
     # Kopf und Werkzeuge
     "TablerX": ([teil("x")], (18, 18), (17.33, 17.33), 1.4, (0, 0)),
     "TablerZurueck": ([teil("chevron-left")], (12, 22), (10.67, 20.67), 1.4, (0, 0)),
-    "TablerWeiter": ([teil("chevron-right")], (9, 16), (7.67, 14), 1.2, (0, 0)),
-    "TablerWeiterGross": ([teil("chevron-right")], (10.67, 20.67), (10.67, 20.67), 1.2, (0, 0)),
     "TablerPlus": ([teil("plus")], (20, 20), (18.67, 18.67), 1.6, (0, 0)),
-    "TablerSenden": ([teil("send")], (24, 24), (22, 22), 1.5, (0, 0)),
-    "TablerTrichter": ([teil("filter")], (24, 24), (22, 22), 1.67, (0, 0)),
-    # Gefüllt (Filter aktiv): derselbe Umriss mit Fläche
-    "TablerTrichterVoll": ([teil("filter")], (24, 24), (22, 22), 1.67, (0, 0)),
+    "TablerSenden": ([teil("send")], (24, 24), (23.33, 23.33), 1.5, (0, 0)),
     "TablerSuche": ([teil("search")], (18, 18), (16.67, 16.67), 1.9, (0, 0)),
-    "TablerKamera": ([teil("camera")], (22, 22), (20, 16.67), 1.5, (0, 0)),
-    # Zwei Bilder übereinander: hinteres Blatt aus „copy“, vorn „photo“ verkleinert
-    "TablerFoto": ([teil("copy", nur=(1,)), teil("photo", "translate(4.667 4.667) scale(0.7778)")],
-                   (22, 22), (20, 18), 1.5, (0, 0)),
     "TablerBueroklammer": ([teil("paperclip")], (22, 22), (20.67, 20), 1.5, (0, 0)),
 }
 

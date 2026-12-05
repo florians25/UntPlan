@@ -75,7 +75,8 @@ struct MeineAbwesenheitenView: View {
                 Button {
                     zeigeFilter = true
                 } label: {
-                    Glasknopf { TrichterSymbol().foregroundStyle(Farben.abwSymbol) }
+                    // Knopf in der Leiste: 26 pt Inhalt → Kreis 44 pt, Trichter an derselben Stelle wie in Meine Termine
+                    Glasknopf(breite: 26) { TrichterSymbol().foregroundStyle(Farben.abwSymbol) }
                 }
                 .accessibilityLabel("Filter")
             }
@@ -316,7 +317,7 @@ struct AbwesenheitsfilterView: View {
                     .font(.system(size: 17))
                     .foregroundStyle(Farben.tinte)
             }
-            .tint(Farben.gruen)
+            .tint(Farben.schalter)
             .frame(height: 68)
             Filterlinie()
             if kinder.count > 1 {

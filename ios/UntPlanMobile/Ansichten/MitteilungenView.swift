@@ -1084,12 +1084,21 @@ struct Glasgruppenknopf: View {
     var farbe: Color = Color(hell: 0x48606F, dunkel: 0xD6DCE1)
     let aktion: () -> Void
 
-    /// Tabler-Symbole der Werkzeugleiste (Kamera, zwei Bilder, Büroklammer) in der Größe der Vorlage
-    static let tabler = ["camera": "TablerKamera", "photo.on.rectangle": "TablerFoto", "paperclip": "TablerBueroklammer"]
+    /// Eigene, nach der Vorlage vermessene Zeichnungen der Werkzeugleiste (Kamera 20 × 16 pt, zwei Bilder 20 × 17,33 pt,
+    /// Linie 1,35 pt im 22-pt-Feld)
+    static let eigen = ["camera": "SymbolKamera", "photo.on.rectangle": "SymbolBilder"]
+    /// Tabler-Symbol der Werkzeugleiste (Büroklammer) in der Größe der Vorlage
+    static let tabler = ["paperclip": "TablerBueroklammer"]
 
     @ViewBuilder
     private var zeichen: some View {
-        if let name = Self.tabler[symbol] {
+        if let name = Self.eigen[symbol] {
+            Image(name)
+                .renderingMode(.template)
+                .resizable()
+                .frame(width: 22, height: 22)
+                .accessibilityHidden(true)
+        } else if let name = Self.tabler[symbol] {
             Tablersymbol(name: name)
         } else {
             Image(systemName: symbol)
