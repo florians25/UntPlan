@@ -759,8 +759,8 @@ private struct StundendetailSeite: View {
         let pilleEinzeln = karte.statusPille != nil && (pilleEigeneZeile || !fachZeile)
         return VStack(alignment: .leading, spacing: 0) {
             if !kopfteile.isEmpty {
-                Wertzeile(bausteine: kopfteile, schrift: Detailmass.gross, farbe: Farben.detailText,
-                          kuerzenAb: Wertzeile.kuerzungsgrenze)
+                // Klassen wie die Lehrkräfte einer Veranstaltung: alle in einer Zeile, waagrecht scrollbar statt „… +N“
+                Wertzeile(bausteine: kopfteile, schrift: Detailmass.gross, farbe: Farben.detailText, kuerzenAb: nil)
                     .frame(minHeight: Detailmass.zeile)
             }
             if pilleEinzeln, pilleEigeneZeile, let pille = karte.statusPille {
