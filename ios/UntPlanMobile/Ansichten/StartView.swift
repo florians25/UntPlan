@@ -512,14 +512,17 @@ struct StartView: View {
         return b.rolle.lowercased() != "schueler"
     }
 
-    /// Nur mit Startargumenten (Debug-Builds, Bildschirmfotos): „Meine Termine“ bzw. „Meine Abwesenheiten“ öffnen.
+    /// Nur mit Startargumenten (Debug-Builds, Bildschirmfotos): „Meine Termine“, „Meine Abwesenheiten“ (auch mit Filter) bzw.
+    /// die Abwesenheiten der Klassenleitung öffnen.
     private func startzielOeffnen() {
         guard Startsteuerung.aktiv, startPfad.isEmpty else { return }
         switch Startsteuerung.ansicht {
         case "termine":
             startPfad.append(Startziel.termine)
-        case "abwesenheiten":
+        case "abwesenheiten", "filter", "startzeitraum":
             startPfad.append(zustand.istFamilie ? Startziel.familieAbwesenheiten : Startziel.abwesenheiten)
+        case "klassenabwesenheiten":
+            startPfad.append(Startziel.klassenAbwesenheiten)
         default:
             break
         }

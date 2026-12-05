@@ -151,6 +151,7 @@ struct StundendetailInhalt: View {
             async let andere: Void = Self.alleLaden(uebrige, kollegium: k)
             if liste.indices.contains(s) { await liste[s].laden(kollegium: k) }
             bereit = true
+            await startseiteOeffnen()
             await andere
         }
         .background(Farben.blatt.ignoresSafeArea())
@@ -186,6 +187,13 @@ struct StundendetailInhalt: View {
         } message: {
             Text(onlineFehler ?? "")
         }
+    }
+
+    /// Nur mit Startargumenten (Bildschirmfotos, „-uiSeite …“): nach dem Laden eine Unterseite öffnen.
+    private func startseiteOeffnen() async {
+        guard Startsteuerung.ist("details"), let seite = Startsteuerung.seite, unterseite == nil else { return }
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
+        unterseite = seite
     }
 
     /// Lädt mehrere Stunden gleichzeitig.

@@ -18,6 +18,8 @@ struct ProfilView: View {
     @State private var profil: Profil? = nil
     @State private var fehler: String? = nil
     @State private var bestaetigen = false
+    /// Geöffnete Unterseiten (Startargument „-uiAnsicht passwort“ öffnet darüber „Passwort ändern“)
+    @State private var pfad: [Profilseite] = []
     @Environment(\.requestReview) private var bewertungAnfragen
 
     private var login: String { profil?.login ?? zustand.benutzer?.login ?? "" }
@@ -45,7 +47,7 @@ struct ProfilView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $pfad) {
             ScrollView {
                 // Vorlage (Dunkelmodus, 3 px/pt): Titel 34 pt fett (#BFC8CF), Versalhöhe 21 pt unter der Leiste; Karten 16 pt vom
                 // Rand mit 24 pt Ecken, 32 pt auseinander; Zeilen 52 pt hoch
@@ -134,7 +136,10 @@ struct ProfilView: View {
                 }
             }
             .refreshable { await laden() }
-            .task { await laden() }
+            .task {
+                await laden()
+                if Startsteuerung.ist("passwort"), pfad.isEmpty { pfad = [.passwort] }
+            }
             .confirmationDialog("Wirklich abmelden?", isPresented: $bestaetigen, titleVisibility: .visible) {
                 Button("Abmelden", role: .destructive) {
                     Task { await zustand.abmelden() }

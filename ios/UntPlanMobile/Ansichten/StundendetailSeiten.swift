@@ -1914,6 +1914,7 @@ struct SchuelerSeite: View {
             rechte = await zustand.entschuldigungsrechteLaden()
             // Abwesenheitsgründe für den Abschnitt „Abwesende Schüler*innen“
             await daten.gruendeLaden()
+            await startkontrolle()
         }
         .alert("Speichern fehlgeschlagen", isPresented: Binding(get: { fehler != nil }, set: { if !$0 { fehler = nil } })) {
             Button("OK", role: .cancel) {}
@@ -2306,6 +2307,16 @@ struct SchuelerSeite: View {
         } catch {
             fehler = zustand.fehlertext(error)
         }
+    }
+
+    /// Nur mit Startargument „-uiKontrolle 1“ (Bildschirmfotos): die Pille „Abwesenheiten kontrolliert“ wie angetippt auslösen.
+    private func startkontrolle() async {
+        guard Startsteuerung.kontrolle else { return }
+        for _ in 0..<40 where liste == nil {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        guard liste?.kontrolliert != true, bearbeitbar else { return }
+        await kontrolleBestaetigen()
     }
 
     private func kontrolleBestaetigen() async {

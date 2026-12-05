@@ -398,6 +398,9 @@ struct NotizAenderung: Equatable {
 /// Release-Builds ohne jede Wirkung). Beispiel:
 /// `-uiServer http://127.0.0.1:5077 -uiLogin bec -uiPasswort … -uiAnsicht woche|tag|details|termine|abwesenheiten
 ///  -uiDatum 2026-10-14 -uiPlan klasse:6a`
+/// Weitere Ansichten: mitteilungen, verfassen (Blatt „Mitteilung verfassen“), filter und startzeitraum (Meine Abwesenheiten),
+/// profil, passwort, klassenabwesenheiten (Klassenleitung). Bei „details“ öffnet `-uiSeite schueler|pruefung|…` zusätzlich
+/// eine Unterseite der Stundendetails.
 enum Startsteuerung {
     private static func wert(_ schluessel: String) -> String? {
         #if DEBUG
@@ -411,7 +414,8 @@ enum Startsteuerung {
     static var server: String? { wert("uiServer") }
     static var login: String? { wert("uiLogin") }
     static var passwort: String? { wert("uiPasswort") }
-    /// woche (Standard), tag, details, aufsicht, termine, abwesenheiten
+    /// woche (Standard), tag, details, aufsicht, termine, abwesenheiten, filter, startzeitraum, klassenabwesenheiten,
+    /// mitteilungen, verfassen, profil, passwort
     static var ansicht: String? { wert("uiAnsicht")?.lowercased() }
     /// Angezeigter Tag (yyyy-MM-dd)
     static var datum: Date? { wert("uiDatum").flatMap { Datumsformat.datum($0) } }
@@ -426,14 +430,36 @@ enum Startsteuerung {
     /// Stundendetails: Karte in dieser Stunde (Nummer) statt der ersten geänderten
     static var stunde: Int? { wert("uiStunde").flatMap { Int($0) } }
 
+    /// Unterseite der Stundendetails (nur mit „-uiAnsicht details“), z. B. „schueler“ oder „pruefung“
+    static var seite: Detailseite? {
+        switch wert("uiSeite")?.lowercased() {
+        case "schueler": return .schueler
+        case "pruefung": return .pruefung
+        case "lehrstoff": return .lehrstoff
+        case "hausaufgaben": return .hausaufgaben
+        case "klassenbuch": return .klassenbuch
+        case "info": return .info
+        default: return nil
+        }
+    }
+
+    /// Schülerliste der Stundendetails: Abwesenheiten gleich als kontrolliert bestätigen („-uiKontrolle 1“)
+    static var kontrolle: Bool { wert("uiKontrolle") == "1" }
+
     static var aktiv: Bool { server != nil }
+
+    /// Ansicht laut Startargument (ohne Startargumente immer false).
+    static func ist(_ namen: String...) -> Bool {
+        guard aktiv, let a = ansicht else { return false }
+        return namen.contains(a)
+    }
 
     /// Reiter nach der Anmeldung: Termine und Abwesenheiten liegen auf der Startseite.
     static var reiter: AppReiter {
         switch ansicht {
-        case "termine", "abwesenheiten", "start": return .start
-        case "mitteilungen": return .mitteilungen
-        case "profil": return .profil
+        case "termine", "abwesenheiten", "filter", "startzeitraum", "klassenabwesenheiten", "start": return .start
+        case "mitteilungen", "verfassen": return .mitteilungen
+        case "profil", "passwort": return .profil
         default: return .stundenplan
         }
     }

@@ -92,6 +92,8 @@ struct MeineAbwesenheitenView: View {
             if daten == nil {
                 await stammdatenLaden()
                 await laden()
+                // Nur mit Startargumenten (Bildschirmfotos): gleich den Filter öffnen
+                if Startsteuerung.ist("filter", "startzeitraum") { zeigeFilter = true }
             }
         }
     }
@@ -276,6 +278,7 @@ struct AbwesenheitsfilterView: View {
     @Binding var eigenBis: String
     let kinder: [Kind]
     @Binding var kind: Int?
+    @State private var zeigeStartzeitraum = false
 
     private var wert: String {
         let s = Startzeitraum(rawValue: startzeitraum) ?? .schuljahr
@@ -286,8 +289,8 @@ struct AbwesenheitsfilterView: View {
     var body: some View {
         VStack(spacing: 0) {
             Filterlinie()
-            NavigationLink {
-                StartzeitraumView(startzeitraum: $startzeitraum, eigenVon: $eigenVon, eigenBis: $eigenBis)
+            Button {
+                zeigeStartzeitraum = true
             } label: {
                 HStack(spacing: 0) {
                     Text("Startzeitraum")
@@ -342,6 +345,16 @@ struct AbwesenheitsfilterView: View {
                 Text("Filter")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(Farben.tinte2)
+            }
+        }
+        .navigationDestination(isPresented: $zeigeStartzeitraum) {
+            StartzeitraumView(startzeitraum: $startzeitraum, eigenVon: $eigenVon, eigenBis: $eigenBis)
+        }
+        .task {
+            // Nur mit Startargumenten (Bildschirmfotos): gleich die Auswahl „Startzeitraum“ öffnen
+            if Startsteuerung.ist("startzeitraum") {
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                zeigeStartzeitraum = true
             }
         }
     }
