@@ -47,7 +47,6 @@ struct MitteilungenView: View {
     @State private var geladen = false
     @State private var fehler: String? = nil
     @State private var suche = ""
-    @State private var sucheOffen = false
     /// Neue Mitteilung bzw. Antwort (Blatt mit Empfängerauswahl und Editor)
     @State private var verfassen: Verfassen? = nil
     /// Geöffnete Mitteilung (Detail)
@@ -69,9 +68,10 @@ struct MitteilungenView: View {
     private var rand: CGFloat { groessenklasse == .compact ? 16 : 20 }
 
     /// Farben nach Vorlage (dunkel nachgemessen; hell wie die übrigen Seiten).
-    static let titelFarbe = Color(hell: 0x5D727F, dunkel: 0xCBCFD4)
+    static let titelFarbe = Color(hell: 0x5D727F, dunkel: 0xC0C7CE)
     static let reiterAktiv = Color(hell: 0x253746, dunkel: 0xFFFFFF)
-    static let reiterInaktiv = Color(hell: 0x6B7A85, dunkel: 0xCCD0D5)
+    static let reiterInaktiv = Color(hell: 0x6B7A85, dunkel: 0xC0C7CE)
+    static let platzhalterFarbe = Color(hell: 0x8A949C, dunkel: 0x6C6C6C)
 
     var body: some View {
         NavigationStack(path: $pfad) {
@@ -110,56 +110,53 @@ struct MitteilungenView: View {
         }
     }
 
-    // MARK: - Kopf (Vorlagen 109/142)
+    // MARK: - Kopf (Vorlage, Dunkelmodus 3 px/pt)
 
-    /// Knöpfe direkt am oberen sicheren Rand (Vorlage: Oberkante 62 pt = sicherer Rand), Reiter 21,5 pt darunter,
-    /// Liste 20 pt unter den Reitern.
+    /// Vorlage: Knöpfe 44 pt am oberen sicheren Rand, links „Konto wechseln“, rechts „+“, mittig „Mitteilungen“ (17 pt
+    /// halbfett, #C0C7CE); 10 pt darunter das Suchfeld (Kapsel 44 pt), dann die Reiter (Versalhöhe 28,7 pt unter dem
+    /// Suchfeld) und 34 pt unter deren Grundlinie die erste Karte.
     private var kopf: some View {
-        VStack(alignment: .leading, spacing: 21.5) {
+        VStack(alignment: .leading, spacing: 0) {
             ZStack {
-                if !sucheOffen {
-                    Text("Mitteilungen")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(Self.titelFarbe)
-                        .lineLimit(1)
-                        .accessibilityAddTraits(.isHeader)
-                        .transition(.opacity)
-                }
+                Text("Mitteilungen")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Self.titelFarbe)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
                 HStack(spacing: 12) {
-                    if sucheOffen {
-                        suchfeld
-                            .transition(.opacity)
-                    } else {
-                        KontoMenue {
-                            Glasrund { KontoSymbol() }
-                        }
-                        Spacer(minLength: 8)
+                    KontoMenue {
+                        Glasrund { KontoSymbol() }
                     }
-                    sucheKnopf
+                    Spacer(minLength: 8)
                     neuKnopf
                 }
             }
+            suchfeld
+                .padding(.top, 10.3)
             ordnerReiter
-                .padding(.leading, 24 - rand)
+                .padding(.leading, 32 - rand)
+                .padding(.top, 24.5)
         }
         .padding(.horizontal, rand)
         .padding(.top, 0)
-        .padding(.bottom, 20)
+        .padding(.bottom, 24)
         .background(Farben.leiste)
         .overlay(alignment: .bottom) {
             Ladebalken(aktiv: laedt || !geladen)
         }
     }
 
-    /// Suchfeld an Stelle von Kontoknopf und Titel (Vorlage, 3 px/pt): Kapsel 44 pt hoch bis 12 pt vor den X-Knopf,
-    /// Lupe 13 pt vom linken Rand, Platzhalter „Inhalt oder Person suchen“ 17 pt; filtert die Liste beim Tippen.
+    /// Suchfeld immer sichtbar (Vorlage): Kapsel 44 pt über die ganze Breite, Lupe 14 pt vom linken Rand, Platzhalter
+    /// „Inhalt oder Person suchen“ (17 pt, grau) ab 41 pt; filtert die Liste beim Tippen, X leert die Suche.
     private var suchfeld: some View {
-        HStack(spacing: 11) {
+        HStack(spacing: 0) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 18, weight: .regular))
+                .font(.system(size: 19, weight: .regular))
                 .foregroundStyle(Farben.tinte)
+                .frame(width: 18)
+                .padding(.trailing, 9.3)
                 .accessibilityHidden(true)
-            TextField("Inhalt oder Person suchen", text: $suche)
+            TextField("", text: $suche, prompt: Text("Inhalt oder Person suchen").foregroundStyle(Self.platzhalterFarbe))
                 .font(.system(size: 17))
                 .foregroundStyle(Farben.tinte)
                 .tint(Farben.akzent)
@@ -167,32 +164,24 @@ struct MitteilungenView: View {
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
+            if !suche.isEmpty {
+                Button {
+                    suche = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Self.platzhalterFarbe)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Suche leeren")
+            }
         }
-        .padding(.leading, 13)
+        .padding(.leading, 14)
         .padding(.trailing, 14)
         .frame(maxWidth: .infinity, minHeight: Detailmass.knopf, maxHeight: Detailmass.knopf)
         .liquidGlas(Capsule())
         .contentShape(Capsule())
         .onTapGesture { sucheFokus = true }
-    }
-
-    /// Suche: runder Glasknopf mit Lupe (Glyphe ≈ 20,5 pt); geöffnet wird daraus der X-Knopf, der die Suche schließt.
-    private var sucheKnopf: some View {
-        Button {
-            withAnimation(.easeOut(duration: 0.2)) {
-                sucheOffen.toggle()
-                if !sucheOffen { suche = "" }
-            }
-            sucheFokus = sucheOffen
-        } label: {
-            Glasrund {
-                Image(systemName: sucheOffen ? "xmark" : "magnifyingglass")
-                    .font(.system(size: sucheOffen ? 20 : 19, weight: .regular))
-                    .foregroundStyle(Farben.tinte)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(sucheOffen ? "Suche schließen" : "Mitteilungen durchsuchen")
     }
 
     /// „Neu“: Menü „An wen soll die Mitteilung gesendet werden?“ – Kolleg*innen bzw. Individuell. Schüler*innen und
@@ -208,7 +197,7 @@ struct MitteilungenView: View {
             } label: {
                 Glasrund {
                     Image(systemName: "plus")
-                        .font(.system(size: 21, weight: .light))
+                        .font(.system(size: 23, weight: .light))
                         .foregroundStyle(Farben.tinte)
                 }
             }
@@ -220,7 +209,7 @@ struct MitteilungenView: View {
             } label: {
                 Glasrund {
                     Image(systemName: "plus")
-                        .font(.system(size: 21, weight: .light))
+                        .font(.system(size: 23, weight: .light))
                         .foregroundStyle(Farben.tinte)
                 }
             }
@@ -229,16 +218,16 @@ struct MitteilungenView: View {
         }
     }
 
-    /// Reiter „Posteingang  Gesendet  Entwürfe“ nebeneinander (17,5 pt Medium, ≈ 27,5 pt Abstand); der gewählte weiß.
+    /// Reiter „Posteingang  Gesendet  Entwürfe“ nebeneinander (17 pt halbfett, 26,7 pt Abstand); der gewählte weiß.
     private var ordnerReiter: some View {
-        HStack(spacing: 27.5) {
+        HStack(spacing: 26.7) {
             ForEach(Ordner.allCases) { o in
                 Button {
                     guard ordner != o else { return }
                     ordner = o
                 } label: {
                     Text(o.titel)
-                        .font(.system(size: 17.5, weight: .medium))
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(ordner == o ? Self.reiterAktiv : Self.reiterInaktiv)
                         .lineLimit(1)
                         .fixedSize()
@@ -270,13 +259,12 @@ struct MitteilungenView: View {
                     }
                 } label: {
                     Mitteilungszeile(mitteilung: m, gesendet: ordner != .eingang)
-                        .contentShape(Rectangle())
+                        .contentShape(RoundedRectangle(cornerRadius: Mitteilungszeile.ecken, style: .continuous))
                 }
-                .buttonStyle(ZeilenKnopfStil())
-                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                .listRowBackground(Farben.flaeche)
-                .listRowSeparatorTint(Farben.trennlinie)
-                .alignmentGuide(.listRowSeparatorLeading) { _ in Mitteilungszeile.textLinks }
+                .buttonStyle(MitteilungskartenStil())
+                .listRowInsets(EdgeInsets(top: 6, leading: rand, bottom: 6, trailing: rand))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button {
                         loeschenFrage = m
@@ -424,10 +412,10 @@ func mitteilungsdatumLang(_ erstellt: String) -> String {
     return "\(tag) | \(zeit)"
 }
 
-/// Zeile nach Vorlage 109/142 (nachgemessen): Zeile 92,7 pt hoch, Fläche #1C1C1E; grauer Avatar-Kreis 44 pt (#878E99,
-/// Initiale 17,5 pt weiß) 32 pt vom Rand und 12,7 pt unter der Oberkante; Text 8,5 pt daneben (x = 84,8 pt): Absender,
-/// Betreff und Vorschau je 16 pt Regular #E8E8EB im Zeilenabstand 22,7 pt; rechts das Datum 15,5 pt (17,4 pt vom Rand) und
-/// bei Anhängen die Büroklammer. Ungelesen: oranger Punkt am Avatar und Absender in Medium.
+/// Karte nach Vorlage (Dunkelmodus, 3 px/pt): eigene abgerundete Fläche #1C1C1E (26 pt Ecken, 84 pt hoch, 12 pt Abstand);
+/// grauer Avatar 44 pt (#838E9A, Initiale weiß) 32 pt vom Kartenrand und 12 pt unter der Oberkante; Text 12,7 pt daneben:
+/// Absender 17 pt, Betreff und Vorschau 15 pt (#DCDEE4) im Grundlinienabstand 20,3 pt; rechts das Datum 15 pt, 17 pt vom
+/// Rand, bei Anhängen die Büroklammer. Ungelesen: oranger Punkt am Avatar und Absender halbfett.
 struct Mitteilungszeile: View {
     let mitteilung: Mitteilung
     let gesendet: Bool
@@ -442,12 +430,12 @@ struct Mitteilungszeile: View {
 
     private var ungelesen: Bool { !gesendet && mitteilung.ungelesen }
 
-    static let avatarLinks: CGFloat = 32.3
+    static let ecken: CGFloat = 26
+    static let avatarLinks: CGFloat = 32
     static let avatarGroesse: CGFloat = 44
-    static let textAbstand: CGFloat = 8.5
-    static var textLinks: CGFloat { avatarLinks + avatarGroesse + textAbstand }
-    static let textFarbe = Color(hell: 0x253746, dunkel: 0xE8E8EB)
-    static let avatarFarbe = Color(hexWert: 0x878E99)
+    static let textAbstand: CGFloat = 12.7
+    static let textFarbe = Color(hell: 0x253746, dunkel: 0xDCDEE4)
+    static let avatarFarbe = Color(hexWert: 0x838E9A)
 
     private var buchstabe: String {
         let quelle = gesendet ? (mitteilung.empfaenger.first ?? "?") : mitteilung.absenderKuerzel
@@ -471,15 +459,15 @@ struct Mitteilungszeile: View {
                     }
                 }
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3.6) {
+            VStack(alignment: .leading, spacing: 2.2) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(name)
-                        .font(.system(size: 16, weight: ungelesen ? .medium : .regular))
+                        .font(.system(size: 17, weight: ungelesen ? .semibold : .regular))
                         .foregroundStyle(Self.textFarbe)
                         .lineLimit(1)
                     Spacer(minLength: 6)
                     Text(mitteilungsdatum(mitteilung.erstellt))
-                        .font(.system(size: 15.5))
+                        .font(.system(size: 15))
                         .foregroundStyle(Self.textFarbe)
                         .lineLimit(1)
                         .fixedSize()
@@ -495,25 +483,36 @@ struct Mitteilungszeile: View {
                     Spacer(minLength: 4)
                     if !mitteilung.anhaenge.isEmpty {
                         Image(systemName: "paperclip")
-                            .font(.system(size: 17, weight: .light))
+                            .font(.system(size: 15, weight: .light))
                             .foregroundStyle(Farben.gedaempft)
                             .accessibilityLabel("Mit Anhang")
                     }
                 }
-                .font(.system(size: 16))
+                .font(.system(size: 15))
                 Text(mitteilung.text.replacingOccurrences(of: "\n", with: " "))
-                    .font(.system(size: 16))
+                    .font(.system(size: 15))
                     .foregroundStyle(Self.textFarbe)
                     .lineLimit(1)
             }
-            .padding(.top, 1.7)
         }
         .padding(.leading, Self.avatarLinks)
-        .padding(.trailing, 17.4)
-        .padding(.top, 12.7)
-        .padding(.bottom, 13.7)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.trailing, 17)
+        .padding(.top, 12)
+        .padding(.bottom, 11.5)
+        .frame(maxWidth: .infinity, minHeight: 84, alignment: .topLeading)
+        .background(Farben.flaeche, in: RoundedRectangle(cornerRadius: Self.ecken, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Mitteilungskarte: beim Drücken leicht aufgehellt.
+struct MitteilungskartenStil: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .overlay {
+                RoundedRectangle(cornerRadius: Mitteilungszeile.ecken, style: .continuous)
+                    .fill(Color.white.opacity(configuration.isPressed ? 0.06 : 0))
+            }
     }
 }
 

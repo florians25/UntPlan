@@ -78,7 +78,7 @@ struct MeineAbwesenheitenView: View {
                 Button {
                     zeigeFilter = true
                 } label: {
-                    Glasknopf { TrichterSymbol() }
+                    Glasknopf { TrichterSymbol().foregroundStyle(Farben.abwSymbol) }
                 }
                 .accessibilityLabel("Filter")
             }
@@ -302,9 +302,9 @@ struct AbwesenheitsfilterView: View {
                         .foregroundStyle(Farben.abwText)
                         .padding(.trailing, 26)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 17, weight: .light))
+                        .font(.system(size: 22, weight: .light))
                         .foregroundStyle(Farben.abwSymbol)
-                        .padding(.trailing, 9)
+                        .padding(.trailing, 8)
                 }
                 .frame(height: 68)
                 .contentShape(Rectangle())
@@ -334,6 +334,7 @@ struct AbwesenheitsfilterView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
+        .padding(.top, 10)
         .frame(maxWidth: 736)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Farben.grund.ignoresSafeArea())

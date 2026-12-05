@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 import UIKit
 
@@ -5,18 +6,19 @@ import UIKit
 enum Profilseite: Hashable {
     case kontaktdaten
     case passwort
+    case benachrichtigungen
     case neues
     case ueber
 }
 
-/// Profil nach Vorlage: großer Titel (Kürzel bzw. Plan), Kontokarte mit Konto-Wechsel,
-/// Gruppen Kontaktdaten/Passwort, Neues/Über und Abmelden. Auf dem iPad mittig, höchstens 700 pt breit.
+/// Profil nach Vorlage: großer Titel (Name bzw. Kürzel), Kontokarte mit Konto-Wechsel, Gruppen Kontaktdaten/Passwort,
+/// Benachrichtigungen, Neues/Bewerten/Über und Abmelden. Auf dem iPad mittig, höchstens 736 pt breit.
 struct ProfilView: View {
     @EnvironmentObject var zustand: AppZustand
     @State private var profil: Profil? = nil
     @State private var fehler: String? = nil
     @State private var bestaetigen = false
-    @Environment(\.horizontalSizeClass) private var groessenklasse
+    @Environment(\.requestReview) private var bewertungAnfragen
 
     private var login: String { profil?.login ?? zustand.benutzer?.login ?? "" }
 
@@ -36,17 +38,25 @@ struct ProfilView: View {
         return r.isEmpty ? (profil?.rolle ?? "") : r
     }
 
+    /// Großer Titel wie in der Vorlage: Schüler*innen und Eltern mit vollem Namen, Lehrkräfte mit Kürzel bzw. Plan.
+    private var titel: String {
+        if zustand.istFamilie, !name.isEmpty { return name }
+        return grosserTitel
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text(grosserTitel)
-                        .font(.system(size: groessenklasse == .compact ? 32 : 30, weight: .medium))
-                        .tracking(-0.6)
+                // Vorlage (Dunkelmodus, 3 px/pt): Titel 34 pt fett (#BFC8CF), Versalhöhe 21 pt unter der Leiste; Karten 16 pt vom
+                // Rand mit 24 pt Ecken, 32 pt auseinander; Zeilen 52 pt hoch
+                VStack(alignment: .leading, spacing: 32) {
+                    Text(titel)
+                        .font(.system(size: 34, weight: .bold))
                         .foregroundStyle(Farben.titelGrau)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .padding(.top, 2)
+                        .minimumScaleFactor(0.5)
+                        .padding(.top, 12)
+                        .padding(.bottom, -7)
                         .accessibilityAddTraits(.isHeader)
 
                     if let fehler {
@@ -55,53 +65,54 @@ struct ProfilView: View {
 
                     kontokarte
 
-                    Zeilengruppe {
+                    Profilgruppe {
                         NavigationLink(value: Profilseite.kontaktdaten) {
-                            Listenzeile(symbol: "person.text.rectangle", titel: "Kontaktdaten")
+                            Profilzeile(symbol: "person.text.rectangle", titel: "Kontaktdaten")
                         }
                         .buttonStyle(ZeilenKnopfStil())
-                        Zeilentrenner()
+                        Profiltrenner()
                         NavigationLink(value: Profilseite.passwort) {
-                            Listenzeile(symbol: "lock", titel: "Passwort ändern")
+                            Profilzeile(symbol: "lock.rotation", titel: "Passwort ändern")
                         }
                         .buttonStyle(ZeilenKnopfStil())
                     }
 
-                    // Mitteilungen bei Änderungen im eigenen Plan (nur Lehrkräfte)
-                    if zustand.darfPlanmitteilungen {
-                        Zeilengruppe {
-                            PlanmitteilungenSchalter()
+                    Profilgruppe {
+                        NavigationLink(value: Profilseite.benachrichtigungen) {
+                            Profilzeile(symbol: "bell", titel: "Benachrichtigungen")
                         }
+                        .buttonStyle(ZeilenKnopfStil())
                     }
 
-                    Zeilengruppe {
+                    Profilgruppe {
                         NavigationLink(value: Profilseite.neues) {
-                            Listenzeile(symbol: "megaphone", titel: "Was gibt es Neues")
+                            Profilzeile(symbol: "megaphone", titel: "Was gibt es Neues")
                         }
                         .buttonStyle(ZeilenKnopfStil())
-                        Zeilentrenner()
+                        Profiltrenner()
+                        Button {
+                            bewerten()
+                        } label: {
+                            Profilzeile(symbol: "star.square", titel: "App bewerten")
+                        }
+                        .buttonStyle(ZeilenKnopfStil())
+                        Profiltrenner()
                         NavigationLink(value: Profilseite.ueber) {
-                            Listenzeile(symbol: "info.circle", titel: "Über")
+                            Profilzeile(symbol: "info.circle", titel: "Über")
                         }
                         .buttonStyle(ZeilenKnopfStil())
                     }
 
-                    Zeilengruppe {
+                    Profilgruppe {
                         Button {
                             bestaetigen = true
                         } label: {
-                            Listenzeile(symbol: "rectangle.portrait.and.arrow.right", titel: "Abmelden")
+                            Profilzeile(symbol: "rectangle.portrait.and.arrow.right", titel: "Abmelden")
                         }
                         .buttonStyle(ZeilenKnopfStil())
                     }
-
-                    Text("UntPlan für iOS \(ProfilView.version)")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Farben.gedaempft)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 4)
                 }
-                .padding(.horizontal, groessenklasse == .compact ? 16 : 18)
+                .padding(.horizontal, 16)
                 .padding(.bottom, 28)
                 .zentriert(maxBreite: 736)
             }
@@ -117,6 +128,7 @@ struct ProfilView: View {
                 switch seite {
                 case .kontaktdaten: KontaktdatenView(profil: profil, name: name)
                 case .passwort: PasswortView()
+                case .benachrichtigungen: BenachrichtigungenView()
                 case .neues: NeuigkeitenView()
                 case .ueber: UeberView()
                 }
@@ -136,39 +148,49 @@ struct ProfilView: View {
         }
     }
 
-    /// Karte mit Avatar, Anmeldename, Rollen-Plakette und Konto-Wechsel (⌃⌄) – öffnet die Kontenauswahl.
+    /// „App bewerten“: Bewertungsdialog des Systems.
+    private func bewerten() {
+        bewertungAnfragen()
+    }
+
+    /// Kontokarte wie in der Vorlage: 85 pt hoch, rundes Bild 44 pt (16 pt vom Rand), daneben der Anmeldename (20 pt) und die
+    /// Rolle als graue Kapsel (15 pt, #818F9C mit dunkler Schrift), rechts Auf/Ab-Pfeile; öffnet den Kontowechsel.
     private var kontokarte: some View {
         KontoMenue {
-            HStack(spacing: 12) {
-                Text(String(login.prefix(1)).uppercased())
-                    .font(.system(size: 17, weight: .medium))
+            HStack(spacing: 8) {
+                Text(String((name.isEmpty ? login : name).prefix(1)).uppercased())
+                    .font(.system(size: 19, weight: .medium))
                     .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
                     .background(Farben.avatar, in: Circle())
-                VStack(alignment: .leading, spacing: 4) {
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
                     Text(login)
-                        .font(.system(size: 17))
+                        .font(.system(size: 20))
                         .foregroundStyle(Farben.tinte)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                     if !rolle.isEmpty {
                         Text(rolle)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.white)
+                            .font(.system(size: 15))
+                            .foregroundStyle(Profilfarben.plaketteText)
                             .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Farben.zahlPlakette, in: Capsule())
+                            .padding(.vertical, 0.5)
+                            .background(Profilfarben.symbol, in: Capsule())
                             .lineLimit(1)
                     }
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(Farben.gedaempft)
+                    .font(.system(size: 17, weight: .light))
+                    .foregroundStyle(Profilfarben.symbol)
+                    .padding(.trailing, 8)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .alsKarte(radius: 20)
+            .padding(.leading, 16)
+            .padding(.trailing, 16)
+            .frame(maxWidth: .infinity, minHeight: 85, alignment: .leading)
+            .background(Farben.flaeche, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .weicherSchatten()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -254,5 +276,110 @@ struct PlanmitteilungenSchalter: View {
                 Planmitteilungen.abbestellen()
             }
         }
+    }
+}
+
+/// Farben des Profils nach Vorlage (dunkel nachgemessen): Symbole und Pfeile #818F9C, Linien #3D3D41.
+enum Profilfarben {
+    static let symbol = Color(hell: 0x6B7A85, dunkel: 0x818F9C)
+    static let plaketteText = Color(hell: 0xFFFFFF, dunkel: 0x10171D)
+    static let linie = Color(hell: 0xE4E7EA, dunkel: 0x3D3D41)
+}
+
+/// Gruppe des Profils: dunkle Fläche mit 24 pt Ecken.
+struct Profilgruppe<Inhalt: View>: View {
+    @ViewBuilder let inhalt: () -> Inhalt
+
+    var body: some View {
+        VStack(spacing: 0) {
+            inhalt()
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(Farben.flaeche, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .weicherSchatten()
+    }
+}
+
+/// Zeile des Profils (Vorlage): 52 pt hoch, Liniensymbol 24 pt mittig 28 pt vom Rand, Text 17 pt ab 56 pt, Pfeil rechts.
+struct Profilzeile: View {
+    let symbol: String
+    let titel: String
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Image(systemName: symbol)
+                .font(.system(size: 22, weight: .ultraLight))
+                .foregroundStyle(Profilfarben.symbol)
+                .frame(width: 40)
+                .padding(.leading, 8)
+                .accessibilityHidden(true)
+            Text(titel)
+                .font(.system(size: 17))
+                .foregroundStyle(Farben.tinte)
+                .lineLimit(1)
+                .padding(.leading, 8)
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 18, weight: .light))
+                .foregroundStyle(Profilfarben.symbol)
+                .padding(.trailing, 25)
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Trennlinie im Profil: Haarlinie ab dem Text (56 pt) bis 12 pt vor den rechten Rand.
+struct Profiltrenner: View {
+    @Environment(\.displayScale) private var skala
+
+    var body: some View {
+        Rectangle()
+            .fill(Profilfarben.linie)
+            .frame(height: 1 / max(skala, 1))
+            .padding(.leading, 56)
+            .padding(.trailing, 12)
+    }
+}
+
+/// Seite „Benachrichtigungen“: Mitteilungen bei Planänderungen (Lehrkräfte) und der Weg in die iOS-Einstellungen.
+struct BenachrichtigungenView: View {
+    @EnvironmentObject var zustand: AppZustand
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 32) {
+                if zustand.darfPlanmitteilungen {
+                    Profilgruppe {
+                        PlanmitteilungenSchalter()
+                    }
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Profilgruppe {
+                        Button {
+                            if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                                UIApplication.shared.open(url)
+                            }
+                        } label: {
+                            Profilzeile(symbol: "gearshape", titel: "Mitteilungen in den Einstellungen")
+                        }
+                        .buttonStyle(ZeilenKnopfStil())
+                    }
+                    Text("Ob und wie die App Mitteilungen zeigt, legen Sie in den Einstellungen von iOS fest.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Farben.gedaempft)
+                        .padding(.horizontal, 16)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 28)
+            .zentriert(maxBreite: 736)
+        }
+        .scrollIndicators(.hidden)
+        .background(Farben.grund.ignoresSafeArea())
+        .navigationTitle("Benachrichtigungen")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
