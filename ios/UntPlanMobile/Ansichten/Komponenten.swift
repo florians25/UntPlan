@@ -893,7 +893,7 @@ struct Abwesenheitskartenzeile {
     var symbolFarbe: Color = Farben.abwSymbol
 }
 
-/// Karte von „Meine Abwesenheiten“ wie in der Vorlage 82e54208 (Dunkelmodus, 3 px/pt): dunkelgraue Fläche #1C1C1E mit 7 pt Ecken,
+/// Karte von „Meine Abwesenheiten“ wie in der Vorlage 82e54208 (Dunkelmodus, 3 px/pt): dunkelgraue Fläche #1C1C1E mit 8 pt Ecken,
 /// innen 16 pt links/rechts; oben das Datum (20 pt, „15. Okt. - 16. Okt.“), darunter je Zeile Symbol (15 pt, #838E9A bzw. Status-
 /// farbe) und Text (15 pt, #DCDEE4) im Grundlinienabstand 21 pt: Uhrzeit, Grund bzw. Verspätung, Status. Kein Symbol links neben der Karte.
 struct Abwesenheitskarte: View {
@@ -925,7 +925,7 @@ struct Abwesenheitskarte: View {
         .padding(.horizontal, 16)
         .padding(.top, 15)
         .padding(.bottom, 15)
-        .background(Farben.flaeche, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .background(Farben.flaeche, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 

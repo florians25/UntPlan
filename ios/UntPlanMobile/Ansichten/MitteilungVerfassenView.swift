@@ -116,6 +116,9 @@ struct MitteilungVerfassenView: View {
 
     private enum Feld { case betreff, text }
 
+    static let platzhalter = Color(hell: 0x8A949C, dunkel: 0xBFC8CF)
+    static let schreibmarke = Color(hell: 0xF56B2A, dunkel: 0xFF6033)
+
     init(start: Verfassen, gesendet: @escaping () -> Void) {
         self.start = start
         self.gesendet = gesendet
@@ -202,18 +205,20 @@ struct MitteilungVerfassenView: View {
             anZeile
             Rectangle().fill(MitteilungDetailView.trennFarbe).frame(height: 1)
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    TextField("Betreff", text: $betreff)
+                // Vorlage (3 px/pt): „Betreff“ 20 pt, Versalhöhe 29 pt unter der Linie, „Text hier eingeben“ 15 pt mit 31,7 pt
+                // Grundlinienabstand; Platzhalter #BFC8CF, Schreibmarke orange #FF6033
+                VStack(alignment: .leading, spacing: 12.5) {
+                    TextField("", text: $betreff, prompt: Text("Betreff").foregroundStyle(Self.platzhalter))
                         .font(.system(size: 20))
                         .foregroundStyle(Farben.tinte)
-                        .tint(Farben.akzent)
+                        .tint(Self.schreibmarke)
                         .focused($fokus, equals: .betreff)
                         .submitLabel(.next)
                         .onSubmit { fokus = .text }
-                    TextField("Text hier eingeben", text: $text, axis: .vertical)
+                    TextField("", text: $text, prompt: Text("Text hier eingeben").foregroundStyle(Self.platzhalter), axis: .vertical)
                         .font(.system(size: 15))
                         .foregroundStyle(Farben.tinte)
-                        .tint(Farben.akzent)
+                        .tint(Self.schreibmarke)
                         .lineLimit(6...)
                         .focused($fokus, equals: .text)
                     if !anhaenge.isEmpty || !serverAnhaenge.isEmpty {
@@ -236,7 +241,7 @@ struct MitteilungVerfassenView: View {
                     }
                 }
                 .padding(.horizontal, 16.5)
-                .padding(.top, 24)
+                .padding(.top, 24.4)
                 .padding(.bottom, 24)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -284,7 +289,7 @@ struct MitteilungVerfassenView: View {
             } label: {
                 Image(systemName: "paperplane")
                     .font(.system(size: 21, weight: .light))
-                    .foregroundStyle(bereit ? Farben.akzent : Color(hell: 0x9AA5AE, dunkel: 0x616063))
+                    .foregroundStyle(bereit ? Self.schreibmarke : Color(hell: 0x9AA5AE, dunkel: 0x6D6E70))
                     .frame(width: Detailmass.knopf, height: Detailmass.knopf)
                     .liquidGlas(Circle())
                     .contentShape(Circle())
@@ -343,13 +348,14 @@ struct MitteilungVerfassenView: View {
     /// Über der Tastatur: links Lesebestätigung anfordern | Antwort nicht erlaubt, rechts Kamera | Foto | Datei.
     private var werkzeuge: some View {
         HStack {
-            Glasgruppe {
-                Glasgruppenknopf(symbol: "envelope", text: "Lesebestätigung anfordern", aktiv: lesebestaetigung,
-                                 zusatz: "questionmark.circle") {
-                    lesebestaetigung.toggle()
-                    hinweisZeigen(lesebestaetigung ? "Lesebestätigung wird angefordert" : "Keine Lesebestätigung")
-                }
-                if start.typ != .antwort || zustand.istKollegium {
+            // Schüler*innen und Eltern (Vorlage): nur die Anhänge rechts
+            if zustand.istKollegium {
+                Glasgruppe {
+                    Glasgruppenknopf(symbol: "envelope", text: "Lesebestätigung anfordern", aktiv: lesebestaetigung,
+                                     zusatz: "questionmark.circle") {
+                        lesebestaetigung.toggle()
+                        hinweisZeigen(lesebestaetigung ? "Lesebestätigung wird angefordert" : "Keine Lesebestätigung")
+                    }
                     Glasgruppenknopf(symbol: "envelope", text: "Antwort nicht erlaubt", aktiv: antwortGesperrt,
                                      zusatz: "xmark.circle") {
                         antwortGesperrt.toggle()
