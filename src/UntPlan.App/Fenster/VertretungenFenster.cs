@@ -1679,9 +1679,20 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
         if (zelle.OwningRow.Tag is not Vertretung v) return null;
         var r = D.Raeume.FirstOrDefault(x => x.Kurzname == text);
         if (r is null) return null;
+        var name = r.Langname.Length > 0 && r.Langname != r.Kurzname ? r.Langname : "";
+        // mehrere markierte Stunden: jede Stunde einzeln; teilweise belegte Räume orange mit Anzahl der belegten Stunden
+        var zeilen = zelle.OwningRow.Selected ? Aktuelle().Where(x => x.Id != 0 && x.Art != VertretungsArt.Pausenaufsicht).GroupBy(x => (x.Datum, x.Stunde)).ToList() : null;
+        if (zeilen is { Count: > 1 })
+        {
+            var nichtFrei = zeilen.Count(g => Absenzen.RaumGesperrt(D, r.Id, g.Key.Datum, g.Key.Stunde) ||
+                Plan(g.Key.Datum).Stunde(g.Key.Stunde).Any(x => x.Findetstatt && x.RaumIds.Contains(r.Id) && (x.Vertretung is null || !g.Contains(x.Vertretung))
+                                                              && !g.Any(z => z.UnterrichtId is int u && x.Unterricht?.Id == u)));
+            if (nichtFrei > 0 && nichtFrei < zeilen.Count)
+                return new(Color.FromArgb(255, 225, 170), Color.Black, (name + $" (in {nichtFrei} von {zeilen.Count} Stunden belegt)").Trim());
+            if (nichtFrei == 0) return new(Color.FromArgb(200, 240, 200), Color.Black, name);
+        }
         var gesperrt = Absenzen.RaumGesperrt(D, r.Id, v.Datum, v.Stunde);
         var belegt = Plan(v.Datum).Stunde(v.Stunde).Any(x => x.Findetstatt && x.RaumIds.Contains(r.Id) && x.Vertretung != v);
-        var name = r.Langname.Length > 0 && r.Langname != r.Kurzname ? r.Langname : "";
         return gesperrt ? new(Color.FromArgb(225, 40, 40), Color.White, (name + " (gesperrt)").Trim())
             : belegt ? new(Color.FromArgb(255, 205, 205), Color.Black, (name + " (belegt)").Trim())
             : new(Color.FromArgb(200, 240, 200), Color.Black, name);
@@ -1900,6 +1911,13 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
                 if (wert == "???") wert = "";
                 var r = wert.Length == 0 ? null : D.Raeume.FirstOrDefault(x => x.Kurzname.Equals(wert, StringComparison.OrdinalIgnoreCase));
                 if (wert.Length > 0 && r is null) { Ui.Info($"Der Raum '{wert}' ist nicht bekannt."); Neuaufbau(); return; }
+                // mehrere markierte Stunden: jede Stunde einzeln prüfen (der Raum kann in einem Teil frei, im anderen belegt sein)
+                var raumZeilen = D.Vertretungen.Where(x => ids.Contains(x.Id) && x.Art != VertretungsArt.Pausenaufsicht).ToList();
+                if (r != null && raumZeilen.Count > 1)
+                {
+                    RaumMehrereStunden(r, raumZeilen);
+                    return;
+                }
                 if (r != null && v.Art != VertretungsArt.Pausenaufsicht)
                 {
                     // gesperrter bzw. belegter Raum: erst nachfragen (wie im Dialog „Raum zuordnen“)
@@ -1960,6 +1978,35 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
                 Ausfuehren("Wert", id, (d, x) => x.Wert = w);
                 return;
         }
+    }
+
+    /// <summary>
+    /// Raum für mehrere markierte Stunden: jede Stunde wird einzeln geprüft. Ist der Raum in allen frei, wird er überall eingetragen;
+    /// sonst nennt die Frage genau die belegten bzw. gesperrten Stunden und bietet an, den Raum nur in den freien Stunden zu verplanen.
+    /// </summary>
+    private void RaumMehrereStunden(Raum r, List<Vertretung> zeilen)
+    {
+        var pruefung = Raumvertretungen.Pruefen(D, zeilen, r.Id);
+        var freie = pruefung.Count(p => p.Frei);
+        var loesung = RaumKollisionsLoesung.MitKollision;
+        if (freie < pruefung.Count)
+        {
+            var text = Raumvertretungen.KollisionsText(D, r, pruefung);
+            RaumKollisionsLoesung? w = freie == 0 && pruefung.All(p => p.Belegung.Count == 0)
+                ? Ui.Frage(text + "\n\nTrotzdem zuordnen?", "UntPlan - Raum gesperrt") ? RaumKollisionsLoesung.MitKollision : null
+                : RaumZuordnenVertretungDialog.KollisionFragen(this, text, freie, pruefung.Count);
+            if (w is null or RaumKollisionsLoesung.NichtVerplanen) { Neuaufbau(); return; }
+            loesung = w.Value;
+        }
+        var ids = zeilen.Select(x => x.Id).ToHashSet();
+        var rid = r.Id;
+        var anzahl = loesung == RaumKollisionsLoesung.NurFreieStunden ? freie : zeilen.Count;
+        if (FilterAktiv) _behalten.Merken(ids, SichtbareIds());
+        Aendern($"Vertretungsraum {r.Kurzname} ({anzahl} Stunden)", AenderungsArt.Vertretung, d =>
+        {
+            foreach (var w in Raumvertretungen.Zuordnen(d, d.Vertretungen.Where(x => ids.Contains(x.Id)).ToList(), rid, false, loesung, AppZustand.Benutzer))
+                Vertretungen.AlsGeaendertMarkieren(w, AppZustand.Benutzer);
+        });
     }
 
     /// <summary>
@@ -2069,8 +2116,21 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
         // absente Lehrkraft: Nachfrage „Trotzdem verplanen“ (Art „Trotz Absenz“)
         var absent = liste.Where(v => Absenzen.Lehrer(D, lehrerId, v.Datum, v.Stunde) != null).ToList();
         if (absent.Count > 0 && !Ui.Frage($"{Ix.KLehrer(lehrerId)} ist am {Format.Datum(absent[0].Datum)} absent.\n\nTrotzdem verplanen?", "UntPlan - Frage")) { NachZellwechsel(Neuaufbau); return; }
-        var probleme = liste.Except(absent).Select(v => Vertretungen.LehrerBelegt(D, Plan(v.Datum), lehrerId, v.Stunde, v) is { } g ? $"{Format.Datum(v.Datum)} {v.Stunde}. Std.: {g}" : null).Where(x => x != null).ToList();
-        if (probleme.Count > 0 && !mitbetreuung && !Ui.Frage($"{Ix.KLehrer(lehrerId)} ist nicht frei:\n{string.Join("\n", probleme)}\n\nTrotzdem als Vertreter eintragen?")) { NachZellwechsel(Neuaufbau); return; }
+        var belegt = liste.Except(absent).Select(v => (v, Grund: Vertretungen.LehrerBelegt(D, Plan(v.Datum), lehrerId, v.Stunde, v))).Where(x => x.Grund != null).ToList();
+        var probleme = belegt.Select(x => $"{Format.Datum(x.v.Datum)} {x.v.Stunde}. Std.: {x.Grund}").ToList();
+        if (probleme.Count > 0 && !mitbetreuung)
+        {
+            var freie = liste.Count - belegt.Count;
+            var text = $"{Ix.KLehrer(lehrerId)} ist {Raumvertretungen.ZeitenText(belegt.Select(x => (x.v.Datum, x.v.Stunde)))} nicht frei:\n{string.Join("\n", probleme)}";
+            if (freie > 0)
+            {
+                // nur ein Teil der markierten Stunden belegt: wahlweise nur die freien Stunden besetzen
+                var w = OptionenDialog.Fragen(this, "Frage", text, new[] { $"Nur in den freien Stunden als Vertreter eintragen ({freie} von {liste.Count})", "In allen Stunden als Vertreter eintragen", "Nicht eintragen" });
+                if (w is null or 2) { NachZellwechsel(Neuaufbau); return; }
+                if (w == 0) liste = liste.Except(belegt.Select(x => x.v)).ToList();
+            }
+            else if (!Ui.Frage(text + "\n\nTrotzdem als Vertreter eintragen?")) { NachZellwechsel(Neuaufbau); return; }
+        }
         Ausfuehren($"Vertreter {Ix.KLehrer(lehrerId)}", liste.Select(v => v.Id).ToList(), (d, v) => Vertretungen.VertreterSetzen(d, v, lehrerId, mitbetreuung, AppZustand.Benutzer));
     }
 

@@ -238,16 +238,41 @@ public sealed class RaumZuordnenVertretungDialog : Dialog
         if (AktuellesZiel is not { } z || _raeume.Aktuell is not { } r) return;
         var stunden = Stunden(z);
         var loesung = RaumKollisionsLoesung.MitKollision;
-        var belegt = r.Belegung.FirstOrDefault();
-        if (belegt.Eintrag != null)
+        if (r.Teilweise)
         {
-            var text = Raumvertretungen.KollisionsText(D, r.Raum, _datum, belegt.Stunde, r.Belegung.Where(b => b.Stunde == belegt.Stunde).Select(b => b.Eintrag));
+            // Stundenblock: jede Stunde einzeln, belegte bzw. gesperrte Stunden genau benennen
+            var w = KollisionFragen(this, TeilweiseText(r), r.StundenAnzahl - r.BesetzteStunden, r.StundenAnzahl);
+            if (w is null or RaumKollisionsLoesung.NichtVerplanen) return;
+            loesung = w.Value;
+        }
+        else if (r.Belegung.FirstOrDefault() is { Eintrag: not null } belegt)
+        {
+            var text = r.StundenAnzahl > 1 ? TeilweiseText(r)
+                : Raumvertretungen.KollisionsText(D, r.Raum, _datum, belegt.Stunde, r.Belegung.Where(b => b.Stunde == belegt.Stunde).Select(b => b.Eintrag));
             var w = KollisionFragen(this, text);
             if (w is null or RaumKollisionsLoesung.NichtVerplanen) return;
             loesung = w.Value;
         }
         else if (r.Gesperrt && !Ui.Frage($"Der Raum {r.Raum.Kurzname} ist zu dieser Zeit gesperrt. Trotzdem zuordnen?")) return;
         Ausfuehren($"Raum {r.Raum.Kurzname} zuordnen", z, r.Raum.Id, _zusatz.Checked, loesung, stunden);
+    }
+
+    /// <summary>Kollisionstext für mehrere Stunden aus der Zeile der Raumliste (je Stunde belegender Unterricht bzw. Sperre).</summary>
+    private string TeilweiseText(RaumMoeglichkeit r)
+    {
+        var ix = AppZustand.Doc.Index;
+        var nichtFrei = r.NichtFreieZeiten;
+        var zeilen = nichtFrei.Select(t =>
+        {
+            var grund = r.Belegung.Where(b => b.Stunde == t.Stunde).Select(b => $"Unt. {b.Eintrag.Unterricht?.Id.ToString() ?? "V" + b.Eintrag.Vertretung?.Id}: " +
+                string.Join(", ", new[] { ix.KKlassen(b.Eintrag.KlassenIds), string.Join(",", b.Eintrag.LehrerIds.Select(ix.KLehrer)), ix.KFach(b.Eintrag.FachId) }.Where(x => x.Length > 0))).Distinct().ToList();
+            if (r.GesperrteZeiten?.Contains(t) == true) grund.Insert(0, "Raum gesperrt");
+            return $"{t.Stunde}. Stunde: {string.Join("; ", grund)}";
+        });
+        var frei = (r.Zeiten ?? Array.Empty<(DateOnly, int)>()).Except(nichtFrei).ToList();
+        return $"Kollision! Der Raum {r.Raum.Kurzname} ist {Raumvertretungen.ZeitenText(nichtFrei)} nicht frei ({nichtFrei.Count} von {r.StundenAnzahl} gewählten Stunden).\n\n"
+               + string.Join("\n", zeilen)
+               + (frei.Count > 0 ? $"\n\nFrei ist der Raum {Raumvertretungen.ZeitenText(frei)}." : "");
     }
 
     private void Loeschen()
@@ -264,5 +289,28 @@ public sealed class RaumZuordnenVertretungDialog : Dialog
             "Raum nicht verplanen", "Raum mit Kollision verplanen", "Raum ohne Kollision verplanen (erzeugt Raumvertretung)", "Räume tauschen (erzeugt zwei Raumvertretungen)",
         });
         return w is null ? null : (RaumKollisionsLoesung)w.Value;
+    }
+
+    /// <summary>
+    /// Frage bei mehreren gewählten Stunden, in denen der Raum nur teilweise frei ist: zusätzlich (und vorgewählt) „Raum nur in den
+    /// freien Stunden verplanen“; die belegten bzw. gesperrten Stunden bleiben dann unverändert.
+    /// </summary>
+    public static RaumKollisionsLoesung? KollisionFragen(IWin32Window owner, string text, int freie, int gesamt)
+    {
+        if (freie <= 0 || freie >= gesamt) return KollisionFragen(owner, text);
+        var w = OptionenDialog.Fragen(owner, "Frage", text, new[]
+        {
+            $"Raum nur in den freien Stunden verplanen ({freie} von {gesamt})", "Raum nicht verplanen", "Raum in allen Stunden mit Kollision verplanen",
+            "Raum in allen Stunden ohne Kollision verplanen (erzeugt Raumvertretungen)", "Räume tauschen (erzeugt Raumvertretungen)",
+        });
+        return w switch
+        {
+            null => null,
+            0 => RaumKollisionsLoesung.NurFreieStunden,
+            1 => RaumKollisionsLoesung.NichtVerplanen,
+            2 => RaumKollisionsLoesung.MitKollision,
+            3 => RaumKollisionsLoesung.OhneKollision,
+            _ => RaumKollisionsLoesung.RaeumeTauschen,
+        };
     }
 }

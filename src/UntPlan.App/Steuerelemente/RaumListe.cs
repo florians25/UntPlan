@@ -144,7 +144,7 @@ public sealed class RaumListe : UserControl
     private string[] Werte(RaumMoeglichkeit r) => new[]
     {
         Langname && r.Raum.Langname.Length > 0 ? r.Raum.Langname : r.Raum.Kurzname, r.Raum.Kapazitaet > 0 ? r.Raum.Kapazitaet.ToString() : "",
-        r.Ausweichraum ? "✔" : "", r.AusweichStammraum ? "✔" : "", r.Besetzt ? "✔" : "", r.Raumgruppen, r.Gang, r.Statistik, r.KapazitaetDiff?.ToString() ?? "",
+        r.Ausweichraum ? "✔" : "", r.AusweichStammraum ? "✔" : "", r.BesetztText, r.Raumgruppen, r.Gang, r.Statistik, r.KapazitaetDiff?.ToString() ?? "",
     };
 
     /// <summary>Liste mit neuen Räumen füllen (die Auswahl bleibt nach Möglichkeit erhalten).</summary>
@@ -168,7 +168,14 @@ public sealed class RaumListe : UserControl
             var farbe = Ui.Farbe(r.Raum.Hintergrund, Color.Empty);
             if (farbe != Color.Empty) { row.Cells["Rm"].Style.BackColor = farbe; row.Cells["Rm"].Style.ForeColor = Ui.Textfarbe(farbe); }
             if (r.KapazitaetDiff < 0) row.Cells["KD"].Style.ForeColor = Color.Firebrick;
-            if (r.Gesperrt) row.DefaultCellStyle.ForeColor = Color.Gray;
+            if (r.Gesperrt && !r.Teilweise) row.DefaultCellStyle.ForeColor = Color.Gray;
+            if (r.Teilweise)
+            {
+                // nur in einem Teil der gewählten Stunden belegt bzw. gesperrt: „2/4“ und die Stunden als Hinweis
+                var b = row.Cells["B"];
+                b.Style.BackColor = Color.FromArgb(255, 230, 180);
+                b.ToolTipText = $"Belegt bzw. gesperrt {Raumvertretungen.ZeitenText(r.NichtFreieZeiten)}; in den übrigen {r.StundenAnzahl - r.BesetzteStunden} Stunden frei.";
+            }
             if (r.Raum.Id == alt) Raster.CurrentCell = row.Cells["Rm"];
         }
     }
