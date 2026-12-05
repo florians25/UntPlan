@@ -448,9 +448,7 @@ struct StartView: View {
                 // „Klassenleitung“ entfällt: die Klassenleitung arbeitet über „Abwesenheiten“
                 liste.append(Listeneintrag(ziel: .klassenAbwesenheiten, titel: "Abwesenheiten", symbol: "chair", zahl: offeneAbwesenheiten))
             }
-            if zustand.entschuldigungsrechte?.irgendwas == true {
-                liste.append(Listeneintrag(ziel: .entschuldigungen, titel: "Entschuldigungen", symbol: "checkmark.seal", zahl: 0))
-            }
+            // Kein eigener Punkt „Entschuldigungen“: entschuldigt wird über die Abwesenheiten (Liste, Schülerliste der Stunde)
         } else if zustand.istFamilie {
             liste.append(Listeneintrag(ziel: .familieAbwesenheiten, titel: "Meine Abwesenheiten", symbol: "calendar.badge.exclamationmark", zahl: 0))
         }

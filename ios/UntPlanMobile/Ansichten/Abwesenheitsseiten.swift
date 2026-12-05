@@ -790,12 +790,13 @@ struct Feldtitel: View {
     let text: String
 
     var body: some View {
+        // Wie die Beschriftungen der Vorlage „Passwort ändern“: 13 pt, #DCDFE5, 24,5 pt vom Rand, knapp über dem Feld
         Text(text)
             .font(.system(size: 13))
-            .foregroundStyle(Farben.tinte2)
-            .padding(.horizontal, 24)
-            .padding(.top, 18)
-            .padding(.bottom, 6)
+            .foregroundStyle(Vorlagenfeldrahmen<EmptyView>.beschriftung)
+            .padding(.horizontal, 24.5)
+            .padding(.top, 16)
+            .padding(.bottom, 4.6)
     }
 }
 

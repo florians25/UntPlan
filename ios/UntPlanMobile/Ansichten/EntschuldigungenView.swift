@@ -253,8 +253,8 @@ struct EntschuldigenView: View {
                         .foregroundStyle(Farben.gedaempft)
                 }
                 .padding(.horizontal, 10)
-                .frame(height: 52)
-                .background(Farben.eingabeFeld, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .frame(height: 44)
+                .background(Farben.eingabeFeld, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .contentShape(Rectangle())
             }
             .tint(Color.primary)
@@ -268,7 +268,7 @@ struct EntschuldigenView: View {
             .lineLimit(3...8)
             .padding(10)
             .frame(minHeight: 104, alignment: .topLeading)
-            .background(Farben.eingabeFeld, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(Farben.eingabeFeld, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .disabled(gesperrt)
             .padding(.horizontal, 16)
         grundBlock
@@ -302,16 +302,15 @@ struct EntschuldigenView: View {
                 .font(.system(size: 17))
                 .foregroundStyle(Farben.tinte)
                 .padding(.horizontal, 10)
-                .frame(height: 38)
-                .background(Farben.eingabeFeld, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .frame(height: 44)
+                .background(Farben.eingabeFeld, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         func spalte(_ titel: String, _ datum: String, _ zeit: String) -> some View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(titel)
                     .font(.system(size: 13))
-                    .foregroundStyle(Farben.tinte2)
-                    .padding(.leading, 8)
-                    .padding(.bottom, 2)
+                    .foregroundStyle(Vorlagenfeldrahmen<EmptyView>.beschriftung)
+                    .padding(.leading, 8.5)
                 feld(Datumsformat.anzeige(datum, "dd.MM.yyyy"))
                 feld(Detailmass.uhrzeit(zeit))
             }
@@ -341,8 +340,8 @@ struct EntschuldigenView: View {
                     .foregroundStyle(Farben.pfeil)
             }
             .padding(.horizontal, 14)
-            .frame(height: 48)
-            .background(Farben.eingabeFeld, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .frame(height: 44)
+            .background(Farben.eingabeFeld, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -359,8 +358,8 @@ struct EntschuldigenView: View {
                 .font(.system(size: 17))
                 .foregroundStyle(Farben.tinte)
                 .padding(.horizontal, 14)
-                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                .background(Farben.eingabeFeld, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(Farben.eingabeFeld, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .padding(.horizontal, 16)
         }
     }
@@ -1088,10 +1087,11 @@ private struct KlassenleitungFilter: View {
     }
 }
 
-/// Klassenleitung → „Abwesenheiten“ wie in der Vorlage: oben Suchfeld, darunter die Filter „Zeitbereich“ und „Status“; die Liste
+/// Klassenleitung → „Abwesenheiten“ verwalten: Kopf wie bei den Mitteilungen (runder Zurück-Knopf, Titel mit Zeitraum, rechts
+/// der runde Filterknopf mit Zeitbereich und Status), darunter das Suchfeld im Stil der Vorlage „Passwort ändern“; die Liste
 /// gruppiert nach „Offen“, „Unentschuldigt“ und „Entschuldigt“. Jede Zeile: runder Avatar, Name groß, Klasse grau, darunter Uhr mit
 /// Datum und Zeit sowie Info mit Grund; rechts ein farbiger Rand (rot unentschuldigt, grün entschuldigt). Antippen öffnet
-/// „Abwesenheit bearbeiten“. „Bündeln“: mehrere Abwesenheiten einer Person zu einer gebündelten Fehlzeit zusammenfassen.
+/// „Abwesenheit bearbeiten“.
 struct KlassenleitungAbwesenheitenView: View {
     @Binding var zeitraum: KlassenleitungZeitraum
     let klassen: [String]
@@ -1120,9 +1120,6 @@ struct KlassenleitungAbwesenheitenView: View {
     /// Wie in der Vorlage zunächst nur die offenen Abwesenheiten
     @State private var status: Statusfilter = .offen
     @State private var auftrag: Entschuldigungsauftrag? = nil
-    @State private var buendeln = false
-    @State private var auswahl: Set<String> = []
-    @State private var arbeitet = false
 
     private var titel: String {
         klassen.isEmpty ? "Abwesenheiten" : "Abwesenheiten (\(klassen.joined(separator: ", ")))"
@@ -1139,29 +1136,15 @@ struct KlassenleitungAbwesenheitenView: View {
         gefiltert.filter { $0.stand == s }
     }
 
-    private var gewaehlt: [EntschuldigungsAbwesenheit] {
-        (abwesenheiten ?? []).filter { auswahl.contains($0.id) }
-    }
-
-    /// Bündeln nur bei mindestens zwei Abwesenheiten derselben Person.
-    private var buendelbar: Bool {
-        let g = gewaehlt
-        return g.count >= 2 && Set(g.map(\.schuelerId)).count == 1 && g.allSatisfy(\.darf)
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             // Kopf, Suche und Filter auf einer Fläche wie Mitteilungen und Stundenplan
-            VStack(spacing: 14) {
+            VStack(spacing: 16) {
                 kopf
                 suchfeld
-                filterleiste
             }
             .padding(.bottom, 12)
             .background(Farben.leiste)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(Farben.linie).frame(height: 0.5)
-            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if let fehler {
@@ -1189,7 +1172,6 @@ struct KlassenleitungAbwesenheitenView: View {
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            if buendeln { buendelLeiste }
         }
         .background(Farben.grund.ignoresSafeArea())
         .navigationTitle("Abwesenheiten")
@@ -1207,22 +1189,22 @@ struct KlassenleitungAbwesenheitenView: View {
 
     // MARK: Kopf
 
-    /// Kopf wie Mitteilungen und Stundenplan: links der runde Glasknopf „Zurück“, mittig Titel (18 pt Medium) und Zeitraum,
-    /// rechts „Bündeln“ bzw. „Fertig“ als Glaskapsel.
+    /// Kopf wie bei den Mitteilungen: links der runde Glasknopf „Zurück“, mittig Titel (17 pt halbfett) und Zeitraum (12 pt),
+    /// rechts der runde Filterknopf (Trichter) mit Zeitbereich und Status.
     private var kopf: some View {
         ZStack {
-            VStack(spacing: 2) {
+            VStack(spacing: 1) {
                 Text(titel)
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(MitteilungenView.titelFarbe)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Text("\(Datumsformat.anzeige(zeitraum.von, "dd.MM.yyyy")) bis \(Datumsformat.anzeige(Date(), "dd.MM.yyyy"))")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Farben.gedaempft)
+                Text(untertitel)
+                    .font(.system(size: 12))
+                    .foregroundStyle(MitteilungenView.titelFarbe)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 64 + 34)
+            .padding(.horizontal, Detailmass.knopf + 16)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             HStack(spacing: 12) {
@@ -1240,103 +1222,79 @@ struct KlassenleitungAbwesenheitenView: View {
                     .accessibilityLabel("Zurück")
                 }
                 Spacer(minLength: 8)
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        buendeln.toggle()
-                        auswahl = []
-                    }
-                } label: {
-                    Text(buendeln ? "Fertig" : "Bündeln")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(Farben.akzent)
-                        .padding(.horizontal, 18)
-                        .frame(height: Detailmass.knopf)
-                        .liquidGlas(Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Mehrere Abwesenheiten einer Person zusammenfassen")
+                filterKnopf
             }
         }
         .padding(.horizontal, 16)
     }
 
-    /// Suchfeld als Glaskapsel wie in den Mitteilungen (44 pt, Lupe 13 pt vom Rand, 17 pt).
-    private var suchfeld: some View {
-        HStack(spacing: 11) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 18, weight: .regular))
-                .foregroundStyle(Farben.gedaempft)
-                .accessibilityHidden(true)
-            TextField("Name, Klasse oder Grund suchen", text: $suche)
-                .font(.system(size: 17))
-                .foregroundStyle(Farben.tinte)
-                .tint(Farben.akzent)
-                .focused($sucheFokus)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-            if !suche.isEmpty {
-                Button {
-                    suche = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Farben.gedaempft)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Suche leeren")
-            }
-        }
-        .padding(.leading, 13)
-        .padding(.trailing, 14)
-        .frame(maxWidth: .infinity, minHeight: Detailmass.knopf, maxHeight: Detailmass.knopf)
-        .liquidGlas(Capsule())
-        .contentShape(Capsule())
-        .onTapGesture { sucheFokus = true }
-        .padding(.horizontal, 16)
+    /// „31.08.2026 - 05.12.2026“, bei gesetztem Status dahinter der Status.
+    private var untertitel: String {
+        let z = "\(Datumsformat.anzeige(zeitraum.von, "dd.MM.yyyy")) - \(Datumsformat.anzeige(Date(), "dd.MM.yyyy"))"
+        return status == .alle ? z : "\(z), \(status.titel)"
     }
 
-    // MARK: Filter
-
-    /// „Zeitbereich ⌄“ und „Status ⌄“ als Kapseln; ein gesetzter Status ist dunkel gefüllt („Offen ⌄“).
-    private var filterleiste: some View {
-        HStack(spacing: 10) {
-            Menu {
+    /// Runder Filterknopf (Trichter): Menü mit Zeitbereich und Status.
+    private var filterKnopf: some View {
+        Menu {
+            Section("Zeitbereich") {
                 Picker("Zeitbereich", selection: $zeitraum) {
                     ForEach(KlassenleitungZeitraum.allCases, id: \.self) { z in Text(z.titel).tag(z) }
                 }
-            } label: {
-                filterKapsel("Zeitbereich", aktiv: false)
             }
-            Menu {
-                Section("Status wählen") {
-                    Picker("Status", selection: $status) {
-                        ForEach(Statusfilter.allCases, id: \.self) { f in Text(f == .alle ? "Alle" : f.titel).tag(f) }
-                    }
+            Section("Status") {
+                Picker("Status", selection: $status) {
+                    ForEach(Statusfilter.allCases, id: \.self) { f in Text(f == .alle ? "Alle" : f.titel).tag(f) }
                 }
-            } label: {
-                filterKapsel(status.titel, aktiv: status != .alle)
             }
-            Spacer(minLength: 0)
+        } label: {
+            Glasrund {
+                TrichterSymbol()
+                    .foregroundStyle(Farben.abwSymbol)
+            }
         }
         .tint(Color.primary)
-        .padding(.horizontal, 16)
+        .accessibilityLabel("Filter")
     }
 
-    private func filterKapsel(_ text: String, aktiv: Bool) -> some View {
-        HStack(spacing: 6) {
-            Text(text)
-            Image(systemName: "chevron.down")
-                .font(.system(size: 12, weight: .medium))
+    /// Suchfeld im Stil der Vorlage „Passwort ändern“: Beschriftung „SUCHE“, dunkel gefülltes Feld mit Lupe.
+    private var suchfeld: some View {
+        Vorlagenfeldrahmen(titel: "Suche", aktiv: sucheFokus) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 16, weight: .regular))
+                    .foregroundStyle(Farben.abwSymbol)
+                    .accessibilityHidden(true)
+                TextField("", text: $suche, prompt: Text("Name, Klasse oder Grund").foregroundStyle(Farben.abwSymbol))
+                    .font(.system(size: 17))
+                    .foregroundStyle(Farben.tinte)
+                    .tint(PasswortView.orange)
+                    .focused($sucheFokus)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .accessibilityLabel("Suche")
+                if !suche.isEmpty {
+                    Button {
+                        suche = ""
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Color(hexWert: 0x10171D))
+                            .frame(width: 17, height: 17)
+                            .background(Vorlagenfeldrahmen<EmptyView>.rand, in: Circle())
+                            .frame(width: 30, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Suche leeren")
+                }
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 3)
+            .contentShape(Rectangle())
+            .onTapGesture { sucheFokus = true }
         }
-        // gleiche Größe wie die Filter der Raumsuche (Planauswahl): 42 pt, 15 pt
-        .font(.system(size: 15, weight: aktiv ? .semibold : .regular))
-        .foregroundStyle(aktiv ? Farben.filterText : Farben.tinte2)
-        .padding(.leading, 16)
-        .padding(.trailing, 18)
-        .frame(height: Auswahlmass.filterHoehe)
-        .background(aktiv ? Farben.filterFlaeche : Farben.flaeche, in: Capsule())
-        .overlay(Capsule().stroke(aktiv ? Color.clear : Farben.linie, lineWidth: 1))
+        .padding(.horizontal, 16)
     }
 
     // MARK: Liste
@@ -1358,7 +1316,13 @@ struct KlassenleitungAbwesenheitenView: View {
                         zeile(a)
                     }
                     .buttonStyle(ZeilenKnopfStil())
-                    .contextMenu { kontextmenue(a) }
+                    .contextMenu {
+                        Button {
+                            auftrag = Entschuldigungsauftrag(ziel: .abwesenheit(a), name: a.schueler, klasse: a.klasse)
+                        } label: {
+                            Label("Bearbeiten …", systemImage: "pencil")
+                        }
+                    }
                 }
             }
             .background(Farben.flaeche)
@@ -1366,31 +1330,7 @@ struct KlassenleitungAbwesenheitenView: View {
     }
 
     private func antippen(_ a: EntschuldigungsAbwesenheit) {
-        if buendeln {
-            guard a.darf else { return }
-            if auswahl.contains(a.id) { auswahl.remove(a.id) } else { auswahl.insert(a.id) }
-        } else {
-            auftrag = Entschuldigungsauftrag(ziel: .abwesenheit(a), name: a.schueler, klasse: a.klasse)
-        }
-    }
-
-    @ViewBuilder
-    private func kontextmenue(_ a: EntschuldigungsAbwesenheit) -> some View {
-        Button {
-            auftrag = Entschuldigungsauftrag(ziel: .abwesenheit(a), name: a.schueler, klasse: a.klasse)
-        } label: {
-            Label("Bearbeiten …", systemImage: "pencil")
-        }
-        if a.darf {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    buendeln = true
-                    auswahl = [a.id]
-                }
-            } label: {
-                Label("Bündeln …", systemImage: "square.stack")
-            }
-        }
+        auftrag = Entschuldigungsauftrag(ziel: .abwesenheit(a), name: a.schueler, klasse: a.klasse)
     }
 
     private func statusText(_ s: Entschuldigungsstatus) -> String {
@@ -1420,12 +1360,6 @@ struct KlassenleitungAbwesenheitenView: View {
 
     private func zeile(_ a: EntschuldigungsAbwesenheit) -> some View {
         HStack(alignment: .center, spacing: 14) {
-            if buendeln {
-                Image(systemName: auswahl.contains(a.id) ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 22, weight: .light))
-                    .foregroundStyle(auswahl.contains(a.id) ? Farben.akzent : Farben.gedaempft)
-                    .opacity(a.darf ? 1 : 0.35)
-            }
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
                     Text(Initialen.kuerzel(a.schueler.isEmpty ? "?" : a.schueler))
@@ -1476,11 +1410,9 @@ struct KlassenleitungAbwesenheitenView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if !buendeln {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 20, weight: .light))
-                    .foregroundStyle(Farben.pfeil)
-            }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 20, weight: .light))
+                .foregroundStyle(Farben.pfeil)
         }
         .padding(.leading, 20)
         .padding(.trailing, 18)
@@ -1491,11 +1423,9 @@ struct KlassenleitungAbwesenheitenView: View {
         .overlay(alignment: .bottom) {
             Rectangle().fill(Farben.trennlinie).frame(height: 0.5)
         }
-        .background(auswahl.contains(a.id) ? Farben.akzentSanft : Color.clear)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityValue(a.stand.anzeige)
-        .accessibilityAddTraits(auswahl.contains(a.id) ? .isSelected : [])
     }
 
     /// Ein Tag: Datum, darunter „8:00 - 15:10“; mehrere Tage (gebündelt): Beginn und Ende.
@@ -1520,53 +1450,6 @@ struct KlassenleitungAbwesenheitenView: View {
         default: return g.isEmpty ? "Abwesend" : g
         }
         return g.isEmpty ? art.prefix(1).uppercased() + art.dropFirst() : "\(g), \(art)"
-    }
-
-    // MARK: Bündeln
-
-    private var buendelLeiste: some View {
-        let g = gewaehlt
-        let hinweis: String? = g.count >= 2 && Set(g.map(\.schuelerId)).count > 1 ? "Nur Abwesenheiten derselben Person bündeln." : nil
-        return VStack(spacing: 6) {
-            if let hinweis {
-                Text(hinweis)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Farben.entfallRand)
-            }
-            Button {
-                Task { await zusammenfassen() }
-            } label: {
-                HStack(spacing: 8) {
-                    if arbeitet { ProgressView().tint(.white) }
-                    Label(g.count < 2 ? "Abwesenheiten auswählen" : "Bündeln (\(g.count))", systemImage: "square.stack")
-                }
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 22)
-                .frame(height: 46)
-                .background(buendelbar ? Farben.entschuldigen : Farben.zahlPlakette, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(!buendelbar || arbeitet)
-        }
-        .padding(.vertical, 10)
-    }
-
-    private func zusammenfassen() async {
-        let ids = gewaehlt.flatMap(\.ids)
-        guard buendelbar, !ids.isEmpty else { return }
-        arbeitet = true
-        defer { arbeitet = false }
-        do {
-            try await zustand.api.abwesenheitenZusammenfassen(ids)
-            withAnimation(.easeInOut(duration: 0.2)) {
-                buendeln = false
-                auswahl = []
-            }
-            await laden()
-        } catch {
-            fehler = zustand.fehlertext(error) ?? "Bündeln fehlgeschlagen."
-        }
     }
 
     private func laden() async {

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - Kontaktdaten
 
@@ -64,65 +65,97 @@ struct KontaktdatenView: View {
 
 // MARK: - Passwort ändern
 
-/// Passwort ändern über POST /api/app/passwort.
+/// „Passwort ändern“ nach Vorlage (Dunkelmodus, 3 px/pt): Beschriftungen in Großbuchstaben (13 pt, #DCDFE5) über den
+/// Feldern; Felder 44 pt hoch, #323D45 gefüllt mit 10 pt Ecken, das aktive mit heller Haarlinie; rechts das Auge zum Anzeigen
+/// und bei Inhalt im aktiven Feld ein grauer runder Löschen-Knopf. Darunter die orange Kapsel „Aktualisieren“ (164 pt breit)
+/// und „Passwort vergessen?“. Speichert über POST /api/app/passwort.
 struct PasswortView: View {
     @EnvironmentObject var zustand: AppZustand
     @Environment(\.dismiss) private var zurueck
+    @Environment(\.openURL) private var oeffnen
     @State private var alt = ""
     @State private var neu = ""
     @State private var wiederholung = ""
     @State private var speichert = false
     @State private var fehler: String? = nil
     @State private var erfolg = false
+    @FocusState private var fokus: Passwortfeld.Art?
 
     private var bereit: Bool {
         !alt.isEmpty && !neu.isEmpty && neu == wiederholung && !speichert
     }
 
+    static let orange = Color(hell: 0xF56B2A, dunkel: 0xFF6033)
+
     var body: some View {
-        Form {
-            Section {
-                SecureField("Bisheriges Passwort", text: $alt)
-                    .textContentType(.password)
-            }
-            Section {
-                SecureField("Neues Passwort", text: $neu)
-                    .textContentType(.newPassword)
-                SecureField("Neues Passwort wiederholen", text: $wiederholung)
-                    .textContentType(.newPassword)
-            } footer: {
+        ScrollView {
+            VStack(spacing: 16) {
+                Passwortfeld(titel: "Aktuelles Passwort", text: $alt, art: .alt, fokus: $fokus, inhaltsart: .password)
+                Passwortfeld(titel: "Neues Passwort", text: $neu, art: .neu, fokus: $fokus, inhaltsart: .newPassword)
+                Passwortfeld(titel: "Passwort bestätigen", text: $wiederholung, art: .wiederholung, fokus: $fokus, inhaltsart: .newPassword)
                 if !wiederholung.isEmpty && neu != wiederholung {
                     Text("Die neuen Passwörter stimmen nicht überein.")
+                        .font(.system(size: 13))
                         .foregroundStyle(Farben.entfallRand)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8.5)
                 }
-            }
-            if let fehler {
-                Section {
+                if let fehler {
                     Text(fehler)
+                        .font(.system(size: 13))
                         .foregroundStyle(Farben.entfallRand)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8.5)
                 }
-            }
-            Section {
                 Button {
+                    fokus = nil
                     Task { await aendern() }
                 } label: {
-                    HStack {
-                        Spacer()
+                    ZStack {
+                        Text("Aktualisieren")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .opacity(speichert ? 0 : 1)
                         if speichert {
-                            ProgressView()
-                        } else {
-                            Text("Passwort ändern")
-                                .fontWeight(.medium)
+                            ProgressView().tint(.white)
                         }
-                        Spacer()
                     }
+                    .frame(width: 164, height: 44)
+                    .background(Self.orange, in: Capsule())
+                    .opacity(bereit || speichert ? 1 : 0.5)
+                    .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
                 .disabled(!bereit)
+                .padding(.top, 16)
+                Button {
+                    if let url = URL(string: zustand.api.serverAdresse) { oeffnen(url) }
+                } label: {
+                    Text("Passwort vergessen?")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Farben.abwText)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 20)
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 26)
+            .padding(.bottom, 28)
+            .zentriert(maxBreite: 736)
         }
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .background(Farben.grund.ignoresSafeArea())
         .navigationTitle("Passwort ändern")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text("Passwort ändern")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Farben.titelGrau)
+            }
+        }
         .alert("Passwort geändert", isPresented: $erfolg) {
             Button("OK") { zurueck() }
         } message: {
@@ -148,6 +181,103 @@ struct PasswortView: View {
             erfolg = true
         } catch {
             fehler = zustand.fehlertext(error)
+        }
+    }
+}
+
+/// Eingabefeld im Stil der Vorlage „Passwort ändern“: Beschriftung in Großbuchstaben darüber, dunkel gefülltes Feld.
+struct Vorlagenfeldrahmen<Inhalt: View>: View {
+    let titel: String
+    var aktiv: Bool = false
+    @ViewBuilder let inhalt: () -> Inhalt
+
+    static var flaeche: Color { Color(hell: 0xE9EDF0, dunkel: 0x323D45) }
+    static var rand: Color { Color(hell: 0x6B7A85, dunkel: 0x818F9C) }
+    static var beschriftung: Color { Color(hell: 0x48606F, dunkel: 0xDCDFE5) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4.6) {
+            Text(titel.uppercased())
+                .font(.system(size: 13))
+                .foregroundStyle(Self.beschriftung)
+                .lineLimit(1)
+                .padding(.leading, 8.5)
+                .accessibilityHidden(true)
+            inhalt()
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(Self.flaeche, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    if aktiv {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Self.rand, lineWidth: 1)
+                    }
+                }
+        }
+    }
+}
+
+/// Passwortfeld der Vorlage: Auge (durchgestrichen = verborgen) zum Anzeigen, im aktiven Feld mit Inhalt ein Löschen-Knopf.
+struct Passwortfeld: View {
+    enum Art: Hashable { case alt, neu, wiederholung }
+
+    let titel: String
+    @Binding var text: String
+    let art: Art
+    var fokus: FocusState<Art?>.Binding
+    var inhaltsart: UITextContentType = .password
+    @State private var sichtbar = false
+
+    private var aktiv: Bool { fokus.wrappedValue == art }
+
+    var body: some View {
+        Vorlagenfeldrahmen(titel: titel, aktiv: aktiv) {
+            HStack(spacing: 0) {
+                Group {
+                    if sichtbar {
+                        TextField("", text: $text)
+                    } else {
+                        SecureField("", text: $text)
+                    }
+                }
+                .font(.system(size: 17))
+                .foregroundStyle(Farben.tinte)
+                .tint(PasswortView.orange)
+                .textContentType(inhaltsart)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused(fokus, equals: art)
+                .accessibilityLabel(titel)
+                Button {
+                    sichtbar.toggle()
+                } label: {
+                    Image(systemName: sichtbar ? "eye" : "eye.slash")
+                        .font(.system(size: 18, weight: .light))
+                        .foregroundStyle(Color(hell: 0x48606F, dunkel: 0xBFC8CF))
+                        .frame(width: 30, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(sichtbar ? "Passwort verbergen" : "Passwort anzeigen")
+                .padding(.leading, 8)
+                if aktiv && !text.isEmpty {
+                    Button {
+                        text = ""
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Color(hexWert: 0x10171D))
+                            .frame(width: 17, height: 17)
+                            .background(Vorlagenfeldrahmen<EmptyView>.rand, in: Circle())
+                            .frame(width: 30, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Eingabe löschen")
+                    .padding(.leading, 6)
+                }
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 3)
         }
     }
 }
