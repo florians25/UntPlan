@@ -45,10 +45,7 @@ struct MeineAbwesenheitenView: View {
                 }
                 if daten != nil {
                     if zeilen.isEmpty {
-                        Text(nichtEntschuldigte ? "Keine nicht entschuldigten Abwesenheiten im Zeitraum." : "Keine Abwesenheiten im Zeitraum.")
-                            .font(.system(size: 15))
-                            .foregroundStyle(Farben.gedaempft)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        KeineAbwesenheiten()
                     }
                     ForEach(zeilen) { z in
                         Abwesenheitskarte(titel: Abwesenheitskarte.titel(von: z.vonDatum, bis: z.bisDatum), zeilen: kartenzeilen(z))
@@ -357,17 +354,16 @@ struct Filterlinie: View {
     }
 }
 
-/// Seite „Startzeitraum“ wie die Vorlage afe1b12a: Zurück-Knopf, Titel (18 pt semibold), rechts die Lupe; darunter ohne Linien
-/// die Auswahl (17 pt, 52 pt Zeilenabstand) mit Häkchen rechts bei der gewählten Zeile. Die Lupe öffnet einen eigenen Zeitraum
-/// (Von/Bis); er gilt, sobald beide Daten gewählt sind.
+/// Auswahl „Startzeitraum“ wie die Vorlage: Titel „Filter“, schlichte Liste ohne Linien (17 pt, Zeilen 52 pt, erste Versalhöhe
+/// 30 pt unter der Leiste) mit „1 Woche“, „2 Wochen“, „1 Monat“, „3 Monate“ und „Aktuelles Schuljahr“; die gewählte Zeile mit
+/// Häkchen rechts. Antippen wählt und geht zurück.
 struct StartzeitraumView: View {
     @Binding var startzeitraum: String
     @Binding var eigenVon: String
     @Binding var eigenBis: String
-    @State private var eigenZeigen = false
     @Environment(\.dismiss) private var schliessen
 
-    private var auswahl: [Startzeitraum] { [.woche1, .wochen2, .monat1, .monate3, .schuljahr] + (startzeitraum == Startzeitraum.eigen.rawValue ? [.eigen] : []) }
+    private let auswahl: [Startzeitraum] = [.woche1, .wochen2, .monat1, .monate3, .schuljahr]
 
     var body: some View {
         ScrollView {
@@ -384,9 +380,9 @@ struct StartzeitraumView: View {
                             Spacer()
                             if startzeitraum == s.rawValue {
                                 Image(systemName: "checkmark")
-                                    .font(.system(size: 20, weight: .light))
+                                    .font(.system(size: 21, weight: .light))
                                     .foregroundStyle(Farben.tinte)
-                                    .padding(.trailing, 2)
+                                    .padding(.trailing, 3.7)
                                     .accessibilityLabel("ausgewählt")
                             }
                         }
@@ -394,55 +390,61 @@ struct StartzeitraumView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                }
-                if eigenZeigen {
-                    VStack(spacing: 0) {
-                        Filterlinie()
-                        DatePicker("Von", selection: datum($eigenVon, vorgabe: Datumsformat.tage(-30, nach: Date())), displayedComponents: .date)
-                            .frame(height: 52)
-                        DatePicker("Bis", selection: datum($eigenBis, vorgabe: Date()), displayedComponents: .date)
-                            .frame(height: 52)
-                    }
-                    .font(.system(size: 17))
-                    .foregroundStyle(Farben.tinte)
-                    .environment(\.locale, Locale(identifier: "de_DE"))
+                    .accessibilityAddTraits(startzeitraum == s.rawValue ? .isSelected : [])
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 16)
+            .padding(.top, 10)
             .frame(maxWidth: 736)
             .frame(maxWidth: .infinity)
         }
         .background(Farben.grund.ignoresSafeArea())
-        .navigationTitle("Startzeitraum")
+        .navigationTitle("Filter")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Text("Startzeitraum")
+                Text("Filter")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(Farben.tinte2)
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    withAnimation { eigenZeigen.toggle() }
-                } label: {
-                    Glasknopf {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 19, weight: .regular))
-                    }
-                }
-                .accessibilityLabel("Eigener Zeitraum")
-            }
         }
     }
+}
 
-    /// Datum als ISO-Text; Ändern wählt den eigenen Zeitraum.
-    private func datum(_ text: Binding<String>, vorgabe: Date) -> Binding<Date> {
-        Binding(get: { Datumsformat.datum(text.wrappedValue) ?? vorgabe }, set: {
-            text.wrappedValue = Datumsformat.iso($0)
-            if eigenVon.isEmpty { eigenVon = Datumsformat.iso(Datumsformat.tage(-30, nach: Date())) }
-            if eigenBis.isEmpty { eigenBis = Datumsformat.iso(Date()) }
-            startzeitraum = Startzeitraum.eigen.rawValue
-        })
+/// Leerzustand „Meine Abwesenheiten“ wie die Vorlage: dunkler Kreis 60 pt mit Datenbank und Fragezeichen (#818F9C), darunter
+/// „Keine Abwesenheiten“ (22 pt fett) und „Hier erscheinen Ihre Abwesenheiten“ (15 pt).
+struct KeineAbwesenheiten: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Circle()
+                    .fill(Farben.flaeche)
+                    .frame(width: 60, height: 60)
+                Image(systemName: "cylinder.split.1x2")
+                    .font(.system(size: 22, weight: .light))
+                    .foregroundStyle(Farben.abwSymbol)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "questionmark.circle")
+                            .font(.system(size: 12, weight: .regular))
+                            .foregroundStyle(Farben.abwSymbol)
+                            .background(Circle().fill(Farben.flaeche).padding(-1.5))
+                            .offset(x: 6, y: 4)
+                    }
+                    .offset(x: -2, y: -1)
+            }
+            .accessibilityHidden(true)
+            Text("Keine Abwesenheiten")
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(Farben.tinte)
+                .padding(.top, 16)
+            Text("Hier erscheinen Ihre Abwesenheiten")
+                .font(.system(size: 15))
+                .foregroundStyle(Farben.abwText)
+                .padding(.top, 16.4)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 24)
+        .accessibilityElement(children: .combine)
     }
 }

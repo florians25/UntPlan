@@ -770,7 +770,7 @@ struct MeineTermineView: View {
     @State private var laedt = false
     @State private var art = ""
     @State private var suche = ""
-    @State private var sucheOffen = false
+    @FocusState private var sucheFokus: Bool
 
     private var rand: CGFloat { groessenklasse == .compact ? 16 : 18 }
 
@@ -797,9 +797,9 @@ struct MeineTermineView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                if sucheOffen {
-                    Suchleiste(text: $suche, platzhalter: "Termine durchsuchen")
-                }
+                // Vorlage: Suchkapsel 10 pt unter der Leiste, erste Datumsgruppe (Versalhöhe) 45,6 pt darunter
+                suchfeld
+                    .padding(.bottom, 26.6)
                 if let fehler {
                     Fehlerhinweis(text: fehler)
                 }
@@ -826,8 +826,7 @@ struct MeineTermineView: View {
                 }
             }
             .padding(.horizontal, rand)
-            // Vorlage 33da91d4: erste Datumsgruppe (Versalhöhe) 151,7 pt unter dem oberen Rand
-            .padding(.top, 28.7)
+            .padding(.top, 10)
             .padding(.bottom, 28)
             .zentriert(maxBreite: 736)
         }
@@ -843,8 +842,10 @@ struct MeineTermineView: View {
                             untertitel: (liste?.bis ?? "").isEmpty ? nil : "bis \(Datumsformat.anzeige(liste?.bis ?? "", "dd.MM.yyyy"))")
             }
         }
-        // Wie in der Vorlage zwei getrennte runde Knöpfe: Filter (Trichter, grau) und Suche
-        .zweiKnoepfe(links: filterKnopf, rechts: suchKnopf)
+        // Wie in der Vorlage rechts nur der runde Filterknopf; die Suche steht als Kapsel unter dem Kopf
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { filterKnopf }
+        }
         .task {
             if liste == nil {
                 await laden()
@@ -871,21 +872,40 @@ struct MeineTermineView: View {
         .accessibilityLabel("Filter")
     }
 
-    private var suchKnopf: some View {
-        Button {
-            withAnimation(.easeOut(duration: 0.2)) {
-                sucheOffen.toggle()
-                if !sucheOffen { suche = "" }
-            }
-        } label: {
-            // Vorlage: Lupe 63 × 63 px, kräftiger Strich, #f3f3f3
-            Glasknopf(breite: 32) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 17.5, weight: .medium))
-                    .foregroundStyle(Color(hexWert: 0xF3F3F3))
+    /// Suchkapsel wie in den Mitteilungen: 44 pt, Lupe 14 pt vom Rand, Platzhalter „Suchen“ (17 pt, grau).
+    private var suchfeld: some View {
+        HStack(spacing: 0) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 19, weight: .regular))
+                .foregroundStyle(Farben.tinte)
+                .frame(width: 18)
+                .padding(.trailing, 9.3)
+                .accessibilityHidden(true)
+            TextField("", text: $suche, prompt: Text("Suchen").foregroundStyle(MitteilungenView.platzhalterFarbe))
+                .font(.system(size: 17))
+                .foregroundStyle(Farben.tinte)
+                .tint(Farben.akzent)
+                .focused($sucheFokus)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .accessibilityLabel("Termine durchsuchen")
+            if !suche.isEmpty {
+                Button {
+                    suche = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 17))
+                        .foregroundStyle(MitteilungenView.platzhalterFarbe)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Suche leeren")
             }
         }
-        .accessibilityLabel(sucheOffen ? "Suche schließen" : "Termine durchsuchen")
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: Detailmass.knopf, maxHeight: Detailmass.knopf)
+        .liquidGlas(Capsule())
+        .contentShape(Capsule())
+        .onTapGesture { sucheFokus = true }
     }
 
     private var leertext: String {
@@ -897,7 +917,7 @@ struct MeineTermineView: View {
     // MARK: Inhalt einer Karte
 
     private func symbol(_ t: MeinTermin) -> String {
-        if t.istPruefung { return "list.bullet.clipboard" }
+        if t.istPruefung { return "doc.on.clipboard" }
         switch t.art.lowercased() {
         case "veranstaltung": return "person.3"
         case "sondereinsatz": return "calendar.badge.clock"
@@ -930,6 +950,9 @@ struct MeineTermineView: View {
     private func zeilen(_ t: MeinTermin) -> [Listenkartenzeile] {
         var z: [Listenkartenzeile] = []
         let kopf = ueberschrift(t)
+        // Vorlage: unter dem Fach die Lehrkraft (Kürzel)
+        let lehrer = t.lehrer.filter { !$0.isEmpty }
+        if !lehrer.isEmpty { z.append(Listenkartenzeile(text: lehrer.joined(separator: ", "))) }
         if t.istPruefung && !t.fach.isEmpty && !t.titel.isEmpty && t.titel != kopf {
             z.append(Listenkartenzeile(text: t.titel))
         }
@@ -941,7 +964,8 @@ struct MeineTermineView: View {
             return r
         }
         if !raumtext.isEmpty { z.append(Listenkartenzeile(text: raumtext.joined(separator: ", "))) }
-        let zeit = zeittext(t)
+        // Prüfungen wie in der Vorlage ohne Zeitzeile; andere Termine mit Zeit
+        let zeit = t.istPruefung ? "" : zeittext(t)
         if !zeit.isEmpty { z.append(Listenkartenzeile(text: zeit, farbe: Farben.tinte2)) }
         if t.status == "vorgemerkt" { z.append(Listenkartenzeile(text: "Vorgemerkt (noch nicht übernommen)", farbe: Farben.orange)) }
         return z
