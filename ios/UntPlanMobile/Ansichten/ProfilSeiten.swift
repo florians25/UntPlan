@@ -109,6 +109,7 @@ struct PasswortView: View {
                 }
                 Button {
                     fokus = nil
+                    guard bereit, !speichert else { return }
                     Task { await aendern() }
                 } label: {
                     ZStack {
@@ -120,14 +121,15 @@ struct PasswortView: View {
                             ProgressView().tint(.white)
                         }
                     }
-                    .frame(width: 164, height: 44)
+                    // Vorlage: 168 × 44 pt, auch ohne Eingaben voll deckend
+                    .frame(width: 168, height: 44)
                     .background(Self.orange, in: Capsule())
-                    .opacity(bereit || speichert ? 1 : 0.5)
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .disabled(!bereit)
-                .padding(.top, 16)
+                // nicht .disabled: der schlichte Knopfstil würde ihn abblenden (Vorlage: immer voll orange)
+                .accessibilityHint(bereit ? "" : "Bitte alle drei Felder ausfüllen")
+                .padding(.top, 14)
                 Button {
                     if let url = URL(string: zustand.api.serverAdresse) { oeffnen(url) }
                 } label: {
@@ -136,10 +138,10 @@ struct PasswortView: View {
                         .foregroundStyle(Farben.abwText)
                 }
                 .buttonStyle(.plain)
-                .padding(.top, 20)
+                .padding(.top, 17)
             }
             .padding(.horizontal, 16)
-            .padding(.top, 26)
+            .padding(.top, 16)
             .padding(.bottom, 28)
             .zentriert(maxBreite: 736)
         }

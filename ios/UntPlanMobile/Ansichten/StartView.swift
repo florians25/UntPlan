@@ -512,14 +512,17 @@ struct StartView: View {
         return b.rolle.lowercased() != "schueler"
     }
 
-    /// Nur mit Startargumenten (Debug-Builds, Bildschirmfotos): „Meine Termine“ bzw. „Meine Abwesenheiten“ öffnen.
+    /// Nur mit Startargumenten (Debug-Builds, Bildschirmfotos): „Meine Termine“, „Meine Abwesenheiten“ (auch mit Filter) bzw.
+    /// die Abwesenheiten der Klassenleitung öffnen.
     private func startzielOeffnen() {
         guard Startsteuerung.aktiv, startPfad.isEmpty else { return }
         switch Startsteuerung.ansicht {
         case "termine":
             startPfad.append(Startziel.termine)
-        case "abwesenheiten":
+        case "abwesenheiten", "filter", "startzeitraum":
             startPfad.append(zustand.istFamilie ? Startziel.familieAbwesenheiten : Startziel.abwesenheiten)
+        case "klassenabwesenheiten":
+            startPfad.append(Startziel.klassenAbwesenheiten)
         default:
             break
         }
@@ -797,7 +800,7 @@ struct MeineTermineView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                // Vorlage: Suchkapsel 10 pt unter der Leiste, erste Datumsgruppe (Versalhöhe) 45,6 pt darunter
+                // Vorlage: Suchkapsel direkt unter der Leiste (Simulator nachgemessen), erste Datumsgruppe (Versalhöhe) 45,6 pt darunter
                 suchfeld
                     .padding(.bottom, 26.6)
                 if let fehler {
@@ -826,7 +829,7 @@ struct MeineTermineView: View {
                 }
             }
             .padding(.horizontal, rand)
-            .padding(.top, 10)
+            .padding(.top, 0)
             .padding(.bottom, 28)
             .zentriert(maxBreite: 736)
         }
@@ -917,7 +920,7 @@ struct MeineTermineView: View {
     // MARK: Inhalt einer Karte
 
     private func symbol(_ t: MeinTermin) -> String {
-        if t.istPruefung { return "doc.on.clipboard" }
+        if t.istPruefung { return "SymbolPruefung" }
         switch t.art.lowercased() {
         case "veranstaltung": return "person.3"
         case "sondereinsatz": return "calendar.badge.clock"

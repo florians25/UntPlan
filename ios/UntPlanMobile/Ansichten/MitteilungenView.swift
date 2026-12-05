@@ -82,6 +82,12 @@ struct MitteilungenView: View {
             .background(Farben.leiste.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .task(id: ordner) { await laden() }
+            .task {
+                // Nur mit Startargumenten (Bildschirmfotos): gleich das Blatt „Mitteilung verfassen“ öffnen
+                guard Startsteuerung.ist("verfassen"), verfassen == nil else { return }
+                try? await Task.sleep(nanoseconds: 800_000_000)
+                verfassen = Verfassen(typ: .individuell, direktEditor: !zustand.istKollegium)
+            }
             .navigationDestination(for: Int.self) { id in
                 if let m = liste.first(where: { $0.id == id }) {
                     MitteilungDetailView(mitteilung: m, gesendet: ordner != .eingang, gelesen: { gelesenMarkiert($0) },
@@ -205,7 +211,7 @@ struct MitteilungenView: View {
             .accessibilityLabel("Neue Mitteilung")
         } else {
             Button {
-                verfassen = Verfassen(typ: .individuell)
+                verfassen = Verfassen(typ: .individuell, direktEditor: true)
             } label: {
                 Glasrund {
                     Image(systemName: "plus")

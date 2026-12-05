@@ -849,11 +849,18 @@ struct Listenkarte: View {
         // 22,67 pt, Versalhöhe der Überschrift 20,33 pt unter der Kartenoberkante, letzte Grundlinie 22 pt über der
         // Unterkante; Text ab 74,3 pt, Symbol mittig bei 44,5 pt; Ecken 8 pt
         HStack(alignment: .center, spacing: 0) {
-            Image(systemName: symbol)
-                .font(.system(size: 25, weight: .light))
-                .foregroundStyle(symbolFarbe)
-                .frame(width: 56)
-                .accessibilityHidden(true)
+            Group {
+                // Eigene Vektorsymbole (z. B. „SymbolPruefung“ wie in den Stundendetails), sonst SF Symbols
+                if symbol.hasPrefix("Symbol") {
+                    Listensymbol(name: symbol, groesse: 24, einpassen: true)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: 25, weight: .light))
+                }
+            }
+            .foregroundStyle(symbolFarbe)
+            .frame(width: 56)
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4.75) {
                 Text(titel)
                     .font(.system(size: 17))

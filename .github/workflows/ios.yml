@@ -13,6 +13,11 @@ on:
       - 'web/src/**'
       - '.github/workflows/ios.yml'
   workflow_dispatch:
+    inputs:
+      ansichten:
+        description: 'Nur diese Bildschirmfotos (Namen oder Nummern, durch Leerzeichen getrennt, z. B. „14 19_Profil“); leer = alle'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -78,6 +83,23 @@ jobs:
           vertretung(datum=iso(0), stunde=4, art="Pausenaufsicht", klassen=[], lehrer="WEB", vertreter="BEC", raum="Halle", neuerRaum="Halle", nurLehrer=True)
           # Künftige reguläre Aufsicht der Lehrkraft BEC (Fr. nach der 2. Stunde, Schulhof) wie in der Vorlage 2bb77419
           d["pausenaufsichten"].append({"gang": "Hof", "tag": 4, "nachStunde": 2, "lehrer": "BEC", "wochen": ""})
+          # Prüfung wie in den Vorlagen (Stundendetails mit Prüfung, Blatt „Prüfung“): Mi. 3. Stunde der 6a (M, SCH)
+          kid = 9001
+          s = stunde(2, 3, "M")
+          s["status"] = "vertreten"; s["klausur"] = kid; s["text"] = "KA M"
+          s["vertretung"] = vertretung(datum=iso(2), stunde=3, art="Klausur", lehrer="SCH", vertreter="SCH", fach="M", neuesFach="M",
+                                       raum="R103", neuerRaum="R103", text="KA M")
+          d["termine"].append({"art": "klausur", "id": kid, "titel": "M", "text": "Bruchrechnung und Dezimalzahlen", "von": iso(2), "bis": iso(2),
+                               "stundeVon": 3, "stundeBis": 3, "klassen": ["6a"], "lehrer": ["SCH"], "raeume": ["R103"]})
+          # Künftige Prüfungen der Lehrkraft BEC nach den Herbstferien (für „Meine Termine“)
+          for n, (tag, von, bis, kl, fach, text, raum) in enumerate([
+                  (21, 2, 2, ["6a"], "D", "Erzählung", "R103"),
+                  (22, 4, 5, ["6a", "6b"], "KR", "Gleichnisse", "R104"),
+                  (22, 3, 3, ["5a", "5b"], "KR", "Schöpfung", "R101"),
+                  (24, 2, 3, ["6a"], "D", "Bericht", "R103")]):
+              d["termine"].append({"art": "klausur", "id": kid + 1 + n, "titel": fach, "text": text, "von": iso(tag), "bis": iso(tag),
+                                   "stundeVon": von, "stundeBis": bis, "klassen": kl, "lehrer": ["BEC"], "raeume": [raum]})
+          print("Prüfungen ergänzt")
           # Fachfarben leeren: die Schulen der Vorlagen haben keine (alle Balken grau #bec8cf) – fairer Vergleich
           for f in d["elemente"]["faecher"]:
               f["farbe"] = ""
@@ -157,6 +179,11 @@ jobs:
           echo "Kind: $KIND"
           curl -s -c $J -b $J -H 'X-UntPlanWeb: 1' -H 'Content-Type: application/json' \
             -d "{\"login\":\"eltern1\",\"passwort\":\"Eltern1234!x\",\"rolle\":\"eltern\",\"anzeigename\":\"Familie Muster\",\"gesperrt\":false,\"schuelerIds\":[$KIND]}" $S/admin/benutzer; echo
+          # Schülerkonto (zweites Kind der 6a, ohne Abwesenheiten): Mitteilungen, Profil, leere Abwesenheiten
+          KIND2=$(python3 -c 'import json; d=json.load(open("web/demo/beispiel-paket.json")); print([s["id"] for s in d["elemente"]["schueler"] if s["klasse"]=="6a"][2])')
+          NAME2=$(python3 -c 'import json; d=json.load(open("web/demo/beispiel-paket.json")); s=[s for s in d["elemente"]["schueler"] if s["klasse"]=="6a"][2]; print(s["name"], s["vorname"])')
+          curl -s -c $J -b $J -H 'X-UntPlanWeb: 1' -H 'Content-Type: application/json' \
+            -d "{\"login\":\"schueler1\",\"passwort\":\"Schueler1234!x\",\"rolle\":\"schueler\",\"anzeigename\":\"$NAME2\",\"gesperrt\":false,\"schuelerIds\":[$KIND2]}" $S/admin/benutzer; echo
           # Abwesenheiten des Kindes in der aktuellen Woche (Montag entschuldigt, Dienstag offen, Mittwoch Verspätung)
           MO=$(python3 -c 'import datetime as d; t=d.date.today(); print(t-d.timedelta(days=t.weekday()))')
           DI=$(python3 -c 'import datetime as d; t=d.date.today(); print(t-d.timedelta(days=t.weekday())+d.timedelta(days=1))')
@@ -179,6 +206,23 @@ jobs:
             -d "{\"datum\":\"$DO\",\"stunde\":2,\"unterricht\":127,\"online\":true}" $S/klassenbuch/online; echo
           curl -s -b $B -X PUT -H 'X-UntPlanWeb: 1' -H 'Content-Type: application/json' \
             -d "{\"datum\":\"$DI\",\"stunde\":2,\"unterricht\":127,\"notizSchueler\":\"Bitte Lektüre mitbringen\"}" $S/klassenbuch/stunde > /dev/null; echo
+          # Mitteilung der Klassenleitung an die Schüler*innen der 6a (Posteingang des Schülerkontos)
+          for an in schueler:6a klasse:6a gruppe:schueler; do
+            R=$(curl -s -b $B -H 'X-UntPlanWeb: 1' -H 'Content-Type: application/json' \
+              -d "{\"empfaenger\":[\"$an\"],\"betreff\":\"Klassenfahrt nach Köln\",\"text\":\"Liebe Schülerinnen und Schüler der Klasse 6a, bitte denkt an die Einverständniserklärung für die Klassenfahrt.\",\"wichtig\":false}" $S/mitteilungen)
+            echo "Mitteilung an $an: $R"
+            echo "$R" | grep -q '"id"' && break
+          done
+          # Wie in der Vorlage gelesen (Absender nicht fett, kein Punkt)
+          MID=$(echo "$R" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("id",""))' 2>/dev/null || true)
+          if [ -n "$MID" ]; then
+            SC=$RUNNER_TEMP/schueler.cookies
+            curl -s -c $SC -b $SC -H 'X-UntPlanWeb: 1' -H 'Content-Type: application/json' -d '{"login":"schueler1","passwort":"Schueler1234!x"}' $S/anmelden > /dev/null
+            curl -s -b $SC -X POST -H 'X-UntPlanWeb: 1' $S/mitteilungen/$MID/gelesen; echo
+          fi
+          # Stunde für die Schülerliste: ab Donnerstag die 3. Stunde (D 6a, ohne Abwesenheiten), sonst Montag 2. Stunde
+          if [ "$(date +%u)" -ge 4 ]; then echo "SL_TAG=$DO" >> $GITHUB_ENV; echo "SL_STUNDE=3" >> $GITHUB_ENV
+          else echo "SL_TAG=$MO" >> $GITHUB_ENV; echo "SL_STUNDE=2" >> $GITHUB_ENV; fi
 
       - name: Simulator starten (Dunkelmodus, Statusleiste 9:41)
         run: |
@@ -186,10 +230,16 @@ jobs:
           xcrun simctl boot $U || true
           xcrun simctl bootstatus $U -b
           xcrun simctl ui $U appearance dark
+          # Deutsche Tastatur (QWERTZ) ohne Einführung „Wischen zum Tippen“, wie in der Vorlage „Mitteilung verfassen“
+          xcrun simctl spawn $U defaults write -g AppleKeyboards -array "de_DE@sw=QWERTZ-German;hw=Automatic" "emoji@sw=Emoji" || true
+          xcrun simctl spawn $U defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+          xcrun simctl spawn $U defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
           xcrun simctl status_bar $U override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
             --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
 
       - name: Bildschirmfotos
+        env:
+          ANSICHTEN: ${{ github.event.inputs.ansichten }}
         run: |
           U=${{ steps.sim.outputs.udid }}
           APP=$(find build/Build/Products -maxdepth 2 -name 'UntPlanMobile.app' -path '*iphonesimulator*' | head -1)
@@ -198,8 +248,17 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$APP/Info.plist" || true
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$APP/Info.plist" || true
           mkdir -p fotos
+          # Eingabe „ansichten“: nur die genannten Fotos (ganzer Name oder Nummer); leer = alle
+          gewaehlt() {
+            [ -z "$ANSICHTEN" ] && return 0
+            for a in $ANSICHTEN; do
+              case "$1" in "$a"|"$a"_*) return 0 ;; esac
+            done
+            return 1
+          }
           foto() {
             name=$1; shift
+            gewaehlt "$name" || return 0
             xcrun simctl terminate $U de.untplan.mobile 2>/dev/null || true
             xcrun simctl uninstall $U de.untplan.mobile 2>/dev/null || true
             xcrun simctl install $U "$APP"
@@ -227,6 +286,21 @@ jobs:
           foto 11_Tag_Lehrkraft_Aufsicht -uiLogin bec -uiPasswort Lehrer1234!x -uiDatum $DO -uiAnsicht tag
           foto 12_Aufsicht_Details -uiLogin bec -uiPasswort Lehrer1234!x -uiDatum $DO -uiAnsicht aufsicht
           foto 13_Woche_Lehrkraft_Vorwoche -uiLogin bec -uiPasswort Lehrer1234!x -uiDatum $MO -uiAnsicht woche
+          # Vorlagen ios_ref (Schülerkonto, Erziehungsberechtigte, Klassenleitung); Zuordnung in ios/Gestaltung/vergleich.py
+          SL="-uiLogin schueler1 -uiPasswort Schueler1234!x -uiDatum $MI"
+          EL="-uiLogin eltern1 -uiPasswort Eltern1234!x -uiDatum $MI"
+          foto 14_Mitteilungen $SL -uiAnsicht mitteilungen
+          foto 15_Mitteilung_verfassen $SL -uiAnsicht verfassen
+          foto 16_Abwesenheiten_Filter $EL -uiAnsicht filter
+          foto 17_Startzeitraum $EL -uiAnsicht startzeitraum
+          foto 18_Meine_Abwesenheiten_leer $SL -uiAnsicht abwesenheiten
+          foto 19_Profil $SL -uiAnsicht profil
+          foto 20_Passwort_aendern $SL -uiAnsicht passwort
+          foto 21_Abwesenheiten_verwalten $L -uiAnsicht klassenabwesenheiten
+          foto 22_Schueler_Kontrolle -uiLogin bec -uiPasswort Lehrer1234!x -uiDatum $SL_TAG -uiStunde $SL_STUNDE -uiAnsicht details -uiSeite schueler
+          foto 23_Schueler_kontrolliert -uiLogin bec -uiPasswort Lehrer1234!x -uiDatum $SL_TAG -uiStunde $SL_STUNDE -uiAnsicht details -uiSeite schueler -uiKontrolle 1
+          foto 24_Stundendetails_Pruefung -uiLogin bec -uiPasswort Lehrer1234!x -uiPlan klasse:6a -uiDatum $MI -uiStunde 3 -uiAnsicht details
+          foto 25_Pruefung -uiLogin bec -uiPasswort Lehrer1234!x -uiPlan klasse:6a -uiDatum $MI -uiStunde 3 -uiAnsicht details -uiSeite pruefung
           ls -la fotos
 
       # Volle Auflösung (1206 × 2622, PNG wie aufgenommen) – für den Abgleich mit den Vorlagen im Maßstab 3 px/pt
@@ -244,7 +318,18 @@ jobs:
       - name: Bilder ins Protokoll (2)
         if: always()
         run: |
-          for f in $(ls fotos/*.png | tail -n +8); do
+          for f in $(ls fotos/*.png | sed -n 8,16p); do
+            n=$(basename "$f")
+            echo "BILD-ANFANG $n"
+            base64 -i "$f" | tr -d '\n' | fold -w 4000 | sed 's/^/B64 /'
+            echo
+            echo "BILD-ENDE $n"
+          done
+
+      - name: Bilder ins Protokoll (3)
+        if: always()
+        run: |
+          for f in $(ls fotos/*.png | tail -n +17); do
             n=$(basename "$f")
             echo "BILD-ANFANG $n"
             base64 -i "$f" | tr -d '\n' | fold -w 4000 | sed 's/^/B64 /'

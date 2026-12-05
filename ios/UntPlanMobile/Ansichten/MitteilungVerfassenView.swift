@@ -42,6 +42,8 @@ struct Verfassen: Identifiable {
     var lesebestaetigung = false
     /// Weiterleiten: zuerst die Empfängerauswahl, obwohl schon ein Entwurf besteht.
     var weiterleiten = false
+    /// Gleich der Editor (Schüler*innen und Eltern: Vorlage „Mitteilung an Lehrkraft“ mit leerer Zeile „An“).
+    var direktEditor = false
 
     /// Entwurf aus der Liste „Entwürfe“ bzw. von „Weiterleiten“ übernehmen.
     static func ausEntwurf(_ m: Mitteilung, kollegium: Bool, weiterleiten: Bool = false) -> Verfassen {
@@ -122,7 +124,7 @@ struct MitteilungVerfassenView: View {
     init(start: Verfassen, gesendet: @escaping () -> Void) {
         self.start = start
         self.gesendet = gesendet
-        let direkt = start.typ == .antwort || !start.empfaenger.isEmpty || (start.entwurfId != nil && !start.weiterleiten)
+        let direkt = start.typ == .antwort || !start.empfaenger.isEmpty || (start.entwurfId != nil && !start.weiterleiten) || start.direktEditor
         _schritt = State(initialValue: direkt ? .editor : .auswahl)
         _empfaenger = State(initialValue: start.empfaenger)
         _betreff = State(initialValue: start.betreff)
@@ -192,12 +194,17 @@ struct MitteilungVerfassenView: View {
 
     // MARK: Editor (Vorlage 144)
 
+    /// Schüler*innen und Eltern schreiben individuell an Lehrkräfte (Vorlage: „Mitteilung an Lehrkraft“).
+    private var editorTitel: String {
+        start.typ == .individuell && !zustand.istKollegium ? "Mitteilung an Lehrkraft" : start.typ.editorTitel
+    }
+
     private var editor: some View {
         VStack(spacing: 0) {
             Blattkopf(symbol: "xmark", symbolText: "Schließen", aktion: {
                 if hatInhalt { verwerfenFragen = true } else { schliessen() }
             }, laedt: sendet, mitte: {
-                Mitteilungstitel(titel: start.typ.editorTitel)
+                Mitteilungstitel(titel: editorTitel)
             }, rechts: {
                 sendenKnopf
             })
@@ -313,7 +320,7 @@ struct MitteilungVerfassenView: View {
                     .foregroundStyle(Color(hell: 0x48606F, dunkel: 0xE3E2E9))
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
-                        if empfaenger.isEmpty {
+                        if empfaenger.isEmpty && zustand.istKollegium {
                             Text("Empfänger wählen")
                                 .font(.system(size: 15))
                                 .foregroundStyle(Farben.gedaempft)
