@@ -77,6 +77,8 @@ struct StundendetailInhalt: View {
     @State private var raumZiel: RaumZiel? = nil
     /// Als Unterblatt geöffnete Unterseite (iPhone)
     @State private var unterseite: Detailseite? = nil
+    /// Im Detailblatt eingeschobene Unterseite (iPhone: Schüler*innen)
+    @State private var geschobeneSeite: Detailseite? = nil
     /// Gemeinsamer Raum für die Unterstreichung des aktiven Reiters (gleitet beim Wechsel zum neuen Reiter)
     @Namespace private var reiterRaum
 
@@ -174,6 +176,11 @@ struct StundendetailInhalt: View {
                     .environment(\.unterblatt, true)
             }
         }
+        .navigationDestination(item: $geschobeneSeite) { seite in
+            seitenansicht(index).ziel(seite)
+                .environmentObject(daten)
+                .environmentObject(zustand)
+        }
         .navigationDestination(item: $raumZiel) { z in
             RaumSeite(ziel: z)
                 .environmentObject(daten)
@@ -191,9 +198,9 @@ struct StundendetailInhalt: View {
 
     /// Nur mit Startargumenten (Bildschirmfotos, „-uiSeite …“): nach dem Laden eine Unterseite öffnen.
     private func startseiteOeffnen() async {
-        guard Startsteuerung.ist("details"), let seite = Startsteuerung.seite, unterseite == nil else { return }
+        guard Startsteuerung.ist("details"), let seite = Startsteuerung.seite, unterseite == nil, geschobeneSeite == nil else { return }
         try? await Task.sleep(nanoseconds: 1_200_000_000)
-        unterseite = seite
+        seiteOeffnen(seite)
     }
 
     /// Lädt mehrere Stunden gleichzeitig.
@@ -208,7 +215,17 @@ struct StundendetailInhalt: View {
     /// Seite einer Stunde (Kopfblock und Liste).
     private func seitenansicht(_ i: Int) -> StundendetailSeite {
         StundendetailSeite(karte: karten[i], mehrere: karten.count > 1, daten: datenListe[i],
-                           raumZiel: $raumZiel, onlineFehler: $onlineFehler, oeffnen: { unterseite = $0 })
+                           raumZiel: $raumZiel, onlineFehler: $onlineFehler, oeffnen: { seiteOeffnen($0) })
+    }
+
+    /// iPhone: „Schüler*innen“ schiebt sich wie in der Vorlage im Detailblatt ein (Zurück-Pfeil, gleiche Blatthöhe);
+    /// die übrigen Unterseiten öffnen als Unterblatt.
+    private func seiteOeffnen(_ seite: Detailseite) {
+        if seite == .schueler {
+            geschobeneSeite = seite
+        } else {
+            unterseite = seite
+        }
     }
 
     // MARK: - Seiten

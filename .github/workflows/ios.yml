@@ -213,6 +213,13 @@ jobs:
             echo "Mitteilung an $an: $R"
             echo "$R" | grep -q '"id"' && break
           done
+          # Wie in der Vorlage gelesen (Absender nicht fett, kein Punkt)
+          MID=$(echo "$R" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("id",""))' 2>/dev/null || true)
+          if [ -n "$MID" ]; then
+            SC=$RUNNER_TEMP/schueler.cookies
+            curl -s -c $SC -b $SC -H 'X-UntPlanWeb: 1' -H 'Content-Type: application/json' -d '{"login":"schueler1","passwort":"Schueler1234!x"}' $S/anmelden > /dev/null
+            curl -s -b $SC -X POST -H 'X-UntPlanWeb: 1' $S/mitteilungen/$MID/gelesen; echo
+          fi
           # Stunde für die Schülerliste: ab Donnerstag die 3. Stunde (D 6a, ohne Abwesenheiten), sonst Montag 2. Stunde
           if [ "$(date +%u)" -ge 4 ]; then echo "SL_TAG=$DO" >> $GITHUB_ENV; echo "SL_STUNDE=3" >> $GITHUB_ENV
           else echo "SL_TAG=$MO" >> $GITHUB_ENV; echo "SL_STUNDE=2" >> $GITHUB_ENV; fi
@@ -223,6 +230,10 @@ jobs:
           xcrun simctl boot $U || true
           xcrun simctl bootstatus $U -b
           xcrun simctl ui $U appearance dark
+          # Deutsche Tastatur (QWERTZ) ohne Einführung „Wischen zum Tippen“, wie in der Vorlage „Mitteilung verfassen“
+          xcrun simctl spawn $U defaults write -g AppleKeyboards -array "de_DE@sw=QWERTZ-German;hw=Automatic" "emoji@sw=Emoji" || true
+          xcrun simctl spawn $U defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+          xcrun simctl spawn $U defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
           xcrun simctl status_bar $U override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
             --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
 

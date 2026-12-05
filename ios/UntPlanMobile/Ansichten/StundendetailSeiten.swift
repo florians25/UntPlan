@@ -2028,7 +2028,7 @@ struct SchuelerSeite: View {
                                         .font(.system(size: 15, weight: .regular))
                                         .foregroundStyle(Farben.gedaempft)
                                         .padding(.top, 8)
-                                        .padding(.bottom, 10)
+                                        .padding(.bottom, 7.5)
                                     Rectangle()
                                         .fill(Farben.trennlinie)
                                         .frame(height: 1)
@@ -2042,6 +2042,9 @@ struct SchuelerSeite: View {
                         // Kein eigener Abschnitt „Abwesende Schüler*innen“ in der App (Nutzerwunsch) – Abwesende stehen in der Liste oben
                     }
                     .listStyle(.plain)
+                    // Vorlage: kein Abstand über den Buchstabenköpfen (sonst ≈ 22 pt je Abschnitt)
+                    .listSectionSpacing(0)
+                    .environment(\.defaultMinListHeaderHeight, 0)
                     .scrollContentBackground(.hidden)
                     .background(Farben.blatt)
                     .overlay(alignment: .trailing) {

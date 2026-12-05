@@ -38,7 +38,7 @@ struct MeineAbwesenheitenView: View {
 
     var body: some View {
         ScrollView {
-            // Vorlage: Karten 16 pt vom Rand und 16 pt auseinander, erste Karte 26 pt unter dem Kopf
+            // Vorlage: Karten 16 pt vom Rand und 16 pt auseinander, erste Karte 16 pt unter der Leiste (Simulator nachgemessen)
             LazyVStack(alignment: .leading, spacing: 16) {
                 if let fehler {
                     Fehlerhinweis(text: fehler)
@@ -57,7 +57,7 @@ struct MeineAbwesenheitenView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 26)
+            .padding(.top, 16)
             .padding(.bottom, 28)
             .zentriert(maxBreite: 736)
         }
@@ -334,7 +334,7 @@ struct AbwesenheitsfilterView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
-        .padding(.top, 10)
+        .padding(.top, 0)
         .frame(maxWidth: 736)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Farben.grund.ignoresSafeArea())
@@ -407,7 +407,7 @@ struct StartzeitraumView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 10)
+            .padding(.top, 0.5)
             .frame(maxWidth: 736)
             .frame(maxWidth: .infinity)
         }

@@ -57,7 +57,7 @@ struct ProfilView: View {
                         .foregroundStyle(Farben.titelGrau)
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
-                        .padding(.top, 12)
+                        .padding(.top, 3)
                         .padding(.bottom, -7)
                         .accessibilityAddTraits(.isHeader)
 
