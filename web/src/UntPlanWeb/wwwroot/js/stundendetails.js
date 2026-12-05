@@ -319,7 +319,7 @@ export function karteDialog(karte, kontext = {}) {
     return `<div class="sd-fuss">
       <button type="button" class="sd-pille gross" data-blaettern="-1" ${i <= 0 ? 'disabled' : ''}>${WINKEL_LINKS} Vorherige Stunde</button>
       <button type="button" class="sd-pille gross" data-blaettern="1" ${i < 0 || i >= liste.length - 1 ? 'disabled' : ''}>Nächste Stunde ${WINKEL_RECHTS}</button>
-      ${(k.status === 'klausur' || (k.status === 'vorgemerkt' && /^klausur/i.test(k.art || ''))) && kollegium && k.datum >= heuteIso() ? `<button type="button" class="sd-pille gross" data-pruefung-editieren>Prüfung editieren</button>
+      ${k.status === 'klausur' && kollegium && k.datum >= heuteIso() ? `<button type="button" class="sd-pille gross" data-pruefung-editieren>Prüfung editieren</button>
         <button type="button" class="sd-pille gross rot" data-pruefung-loeschen>Prüfung löschen</button>`
         : darfPruefung() ? '<button type="button" class="sd-pille gross" data-pruefung>Prüfung erstellen</button>' : ''}
       ${kollegium && k.unterricht && !['vorgemerkt', 'buchung', 'veranstaltung'].includes(k.status) && (ich.rechte ? !!ich.rechte['buchung.stundenplanaenderung'] : true)
@@ -839,11 +839,11 @@ export function karteDialog(karte, kontext = {}) {
       klausurDialog();
     });
     // Prüfung löschen bzw. editieren (noch nicht übernommene werden zurückgezogen, übernommene gehen als Rückmeldung an UntPlan)
-    const pruefungAlt = () => ({ datum: k.datum, stundeVon: k.von, stundeBis: k.bis, klassen: kuerzel(k.klassen), titel: k.text || null });
+    const pruefungAlt = () => ({ datum: k.datum, stundeVon: k.von, stundeBis: k.bis, klassen: kuerzel(k.klassen), titel: k.pruefung || k.text || null });
     const stdText = (v, b) => v === b ? `${v}.` : `${v}.–${b}.`;
     /** Prüfung löschen (mit Rückfrage; Rechte und Ablauf wie Rueckmeldungsdienst.KlausurLoeschen). Ergebnis: gelöscht? */
     const pruefungLoeschen = async () => {
-      if (!await bestaetigen('Prüfung löschen', `Prüfung${k.text ? ` „${k.text}“` : ''} am ${datumDe(k.datum)} (${stdText(k.von, k.bis)} Stunde) löschen?`)) return false;
+      if (!await bestaetigen('Prüfung löschen', `Prüfung${k.pruefung || k.text ? ` „${k.pruefung || k.text}“` : ''} am ${datumDe(k.datum)} (${stdText(k.von, k.bis)} Stunde) löschen?`)) return false;
       try {
         await senden('/api/app/meldungen/klausur/loeschen', pruefungAlt());
         toast('Prüfung gelöscht. UntPlan übernimmt die Löschung beim nächsten Import.');
@@ -856,8 +856,8 @@ export function karteDialog(karte, kontext = {}) {
     q('[data-pruefung-editieren]')?.addEventListener('click', () => {
       const wahl = (sel) => zeiten.map(z => `<option value="${z.nr}" ${z.nr === sel ? 'selected' : ''} data-zweit="${e(z.beginn)}–${e(z.ende)}">${z.nr}. Stunde</option>`).join('');
       altDialog('Prüfung editieren', `
-        <div class="ad-info">${e(k.text || 'Prüfung')}, bisher ${datumDe(k.datum)}, ${stdText(k.von, k.bis)} Stunde</div>
-        <label class="ad-feld">Name<input name="titel" maxlength="200" value="${e(k.text || '')}" placeholder="Prüfung"></label>
+        <div class="ad-info">${e(k.pruefung || k.text || 'Prüfung')}, bisher ${datumDe(k.datum)}, ${stdText(k.von, k.bis)} Stunde</div>
+        <label class="ad-feld">Name<input name="titel" maxlength="200" value="${e(k.pruefung || k.text || '')}" placeholder="Prüfung"></label>
         <label class="ad-feld">Datum<input type="date" name="datum" value="${k.datum}" min="${heuteIso()}"></label>
         <div class="ad-reihe"><label class="ad-feld">von Stunde<select name="von">${wahl(k.von)}</select></label>
           <label class="ad-feld">bis Stunde<select name="bis">${wahl(k.bis)}</select></label></div>
@@ -877,7 +877,7 @@ export function karteDialog(karte, kontext = {}) {
           knopf.disabled = true;
           try {
             await senden('/api/app/meldungen/klausur/verlegen', { alt: pruefungAlt(), neu: { datum: f('datum'), stundeVon: von, stundeBis: bis,
-              klassen: kuerzel(k.klassen), raeume: listeVon('raeume'), aufsicht: listeVon('aufsicht'), titel: f('titel').trim() || k.text || 'Prüfung', text: '' } });
+              klassen: kuerzel(k.klassen), raeume: listeVon('raeume'), aufsicht: listeVon('aufsicht'), titel: f('titel').trim() || k.pruefung || k.text || 'Prüfung', text: k.pruefungBeschreibung || '' } });
             toast(f('datum') !== k.datum || von !== k.von || bis !== k.bis ? 'Prüfung verlegt.' : 'Prüfung gespeichert.');
             zu(); geaendert = true; modal.hide();
           } catch (err) { toast(err.message, true); knopf.disabled = false; }

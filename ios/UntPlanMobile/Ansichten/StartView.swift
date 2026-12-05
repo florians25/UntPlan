@@ -936,7 +936,6 @@ struct MeineTermineView: View {
         // Prüfungen wie in der Vorlage ohne Zeitzeile; andere Termine mit Zeit
         let zeit = t.istPruefung ? "" : zeittext(t)
         if !zeit.isEmpty { z.append(Listenkartenzeile(text: zeit, farbe: Farben.tinte2)) }
-        if t.status == "vorgemerkt" { z.append(Listenkartenzeile(text: "Vorgemerkt (noch nicht übernommen)", farbe: Farben.orange)) }
         return z
     }
 

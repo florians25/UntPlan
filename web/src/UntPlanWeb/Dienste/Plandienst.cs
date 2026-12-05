@@ -187,6 +187,11 @@ public sealed record Karte(
     /// <summary>Prüfung aus UntPlan (Klausur-Id), zu der die Karte gehört: Prüfungszeile bzw. wegen der Prüfung entfallener Unterricht.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public int? Klausur { get; init; }
     /// <summary>
+    /// Prüfung aus UntPlanWeb, die UntPlan noch nicht übernommen hat. Nur intern (Löschungen betreffen sie nicht); im Plan und in den Details
+    /// erscheint sie genau wie eine übernommene Prüfung.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool Vormerkung { get; init; }
+    /// <summary>
     /// Nur Klassenbuch: die Karte steht für eine Einzelstunde eines Blocks (Von = Bis = diese Stunde) – Einträge gelten nur für sie
     /// (Speicherung mit negativer Stundennummer, siehe <see cref="Klassenbuchdienst.Schluessel"/>).
     /// </summary>
@@ -271,7 +276,11 @@ public sealed record Tageszeile(string Kurz, string Name, List<Karte> Karten);
 /// <summary>Rohdaten einer Stunde (aus dem tagesaktuellen Plan, dem Regelplan oder einer Vormerkung).</summary>
 public sealed record Rohstunde(int Stunde, int? Unterricht, string Fach, IReadOnlyList<string> Klassen, IReadOnlyList<string> Lehrer, IReadOnlyList<string> Raeume,
     string Status, int? Vertretung, string Text, string Art = "", IReadOnlyList<string>? LehrerAlt = null, bool Bereitschaft = false, int? Klausur = null,
-    int? Veranstaltung = null, bool Unbestaetigt = false, string Schuelergruppe = "");
+    int? Veranstaltung = null, bool Unbestaetigt = false, string Schuelergruppe = "")
+{
+    /// <summary>Angaben einer in UntPlanWeb eingetragenen, noch nicht übernommenen Prüfung (Beschreibung wie bei einer übernommenen Prüfung).</summary>
+    public string Beschreibung { get; init; } = "";
+}
 
 public static class Elementtyp
 {
@@ -710,7 +719,7 @@ public sealed class Plandienst
             {
                 // reine Raumbuchung ohne Unterricht: nur im Raumplan, kein zusätzlicher Eintrag im eigenen Stundenplan.
                 // Vorgemerkte Prüfung ohne Stunde darunter (z. B. Raumplan des Prüfungsraums): gleich als gelbe Prüfungskarte
-                if (!raumbuchung) einzel.Add(k with { Status = "klausur", Art = VorgemerktePruefung });
+                if (!raumbuchung) einzel.Add(k with { Status = "klausur", Art = "Klausur", Vormerkung = true, PruefungBeschreibung = r.Beschreibung });
                 else if (typ == Elementtyp.Raum) einzel.Add(k);
                 continue;
             }
@@ -719,11 +728,11 @@ public sealed class Plandienst
             {
                 var kr = r.Raeume.Count == 0 ? ziel.Raeume
                     : r.Raeume.Select(x => ziel.Raeume.FirstOrDefault(w => Ci.Equals(w.K, x)) ?? new Wert(x, ziel.Raeume.FirstOrDefault()?.K ?? "", true)).ToList();
-                einzel[i] = ziel with { Status = "klausur", Art = VorgemerktePruefung, Text = r.Text, Raeume = kr };
+                einzel[i] = ziel with { Status = "klausur", Art = "Klausur", Vormerkung = true, PruefungBeschreibung = r.Beschreibung, Text = r.Text, Raeume = kr };
                 // Kopplung: die übrigen Zeilen desselben Unterrichts zur selben Zeit gehören zur Prüfung (keine davon „abgegeben“)
                 for (var j = 0; j < einzel.Count; j++)
                     if (j != i && einzel[j].Unterricht == ziel.Unterricht && einzel[j].Von == ziel.Von && einzel[j].Status != "klausur")
-                        einzel[j] = einzel[j] with { Status = "klausur", Art = VorgemerktePruefung, Text = r.Text, Raeume = r.Raeume.Count == 0 ? einzel[j].Raeume : kr };
+                        einzel[j] = einzel[j] with { Status = "klausur", Art = "Klausur", Vormerkung = true, PruefungBeschreibung = r.Beschreibung, Text = r.Text, Raeume = r.Raeume.Count == 0 ? einzel[j].Raeume : kr };
                 continue;
             }
             var raeume = RaeumeNachBuchung(ziel.Raeume, r.Raeume);
@@ -923,6 +932,10 @@ public sealed class Plandienst
             }
             var t = Termin(k);
             var text = OhneAufsichtsHinweis(k.Text).Trim();
+            // noch nicht übernommene Prüfung aus UntPlanWeb: Name und Angaben aus der Eintragung, genau wie bei einer übernommenen Prüfung
+            if (t is null && k.Vormerkung)
+                return k with { Pruefung = text, PruefungDetails = Pruefungsbezeichnung(text, k.PruefungBeschreibung),
+                    PruefungBeschreibung = Pruefungsbeschreibung(text, k.PruefungBeschreibung), Text = "" };
             if (t is null) return k with { Pruefung = text, PruefungDetails = text };
             // Name und Angaben der Prüfung stehen in der Prüfung; der Text der Karte ist nur ein vom Planer eingegebener Vertretungstext
             var titel = t.Titel.Trim();
@@ -983,9 +996,6 @@ public sealed class Plandienst
 
     /// <summary>Stunde findet nicht (mehr) in diesem Raum statt (im Raumplan „abwesend“; weggefallene Bereitschaften ausgenommen).</summary>
     internal static bool AusRaumGenommen(Karte k, string raum) => k.Status == "abwesend" && !k.Bereitschaft;
-
-    /// <summary>Art einer in UntPlanWeb eingetragenen, noch nicht aus UntPlan übertragenen Prüfung (Status „klausur“, gelb).</summary>
-    public const string VorgemerktePruefung = "Klausur (vorgemerkt)";
 
     /// <summary>
     /// Prüfung in einer Kopplung (Zeilen desselben Unterrichts zur selben Zeit, z. B. ET13, INF13 und ING13 in WW): Die Prüfung gilt für die ganze
@@ -1169,7 +1179,7 @@ public sealed class Plandienst
             var x = a.Where(r => r.Length > 0).Distinct(Ci).ToList();
             return x.Count == b.Distinct(Ci).Count() && x.All(r => b.Contains(r, Ci));
         }
-        var pruefungen = einzel.Where(x => IstPruefungsKarte(x) && x.Status != "vorgemerkt" && x.Art != VorgemerktePruefung).ToList();
+        var pruefungen = einzel.Where(x => IstPruefungsKarte(x) && x.Status != "vorgemerkt" && !x.Vormerkung).ToList();
         var weg = new HashSet<Karte>(ReferenceEqualityComparer.Instance);
         foreach (var g in loeschungen.GroupBy(l => (string.Join(",", l.Klassen), string.Join(",", l.Raeume), l.Text)))
         {

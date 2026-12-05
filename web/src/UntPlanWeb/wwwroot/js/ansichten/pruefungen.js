@@ -1,6 +1,6 @@
 // Unterricht → Prüfungen (UW-08): oben das gemeinsame Suchfeld mit Filter (Dropdowns „Alle / Meine“ und Art), rechts Zeitraum und „Aktuelle Woche“;
 // darunter „Prüfungen 48“ mit „Berichte“ und die Liste (Auswahlkreis, Art, Name, Klasse, Fach, Lehrkraft, Datum, Von, Bis, Räume,
-// Aufgegeben am, Rückgabe am, Text). Klausuren aus UntPlan und in UntPlanWeb vorgemerkte Prüfungen.
+// Aufgegeben am, Rückgabe am, Text). Klausuren aus UntPlan und in UntPlanWeb eingetragene Prüfungen (ohne Unterscheidung).
 import { e, icon, holen, senden, toast, bestaetigen, leer, heuteIso, plusTage, montag, herunterladen, suchfeldMitFilter, suchfeldMitFilterBinden } from '../ui.js';
 
 const datumDe = iso => iso ? iso.split('-').reverse().join('.') : '';
@@ -41,7 +41,7 @@ export async function zeigen(seite, kontext, [bereichParam, wahlParam]) {
         <td><button type="button" class="u-auswahl ${auswahl.has(i) ? 'an' : ''}" data-wahl-i="${i}" aria-label="Prüfung auswählen"></button></td>
         <td>${e(p.art)}</td><td>${e(p.titel)}</td><td>${e(p.klassen.join(', '))}</td><td>${e(p.fach)}</td><td>${e(p.lehrer.join(', '))}</td>
         <td>${datumDe(p.datum)}</td><td>${e(p.beginn)}</td><td>${e(p.ende)}</td><td>${e(p.raeume.join(', '))}</td><td>${datumDe(p.aufgegeben)}</td><td></td>
-        <td class="pr-text">${p.text ? `<span class="u-statuspille klein" title="${e(p.text)}">${e(p.text.length > 22 ? p.text.slice(0, 21) + '…' : p.text)}</span>` : ''}${p.status === 'vorgemerkt' ? ' <span class="u-chip">vorgemerkt</span>' : ''}</td>
+        <td class="pr-text">${p.text ? `<span class="u-statuspille klein" title="${e(p.text)}">${e(p.text.length > 22 ? p.text.slice(0, 21) + '…' : p.text)}</span>` : ''}</td>
         <td class="text-end">${p.darfLoeschen ? `<button type="button" class="nl-icon rot" data-loeschen-i="${i}" title="Prüfung löschen" aria-label="Prüfung löschen">${icon('loeschen')}</button>` : ''}</td></tr>`; }).join('')}
       </tbody></table>` : leer(filter || art ? 'Keine Prüfung passt zur Suche.' : 'Keine Prüfungen im gewählten Zeitraum.', 'pruefung')}</div>`;
     inhalt.querySelectorAll('[data-wahl-i]').forEach(b => b.onclick = () => { const i = Number(b.dataset.wahlI); if (auswahl.has(i)) auswahl.delete(i); else auswahl.add(i); zeichnen(); });
