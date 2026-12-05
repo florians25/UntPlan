@@ -89,6 +89,7 @@ SYMBOLE = {
     "TablerInfoKlein": ([teil("info-circle")], (15, 15), (14, 14), 1.2, (0, 0)),
     "TablerHakenKlein": ([teil("circle-check")], (15, 15), (14, 14), 1.2, (0, 0)),
     "TablerXKreisKlein": ([teil("circle-x")], (15, 15), (14, 14), 1.2, (0, 0)),
+    "TablerNachrichtKlein": ([teil("message")], (15, 15), (14, 14), 1.2, (0, 0)),
     "TablerFrageKreisKlein": ([teil("help-circle")], (15, 15), (14, 14), 1.2, (0, 0)),
     "TablerDatenbank": ([teil("database")], (28, 32), (24, 28), 1.5, (0, 0)),
     "TablerFrageKreis": ([teil("help-circle")], (19, 19), (17, 17), 1.5, (0, 0)),

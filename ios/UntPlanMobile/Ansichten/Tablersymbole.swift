@@ -33,6 +33,7 @@ struct Tablersymbol: View {
         "TablerInfoKlein": CGSize(width: 15, height: 15),
         "TablerHakenKlein": CGSize(width: 15, height: 15),
         "TablerXKreisKlein": CGSize(width: 15, height: 15),
+        "TablerNachrichtKlein": CGSize(width: 15, height: 15),
         "TablerFrageKreisKlein": CGSize(width: 15, height: 15),
         "TablerDatenbank": CGSize(width: 28, height: 32),
         "TablerFrageKreis": CGSize(width: 19, height: 19),

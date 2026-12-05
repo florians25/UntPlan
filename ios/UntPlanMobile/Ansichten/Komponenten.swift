@@ -887,7 +887,8 @@ struct Abwesenheitskartenzeile {
 
     /// Tabler-Symbole (14 pt) statt der SF Symbols, mittig auf der Versalhöhe der 15-pt-Schrift.
     static let tabler = ["clock": "TablerUhrKlein", "info.circle": "TablerInfoKlein", "checkmark.circle": "TablerHakenKlein",
-                         "xmark.circle": "TablerXKreisKlein", "questionmark.circle": "TablerFrageKreisKlein"]
+                         "xmark.circle": "TablerXKreisKlein", "questionmark.circle": "TablerFrageKreisKlein",
+                         "text.bubble": "TablerNachrichtKlein"]
 
     @ViewBuilder
     static func zeichen(_ symbol: String) -> some View {
