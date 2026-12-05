@@ -150,7 +150,7 @@ struct SchuelerAuswahlView: View {
     var body: some View {
         DetailSeitenRahmen(titel: "Schüler*innen", untertitel: "\(gewaehlt.count) ausgewählt") {
             VStack(spacing: 0) {
-                GlasSuchfeld(text: $suche, platzhalter: "Suchen")
+                GlasSuchfeld(text: $suche, platzhalter: "Suchen", fuellung: Rundknopf.fuellung)
                     .padding(.horizontal, 16)
                     .padding(.top, 2)
                     .padding(.bottom, 10)
@@ -364,7 +364,7 @@ struct SchuelerAbwesenheitenView: View {
                     }
                 }
                 .scrollIndicators(.hidden)
-                GlasSuchfeld(text: $suche, platzhalter: "Suchen")
+                GlasSuchfeld(text: $suche, platzhalter: "Suchen", fuellung: Rundknopf.fuellung)
                     .padding(.horizontal, 16)
                     .padding(.top, 4)
                     .padding(.bottom, 10)

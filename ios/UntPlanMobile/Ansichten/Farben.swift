@@ -180,8 +180,8 @@ enum Farben {
     static let reiterAktiv = Color(hell: 0xF4ECE7, dunkel: 0xFFFFFF, deckkraftHell: 0.95, deckkraftDunkel: 0.13)
 
     // Segment-Schalter und Reiter (Vorlage seite-8, 133)
-    static let segmentGrund = Color(hell: 0xEDEFF2, dunkel: 0x2C2C2E)
-    static let segmentAktiv = Color(hell: 0xFFFFFF, dunkel: 0x636366)
+    static let segmentGrund = Color(hell: 0xEDEFF2, dunkel: 0x313136)
+    static let segmentAktiv = Color(hell: 0xFFFFFF, dunkel: 0x69696E)
     static let segmentSchatten = Color(hell: 0x1F2F3D, dunkel: 0x000000, deckkraftHell: 0.16, deckkraftDunkel: 0.35)
     /// Statuspille „Prüfung“/„Veranstaltung“ im Kopf der Stundendetails (Web: #e6e9ed / #4a5662)
     static let pilleFlaeche = Color(hell: 0xE6E9ED, dunkel: 0x3A3F45)

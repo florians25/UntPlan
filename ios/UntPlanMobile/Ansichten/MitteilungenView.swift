@@ -763,7 +763,7 @@ struct MitteilungDetailView: View {
                 .font(.system(size: 20, weight: .regular))
                 .foregroundStyle(Self.weiss)
                 .frame(width: Self.aktionsKnopf, height: Self.aktionsKnopf)
-                .liquidGlas(Circle())
+                .liquidGlas(Circle(), fuellung: Rundknopf.fuellung)
                 .contentShape(Circle())
         }
         .tint(Color.primary)
@@ -1001,6 +1001,8 @@ struct Anhangpille: View {
 struct GlasSuchfeld: View {
     @Binding var text: String
     let platzhalter: String
+    /// Fläche im Glas: auf Schwarz #1F1F1F (Vorlage Mitteilungen), auf einem Blatt wie die Kopfknöpfe #3A3A3D
+    var fuellung: Color = Glasrund<EmptyView>.fuellung
     @FocusState private var fokus: Bool
 
     var body: some View {
@@ -1037,7 +1039,7 @@ struct GlasSuchfeld: View {
         .padding(.leading, 14)
         .padding(.trailing, text.isEmpty ? 14 : 6)
         .frame(maxWidth: .infinity, minHeight: Detailmass.knopf, maxHeight: Detailmass.knopf)
-        .liquidGlas(Capsule())
+        .liquidGlas(Capsule(), fuellung: fuellung)
         .contentShape(Capsule())
         .onTapGesture { fokus = true }
     }
@@ -1051,9 +1053,12 @@ struct Glasrund<Inhalt: View>: View {
         inhalt()
             .foregroundStyle(Farben.tinte2)
             .frame(width: Detailmass.knopf, height: Detailmass.knopf)
-            .liquidGlas(Circle())
+            .liquidGlas(Circle(), fuellung: Self.fuellung)
             .contentShape(Circle())
     }
+
+    /// Vorlage (dunkel, auf Schwarz): Knopfmitte #1F1F1F; hell reines Glas.
+    static var fuellung: Color { Color(hell: 0xFFFFFF, dunkel: 0x1F1F1F, deckkraftHell: 0, deckkraftDunkel: 1) }
 }
 
 /// Mehrere runde Symbolknöpfe in einer gemeinsamen Glas-Kapsel (Vorlagen 144/145): Antworten | Löschen,
@@ -1067,7 +1072,7 @@ struct Glasgruppe<Inhalt: View>: View {
             inhalt()
         }
         .frame(height: 48)
-        .liquidGlas(Capsule())
+        .liquidGlas(Capsule(), fuellung: Rundknopf.fuellung)
     }
 }
 

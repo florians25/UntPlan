@@ -656,7 +656,7 @@ struct Segmentschalter<Wert: Hashable>: View {
                         .minimumScaleFactor(0.8)
                         .padding(.horizontal, 6)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 28)
+                        .frame(height: 26.4)
                         .background {
                             if aktiv {
                                 Capsule()
@@ -671,7 +671,8 @@ struct Segmentschalter<Wert: Hashable>: View {
                 .accessibilityAddTraits(aktiv ? .isSelected : [])
             }
         }
-        .padding(2)
+        // Vorlage (Schülerliste): Kapsel 31 pt, aktives Segment 26,4 pt
+        .padding(2.3)
         .background(Farben.segmentGrund, in: Capsule())
     }
 }
@@ -861,11 +862,12 @@ struct Listenkarte: View {
             .foregroundStyle(symbolFarbe)
             .frame(width: 56)
             .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4.75) {
+            // Vorlage „Meine Termine“: Zeilen 22,2 pt Grundlinienabstand, Titel 23,3 pt darüber
+            VStack(alignment: .leading, spacing: 4.3) {
                 Text(titel)
                     .font(.system(size: 17))
                     .foregroundStyle(Farben.tinte)
-                    .padding(.bottom, -1.9)
+                    .padding(.bottom, -1.45)
                 ForEach(Array(zeilen.enumerated()), id: \.offset) { eintrag in
                     let z = eintrag.element
                     HStack(alignment: .firstTextBaseline, spacing: 5) {

@@ -298,7 +298,8 @@ struct MitteilungVerfassenView: View {
                     .font(.system(size: 21, weight: .light))
                     .foregroundStyle(bereit ? Self.schreibmarke : Color(hell: 0x9AA5AE, dunkel: 0x6D6E70))
                     .frame(width: Detailmass.knopf, height: Detailmass.knopf)
-                    .liquidGlas(Circle())
+                    // Vorlage: Senden heller als das X (#5F5F62)
+                    .liquidGlas(Circle(), fuellung: Color(hell: 0xFFFFFF, dunkel: 0x5F5F62, deckkraftHell: 0, deckkraftDunkel: 1))
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)

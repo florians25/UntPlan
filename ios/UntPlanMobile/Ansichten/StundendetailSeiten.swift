@@ -2181,7 +2181,7 @@ struct SchuelerSeite: View {
             .buttonStyle(.borderless)
             .accessibilityLabel(hatVermerk ? "Klassenbucheintrag vorhanden, neuer Klassenbucheintrag" : "Neuer Klassenbucheintrag")
             .padding(.leading, 12)
-            // Vorlage: Buch Mitte 305 pt, Uhr (24 pt) Mitte 351 pt, also 16 pt zwischen den 30-pt-Feldern
+            // Vorlage: Buch Mitte 305 pt, Uhr (24 pt) Mitte 351 pt, also 16 pt zwischen den 30-pt-Feldern (Buch ragt rechts 2,7 pt über)
             WischKnopf {
                 abwesenheitenVon = s
             } label: {
@@ -2191,10 +2191,12 @@ struct SchuelerSeite: View {
                     .frame(width: 30, height: 30)
             }
             .buttonStyle(.borderless)
-            .padding(.leading, 16)
+            .padding(.leading, 18.7)
             .accessibilityLabel("Abwesenheiten von \(s.anzeige)")
         }
-        .frame(minHeight: 62)
+        // Vorlage: Zeile 62 pt, Symbole 1 pt über der Mitte
+        .frame(minHeight: 60)
+        .padding(.bottom, 2)
         .contentShape(Rectangle())
     }
 
@@ -2313,7 +2315,7 @@ struct SchuelerSeite: View {
             Text(buchstabe)
                 .font(.system(size: 15, weight: .regular))
                 .foregroundStyle(Farben.gedaempft)
-                .padding(.top, 4.3)
+                .padding(.top, 3.3)
                 .padding(.bottom, 6.5)
             Rectangle()
                 .fill(Farben.trennlinie)
@@ -2379,7 +2381,7 @@ struct BuchPlusSymbol: View {
 
     var body: some View {
         Image(systemName: "book.closed")
-            .font(.system(size: 21, weight: .regular))
+            .font(.system(size: 20, weight: .regular))
             .foregroundStyle(Farben.tinte2)
             .overlay(alignment: .bottomTrailing) {
                 if !vorhanden {

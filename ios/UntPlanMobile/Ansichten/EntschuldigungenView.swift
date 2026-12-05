@@ -657,7 +657,7 @@ struct EntschuldigungenView: View {
             if auswahlModus {
                 auswahlLeiste
             } else {
-                GlasSuchfeld(text: $suche, platzhalter: "Suchen")
+                GlasSuchfeld(text: $suche, platzhalter: "Suchen", fuellung: Rundknopf.fuellung)
                     .padding(.horizontal, 16)
                     .padding(.top, 4)
                     .padding(.bottom, 10)
