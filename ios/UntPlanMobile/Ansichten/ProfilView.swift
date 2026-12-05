@@ -365,7 +365,7 @@ struct BenachrichtigungenView: View {
                                 UIApplication.shared.open(url)
                             }
                         } label: {
-                            Profilzeile(symbol: "gearshape", titel: "Mitteilungen in den Einstellungen")
+                            Profilzeile(symbol: .zahnrad, titel: "Mitteilungen in den Einstellungen")
                         }
                         .buttonStyle(ZeilenKnopfStil())
                     }
@@ -392,7 +392,7 @@ struct BenachrichtigungenView: View {
 /// 19 bis 23 pt hoch, mittig 28 pt vom Kartenrand.
 struct Profilsymbol: View {
     enum Art {
-        case kontaktdaten, passwort, glocke, megafon, stern, info, abmelden
+        case kontaktdaten, passwort, glocke, megafon, stern, info, abmelden, zahnrad
     }
 
     let art: Art
@@ -515,6 +515,20 @@ struct Profilsymbolform: Shape {
             p.addLine(to: pt(14.7, 19.6))
             linie([(14.7, 11.8), (23.4, 11.8)])
             linie([(21.2, 9.6), (23.4, 11.8), (21.2, 14.0)])
+        case .zahnrad:
+            // Zahnrad mit acht Zähnen und Achse
+            var umriss: [CGPoint] = []
+            for i in 0..<8 {
+                let mitte = Double(i) * 45 - 90
+                for (versatz, r) in [(-15.0, 7.6), (-9.0, 10.4), (9.0, 10.4), (15.0, 7.6)] as [(Double, CGFloat)] {
+                    let w = (mitte + versatz) * .pi / 180
+                    umriss.append(pt(12 + r * CGFloat(cos(w)), 12 + r * CGFloat(sin(w))))
+                }
+            }
+            p.move(to: umriss[0])
+            for e in umriss.dropFirst() { p.addLine(to: e) }
+            p.closeSubpath()
+            p.addEllipse(in: CGRect(origin: pt(12 - 3.2, 12 - 3.2), size: CGSize(width: 6.4 * f, height: 6.4 * f)))
         }
         return p
     }
