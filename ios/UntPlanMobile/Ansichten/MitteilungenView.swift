@@ -168,8 +168,7 @@ struct MitteilungenView: View {
                 }
             } label: {
                 Glasrund {
-                    Image(systemName: "plus")
-                        .font(.system(size: 23, weight: .light))
+                    Tablersymbol(name: "TablerPlus")
                         .foregroundStyle(Farben.tinte)
                 }
             }
@@ -180,8 +179,7 @@ struct MitteilungenView: View {
                 verfassen = Verfassen(typ: .individuell, direktEditor: true)
             } label: {
                 Glasrund {
-                    Image(systemName: "plus")
-                        .font(.system(size: 23, weight: .light))
+                    Tablersymbol(name: "TablerPlus")
                         .foregroundStyle(Farben.tinte)
                 }
             }
@@ -1007,8 +1005,8 @@ struct GlasSuchfeld: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 19, weight: .regular))
+            // Tabler „search“, 16,67 pt
+            Tablersymbol(name: "TablerSuche")
                 .foregroundStyle(Farben.tinte)
                 .frame(width: 18)
                 .padding(.trailing, 9.3)
@@ -1086,10 +1084,22 @@ struct Glasgruppenknopf: View {
     var farbe: Color = Color(hell: 0x48606F, dunkel: 0xD6DCE1)
     let aktion: () -> Void
 
-    var body: some View {
-        Button(action: aktion) {
+    /// Tabler-Symbole der Werkzeugleiste (Kamera, zwei Bilder, Büroklammer) in der Größe der Vorlage
+    static let tabler = ["camera": "TablerKamera", "photo.on.rectangle": "TablerFoto", "paperclip": "TablerBueroklammer"]
+
+    @ViewBuilder
+    private var zeichen: some View {
+        if let name = Self.tabler[symbol] {
+            Tablersymbol(name: name)
+        } else {
             Image(systemName: symbol)
                 .font(.system(size: 22, weight: .light))
+        }
+    }
+
+    var body: some View {
+        Button(action: aktion) {
+            zeichen
                 .foregroundStyle(aktiv ? Farben.akzent : farbe)
                 .overlay(alignment: .bottomTrailing) {
                     if let zusatz {

@@ -322,11 +322,10 @@ struct Profilzeile: View {
                 .lineLimit(1)
                 .padding(.leading, 8)
             Spacer(minLength: 8)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 18, weight: .light))
+            // Tabler „chevron-right“, 7,67 × 14 pt wie im Vorbild
+            Tablersymbol(name: "TablerWeiter")
                 .foregroundStyle(Profilfarben.symbol)
                 .padding(.trailing, 25)
-                .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
         .contentShape(Rectangle())
@@ -387,9 +386,10 @@ struct BenachrichtigungenView: View {
     }
 }
 
-/// Liniensymbole der Profilzeilen (eigene Zeichnung im Stil der Vorlage): Feld 24 × 24 pt, Strich 1,5 pt mit runden
-/// Enden, Farbe wie die Pfeile der Zeilen. Gemessen in der Vorlage: Symbole 24 pt breit (Glocke und Schloss 18 pt),
-/// 19 bis 23 pt hoch, mittig 28 pt vom Kartenrand.
+/// Liniensymbole der Profilzeilen: Feld 24 × 24 pt, Strich 1,5 pt mit runden Enden, Farbe wie die Pfeile der Zeilen.
+/// Gemessen in der Vorlage: Symbole 24 pt breit (Glocke und Schloss 18 pt), 19 bis 24 pt hoch, mittig 28 pt vom
+/// Kartenrand. Alle aus Tabler Icons (Passwort: „lock-up“ mit Pfeil ab, Bewerten: Rahmen mit „star“) bis auf die
+/// Kontaktdaten (Fenster mit Liste und Person; dafür gibt es kein passendes Tabler-Symbol, daher eigene Zeichnung).
 struct Profilsymbol: View {
     enum Art {
         case kontaktdaten, passwort, glocke, megafon, stern, info, abmelden, zahnrad
@@ -398,12 +398,29 @@ struct Profilsymbol: View {
     let art: Art
     static let strich: CGFloat = 1.5
 
+    /// Tabler-Bildsatz je Art (nil: eigene Zeichnung)
+    var tabler: String? {
+        switch art {
+        case .kontaktdaten: return nil
+        case .passwort: return "TablerSchlossPfeile"
+        case .glocke: return "TablerGlocke"
+        case .megafon: return "TablerMegafon"
+        case .stern: return "TablerSternRahmen"
+        case .info: return "TablerInfo"
+        case .abmelden: return "TablerTuerAus"
+        case .zahnrad: return "TablerEinstellungen"
+        }
+    }
+
     var body: some View {
-        ZStack {
-            Profilsymbolform(art: art)
-                .stroke(Profilfarben.symbol, style: StrokeStyle(lineWidth: Self.strich, lineCap: .round, lineJoin: .round))
-            Profilsymbolpunkte(art: art)
-                .fill(Profilfarben.symbol)
+        Group {
+            if let tabler {
+                Tablersymbol(name: tabler)
+                    .foregroundStyle(Profilfarben.symbol)
+            } else {
+                Profilsymbolform(art: art)
+                    .stroke(Profilfarben.symbol, style: StrokeStyle(lineWidth: Self.strich, lineCap: .round, lineJoin: .round))
+            }
         }
         .frame(width: 24, height: 24)
         .accessibilityHidden(true)
@@ -450,104 +467,8 @@ struct Profilsymbolform: Shape {
             p.addQuadCurve(to: pt(23.3, 20.6), control: pt(23.3, 16.4))
             p.addLine(to: pt(23.3, 22.1))
             p.closeSubpath()
-        case .passwort:
-            // Bügel
-            linie([(6.6, 9.6), (6.6, 5.2)])
-            bogen(11.65, 5.2, 5.05, 180, 0, false)
-            p.addLine(to: pt(16.7, 9.6))
-            // Körper, rechts unten offen für die Pfeile
-            linie([(19.4, 12.4), (19.4, 11.6)])
-            bogen(17.4, 11.6, 2, 0, -90, true)
-            p.addLine(to: pt(5.8, 9.6))
-            bogen(5.8, 11.6, 2, -90, 180, true)
-            p.addLine(to: pt(3.8, 20.1))
-            bogen(5.8, 20.1, 2, 180, 90, true)
-            p.addLine(to: pt(8.2, 22.1))
-            // Pfeil nach unten und nach oben
-            linie([(11.4, 13.6), (11.4, 22.3)])
-            linie([(9.2, 20.1), (11.4, 22.3), (13.6, 20.1)])
-            linie([(17.6, 22.3), (17.6, 13.6)])
-            linie([(15.4, 15.8), (17.6, 13.6), (19.8, 15.8)])
-        case .glocke:
-            p.move(to: pt(4.4, 18))
-            p.addQuadCurve(to: pt(7.4, 13.6), control: pt(7.2, 16.6))
-            p.addLine(to: pt(7.4, 8.6))
-            bogen(11.9, 8.6, 4.5, 180, 0, false)
-            p.addLine(to: pt(16.4, 13.6))
-            p.addQuadCurve(to: pt(19.4, 18), control: pt(16.6, 16.6))
-            p.closeSubpath()
-            bogen(11.9, 18.6, 2.1, 15, 165, false)
-        case .megafon:
-            // Trichter mit Mundstück links, Griff und Schallzeichen rechts
-            linie([(20.4, 2.9), (20.4, 20.1)])
-            p.move(to: pt(20.4, 3.7))
-            p.addQuadCurve(to: pt(4.0, 8.6), control: pt(11.6, 7.6))
-            bogen(4.0, 11.6, 3, -90, 90, true)
-            p.addQuadCurve(to: pt(20.4, 19.3), control: pt(11.6, 15.4))
-            p.move(to: pt(7.0, 14.9))
-            p.addQuadCurve(to: pt(8.8, 20.4), control: pt(7.4, 18.6))
-            linie([(23.0, 9.8), (23.0, 13.4)])
-        case .stern:
-            p.addRoundedRect(in: CGRect(origin: pt(1.0, 0.1), size: CGSize(width: 21.8 * f, height: 22.4 * f)),
-                             cornerSize: CGSize(width: 3.4 * f, height: 3.4 * f), style: .continuous)
-            var ecken: [CGPoint] = []
-            for i in 0..<10 {
-                let r: CGFloat = i % 2 == 0 ? 6.0 : 2.9
-                let w = (-90 + Double(i) * 36) * .pi / 180
-                ecken.append(pt(11.9 + r * CGFloat(cos(w)), 11.6 + r * CGFloat(sin(w))))
-            }
-            p.move(to: ecken[0])
-            for e in ecken.dropFirst() { p.addLine(to: e) }
-            p.closeSubpath()
-        case .info:
-            p.addEllipse(in: CGRect(origin: pt(11.9 - 11.2, 11.0 - 11.2), size: CGSize(width: 22.4 * f, height: 22.4 * f)))
-            linie([(9.8, 9.0), (11.9, 9.0), (11.9, 16.6)])
-            linie([(9.8, 16.6), (14.0, 16.6)])
-        case .abmelden:
-            // Tür (leicht perspektivisch), Rahmen rechts mit Pfeil nach außen
-            linie([(1.0, 2.4), (11.9, 0.6), (11.9, 23.4), (1.0, 21.4)])
-            p.closeSubpath()
-            linie([(14.7, 4.0), (17.0, 4.0)])
-            bogen(17.0, 5.6, 1.6, -90, 0, false)
-            p.addLine(to: pt(18.6, 7.6))
-            linie([(18.6, 16.4), (18.6, 18.0)])
-            bogen(17.0, 18.0, 1.6, 0, 90, false)
-            p.addLine(to: pt(14.7, 19.6))
-            linie([(14.7, 11.8), (23.4, 11.8)])
-            linie([(21.2, 9.6), (23.4, 11.8), (21.2, 14.0)])
-        case .zahnrad:
-            // Zahnrad mit acht Zähnen und Achse
-            var umriss: [CGPoint] = []
-            for i in 0..<8 {
-                let mitte = Double(i) * 45 - 90
-                for (versatz, r) in [(-15.0, 7.6), (-9.0, 10.4), (9.0, 10.4), (15.0, 7.6)] as [(Double, CGFloat)] {
-                    let w = (mitte + versatz) * .pi / 180
-                    umriss.append(pt(12 + r * CGFloat(cos(w)), 12 + r * CGFloat(sin(w))))
-                }
-            }
-            p.move(to: umriss[0])
-            for e in umriss.dropFirst() { p.addLine(to: e) }
-            p.closeSubpath()
-            p.addEllipse(in: CGRect(origin: pt(12 - 3.2, 12 - 3.2), size: CGSize(width: 6.4 * f, height: 6.4 * f)))
-        }
-        return p
-    }
-}
-
-/// Gefüllte Punkte eines Profilsymbols (i-Punkt, Türknauf).
-struct Profilsymbolpunkte: Shape {
-    let art: Profilsymbol.Art
-
-    func path(in rect: CGRect) -> Path {
-        let f = min(rect.width, rect.height) / 24
-        var p = Path()
-        func punkt(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) {
-            p.addEllipse(in: CGRect(x: rect.minX + (x - r) * f, y: rect.minY + (y - r) * f, width: 2 * r * f, height: 2 * r * f))
-        }
-        switch art {
-        case .info: punkt(11.9, 5.6, 1.15)
-        case .abmelden: punkt(6.9, 11.8, 0.95)
-        default: break
+        default:
+            break
         }
         return p
     }

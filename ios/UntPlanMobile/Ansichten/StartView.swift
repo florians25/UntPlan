@@ -888,7 +888,7 @@ struct MeineTermineView: View {
     // MARK: Inhalt einer Karte
 
     private func symbol(_ t: MeinTermin) -> String {
-        if t.istPruefung { return "SymbolPruefung" }
+        if t.istPruefung { return "TablerPruefung" }
         switch t.art.lowercased() {
         case "veranstaltung": return "person.3"
         case "sondereinsatz": return "calendar.badge.clock"

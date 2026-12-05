@@ -714,7 +714,7 @@ struct NotizSeite: View {
                             fokus = true
                         } label: {
                             HStack(spacing: 18) {
-                                Listensymbol(name: "SymbolLehrstoff", groesse: 24, einpassen: true)
+                                Listensymbol(name: "TablerText", groesse: 24, einpassen: true)
                                 VStack(alignment: .leading, spacing: 3.2) {
                                     Text(v.thema.replacingOccurrences(of: "\n", with: " "))
                                         .font(.system(size: 16))
@@ -1188,7 +1188,7 @@ struct HausaufgabenSeite: View {
     /// 23,3 pt vom Rand, alles mittig zur Zeile.
     private func zeile(_ ha: Hausaufgabeneintrag) -> some View {
         HStack(spacing: 0) {
-            Listensymbol(name: "SymbolHausaufgaben", groesse: 20.67, einpassen: true)
+            Listensymbol(name: "TablerHausaufgabe", groesse: 20.67, einpassen: true)
                 .foregroundStyle(Farben.gruen)
                 .frame(width: 20.67)
                 .padding(.leading, 17.67)
@@ -1267,17 +1267,10 @@ struct FilterPill: View {
 private struct LeerSymbol: View {
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            Image(systemName: "cylinder.split.1x2")
-                .resizable()
-                .fontWeight(.light)
-                .scaledToFit()
-                .frame(width: 28, height: 32)
+            // Tabler „database“ und „help-circle“
+            Tablersymbol(name: "TablerDatenbank")
                 .frame(width: 36, height: 36, alignment: .topLeading)
-            Image(systemName: "questionmark.circle")
-                .resizable()
-                .fontWeight(.medium)
-                .scaledToFit()
-                .frame(width: 19, height: 19)
+            Tablersymbol(name: "TablerFrageKreis")
                 .padding(1.5)
                 .background(Circle().fill(Farben.leerKreis))
                 .offset(x: 1.5, y: 1.5)
@@ -2381,8 +2374,9 @@ struct BuchPlusSymbol: View {
     }
 }
 
-/// Liniensymbole der Schülerzeile (eigene Zeichnung): Feld 24 × 24 pt, Strich 1,5 pt mit runden Enden.
-/// Gemessen in der Vorlage: Kreise 24 pt, Buch 22,6 × 24 pt, Uhr und Buch fast weiß, Haken gedecktes Grün.
+/// Liniensymbole der Schülerzeile aus Tabler Icons („circle-check“, „clock“, „book-2“ ohne Titelstrich, mit „circle-plus“
+/// unten rechts): Feld 24 × 24 pt, Strich 1,5 pt. Gemessen in der Vorlage: Kreise 24 pt, Buch 20 bzw. 22,6 × 24 pt, Uhr
+/// und Buch fast weiß, Haken gedecktes Grün.
 struct Zeilensymbol: View {
     enum Art { case haken, uhr, buch, buchPlus }
 
@@ -2391,55 +2385,17 @@ struct Zeilensymbol: View {
     static let gruen = Color(hell: 0x007D64, dunkel: 0x5BBDA1)
 
     var body: some View {
-        Zeilensymbolform(art: art)
-            .stroke(farbe, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-            .frame(width: 24, height: 24)
+        Tablersymbol(name: name)
+            .foregroundStyle(farbe)
     }
-}
 
-struct Zeilensymbolform: Shape {
-    let art: Zeilensymbol.Art
-
-    func path(in rect: CGRect) -> Path {
-        let f = min(rect.width, rect.height) / 24
-        var p = Path()
-        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * f, y: rect.minY + y * f) }
-        func linie(_ punkte: [(CGFloat, CGFloat)]) {
-            guard let a = punkte.first else { return }
-            p.move(to: pt(a.0, a.1))
-            for q in punkte.dropFirst() { p.addLine(to: pt(q.0, q.1)) }
-        }
-        func kreis(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) {
-            p.addEllipse(in: CGRect(x: rect.minX + (x - r) * f, y: rect.minY + (y - r) * f, width: 2 * r * f, height: 2 * r * f))
-        }
+    private var name: String {
         switch art {
-        case .haken:
-            kreis(12, 12, 11.25)
-            linie([(6.2, 13.3), (9.6, 16.6), (17.8, 8.8)])
-        case .uhr:
-            kreis(12, 12, 11.25)
-            linie([(12, 7.0), (12, 12), (17.0, 17.0)])
-        case .buch, .buchPlus:
-            let plus = art == .buchPlus
-            // Rücken links, oben runde Ecke, rechts bis zum Plus (oder ganz hinunter)
-            p.move(to: pt(19.15, plus ? 7.75 : 21.2))
-            p.addLine(to: pt(19.15, 0.75))
-            p.addLine(to: pt(3.95, 0.75))
-            p.addQuadCurve(to: pt(1.45, 3.25), control: pt(1.45, 0.75))
-            p.addLine(to: pt(1.45, 21.25))
-            p.addQuadCurve(to: pt(3.45, 23.25), control: pt(1.45, 23.25))
-            p.addLine(to: pt(plus ? 9.55 : 19.15, 23.25))
-            // Seitenkante unten
-            p.move(to: pt(1.45, 21.0))
-            p.addQuadCurve(to: pt(3.45, 18.7), control: pt(1.45, 18.7))
-            p.addLine(to: pt(plus ? 7.1 : 19.15, 18.7))
-            if plus {
-                kreis(16.4, 17.25, 5.95)
-                linie([(16.4, 14.45), (16.4, 20.05)])
-                linie([(13.6, 17.25), (19.2, 17.25)])
-            }
+        case .haken: return "TablerKreisHaken"
+        case .uhr: return "TablerUhr"
+        case .buch: return "TablerBuch"
+        case .buchPlus: return "TablerBuchPlus"
         }
-        return p
     }
 }
 

@@ -178,7 +178,7 @@ struct PlanAuswahlView: View {
             // Vorlage: Avatar 44 pt (#818f9c) 9 pt unter dem Kopf mit Kalender-Stern 30 × 26,67 pt weiß,
             // „Mein Stundenplan“ 20 pt #f3f5f7 8,5 pt daneben
             HStack(spacing: 8.5) {
-                KalenderSymbol(inhalt: .stern, groesse: 32, strich: 1.7)
+                KalenderSymbol(inhalt: .stern, groesse: 32)
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
                     .background(Auswahlmass.avatarFlaeche, in: Circle())
