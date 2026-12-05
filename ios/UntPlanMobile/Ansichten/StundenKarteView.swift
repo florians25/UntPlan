@@ -482,12 +482,28 @@ struct KachelzeileView: View {
             Text(",")
                 .strikethrough(aussehen.durchgestrichen)
                 .fixedSize()
-            Color.clear.frame(width: Self.vorLabel, height: 1)
-            Plakettenwert(text: "…", farbe: aussehen.akzent, schriftFarbe: aussehen.akzentSchrift, zeilenHoehe: zeilenHoehe)
-                .layoutPriority(1)
+            // „…“ nur im grünen Label, wenn unter den weiteren Räumen eine Änderung ist; sonst ohne Label als normaler Text
+            // (nie ein weißes bzw. graues Label, auch nicht auf Prüfungskarten)
+            if weitereRaeumeGeaendert {
+                Color.clear.frame(width: Self.vorLabel, height: 1)
+                Plakettenwert(text: "…", farbe: Farben.gruen, schriftFarbe: Farben.gruenSchrift, zeilenHoehe: zeilenHoehe)
+                    .layoutPriority(1)
+            } else {
+                Text(" …")
+                    .strikethrough(aussehen.durchgestrichen)
+                    .fixedSize()
+                    .layoutPriority(1)
+            }
         }
         .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Ist unter den weiteren (nicht gezeigten) Räumen ein geänderter bzw. hinzugefügter Raum (Label)?
+    private var weitereRaeumeGeaendert: Bool {
+        guard !aussehen.durchgestrichen else { return false }
+        let aktuell = zeile.teile.filter { $0.stil == .text || $0.stil == .plakette }
+        return aktuell.dropFirst().contains { $0.stil == .plakette }
     }
 
     /// Abstand zwischen einem Label und dem nächsten Wert (statt Komma bzw. Leerzeichen).
