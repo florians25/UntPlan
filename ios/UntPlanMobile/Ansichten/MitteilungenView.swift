@@ -55,7 +55,6 @@ struct MitteilungenView: View {
     @State private var laedt = false
     /// Wischgeste „Löschen“: Rückfrage vor dem Löschen
     @State private var loeschenFrage: Mitteilung? = nil
-    @FocusState private var sucheFokus: Bool
 
     private var gefiltert: [Mitteilung] {
         guard !suche.isEmpty else { return liste }
@@ -152,42 +151,9 @@ struct MitteilungenView: View {
         }
     }
 
-    /// Suchfeld immer sichtbar (Vorlage): Kapsel 44 pt über die ganze Breite, Lupe 14 pt vom linken Rand, Platzhalter
-    /// „Inhalt oder Person suchen“ (17 pt, grau) ab 41 pt; filtert die Liste beim Tippen, X leert die Suche.
+    /// Suchfeld immer sichtbar (Vorlage): gläserne Kapsel 44 pt über die ganze Breite (116,7 bis 159,3 pt), filtert beim Tippen.
     private var suchfeld: some View {
-        HStack(spacing: 0) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 19, weight: .regular))
-                .foregroundStyle(Farben.tinte)
-                .frame(width: 18)
-                .padding(.trailing, 9.3)
-                .accessibilityHidden(true)
-            TextField("", text: $suche, prompt: Text("Inhalt oder Person suchen").foregroundStyle(Self.platzhalterFarbe))
-                .font(.system(size: 17))
-                .foregroundStyle(Farben.tinte)
-                .tint(Farben.akzent)
-                .focused($sucheFokus)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-            if !suche.isEmpty {
-                Button {
-                    suche = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Self.platzhalterFarbe)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Suche leeren")
-            }
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, 14)
-        .frame(maxWidth: .infinity, minHeight: Detailmass.knopf, maxHeight: Detailmass.knopf)
-        .liquidGlas(Capsule())
-        .contentShape(Capsule())
-        .onTapGesture { sucheFokus = true }
+        GlasSuchfeld(text: $suche, platzhalter: "Inhalt oder Person suchen")
     }
 
     /// „Neu“: Menü „An wen soll die Mitteilung gesendet werden?“ – Kolleg*innen bzw. Individuell. Schüler*innen und
@@ -256,7 +222,10 @@ struct MitteilungenView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
             }
-            ForEach(gefiltert) { m in
+            // Vorlage: alle Mitteilungen eines Ordners als Zeilen in EINER gemeinsamen Karte (26 pt Ecken, #1C1C1E),
+            // getrennt durch feine Linien ab der Textspalte
+            let zeilen = gefiltert
+            ForEach(Array(zeilen.enumerated()), id: \.element.id) { index, m in
                 Button {
                     if ordner == .entwuerfe {
                         verfassen = Verfassen.ausEntwurf(m, kollegium: zustand.istKollegium)
@@ -264,12 +233,15 @@ struct MitteilungenView: View {
                         pfad.append(m.id)
                     }
                 } label: {
-                    Mitteilungszeile(mitteilung: m, gesendet: ordner != .eingang)
-                        .contentShape(RoundedRectangle(cornerRadius: Mitteilungszeile.ecken, style: .continuous))
+                    Mitteilungszeile(mitteilung: m, gesendet: ordner != .eingang, trennlinie: index > 0)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(MitteilungskartenStil())
-                .listRowInsets(EdgeInsets(top: 6, leading: rand, bottom: 6, trailing: rand))
-                .listRowBackground(Color.clear)
+                .buttonStyle(MitteilungskartenStil(oben: index == 0, unten: index == zeilen.count - 1))
+                .listRowInsets(EdgeInsets(top: 0, leading: rand, bottom: 0, trailing: rand))
+                .listRowBackground(
+                    Kartenstueck(oben: index == 0, unten: index == zeilen.count - 1)
+                        .padding(.horizontal, rand)
+                )
                 .listRowSeparator(.hidden)
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button {
@@ -314,6 +286,8 @@ struct MitteilungenView: View {
         .scrollContentBackground(.hidden)
         .background(Farben.leiste)
         .environment(\.defaultMinListRowHeight, 0)
+        // Vorlage: Oberkante der Karte 234 pt (Bildschirm), unten Luft über der Tab-Leiste
+        .contentMargins(.top, 5, for: .scrollContent)
         .overlay {
             if geladen && gefiltert.isEmpty && fehler == nil {
                 ContentUnavailableView(suche.isEmpty ? "Keine Mitteilungen" : "Keine Treffer", systemImage: "tray",
@@ -341,6 +315,10 @@ struct MitteilungenView: View {
             fehler = nil
             if ordner == .eingang {
                 zustand.ungelesen = neu.filter(\.ungelesen).count
+            }
+            // Nur mit Startargumenten (Bildschirmfotos): die Mitteilung mit Anhang (sonst die erste) öffnen
+            if Startsteuerung.ist("mitteilung"), pfad.isEmpty, let m = neu.first(where: { !$0.anhaenge.isEmpty }) ?? neu.first {
+                pfad = [m.id]
             }
         } catch {
             if let text = zustand.fehlertext(error) { fehler = text }
@@ -418,13 +396,16 @@ func mitteilungsdatumLang(_ erstellt: String) -> String {
     return "\(tag) | \(zeit)"
 }
 
-/// Karte nach Vorlage (Dunkelmodus, 3 px/pt): eigene abgerundete Fläche #1C1C1E (26 pt Ecken, 84 pt hoch, 12 pt Abstand);
-/// grauer Avatar 44 pt (#838E9A, Initiale weiß) 32 pt vom Kartenrand und 12 pt unter der Oberkante; Text 12,7 pt daneben:
-/// Absender 17 pt, Betreff und Vorschau 15 pt (#DCDEE4) im Grundlinienabstand 20,3 pt; rechts das Datum 15 pt, 17 pt vom
-/// Rand, bei Anhängen die Büroklammer. Ungelesen: oranger Punkt am Avatar und Absender halbfett.
+/// Zeile der gemeinsamen Mitteilungskarte (Vorlage, Dunkelmodus 3 px/pt): Karte #1C1C1E mit 26 pt Ecken, 16 pt vom Rand;
+/// Zeilenabstand 84,3 pt. Grauer Avatar 44 pt (#838E9A, Initiale weiß) 32 pt vom Kartenrand und 12 pt unter der Zeilenoberkante,
+/// links davon Platz für den Punkt „ungelesen“; Textspalte 12,3 pt daneben: Absender 17 pt, Betreff und Vorschau 15 pt
+/// (#E4E5EA), Grundlinien 20,7 und 20 pt auseinander; rechts in der ersten Zeile das Datum 15 pt, 17,7 pt vom Kartenrand, bei
+/// Anhängen davor die Büroklammer (7,3 pt Abstand). Trennlinie 1 pt #383D42 von der Textspalte bis 20,3 pt vor dem Kartenrand.
 struct Mitteilungszeile: View {
     let mitteilung: Mitteilung
     let gesendet: Bool
+    /// Linie über der Zeile (alle außer der ersten)
+    var trennlinie: Bool = false
 
     private var name: String {
         if gesendet {
@@ -439,8 +420,13 @@ struct Mitteilungszeile: View {
     static let ecken: CGFloat = 26
     static let avatarLinks: CGFloat = 32
     static let avatarGroesse: CGFloat = 44
-    static let textAbstand: CGFloat = 12.7
-    static let textFarbe = Color(hell: 0x253746, dunkel: 0xDCDEE4)
+    static let textAbstand: CGFloat = 12.3
+    static let rechts: CGFloat = 17.7
+    static let linieRechts: CGFloat = 20.3
+    static let hoehe: CGFloat = 84.33
+    static let textFarbe = Color(hell: 0x253746, dunkel: 0xE4E5EA)
+    static let klammerFarbe = Color(hell: 0x6B7A85, dunkel: 0xC8C9D0)
+    static let linienFarbe = Color(hell: 0xE4E7EA, dunkel: 0x383D42)
     static let avatarFarbe = Color(hexWert: 0x838E9A)
 
     private var buchstabe: String {
@@ -455,23 +441,30 @@ struct Mitteilungszeile: View {
                 .foregroundStyle(.white)
                 .frame(width: Self.avatarGroesse, height: Self.avatarGroesse)
                 .background(Self.avatarFarbe, in: Circle())
-                .overlay(alignment: .topLeading) {
+                .overlay(alignment: .leading) {
+                    // Ungelesen: oranger Punkt links neben dem Avatar (mittig im Rand vor dem Avatar)
                     if ungelesen {
                         Circle()
                             .fill(Farben.akzent)
-                            .frame(width: 12, height: 12)
-                            .overlay(Circle().stroke(Farben.flaeche, lineWidth: 2))
-                            .offset(x: -2, y: -2)
+                            .frame(width: 10, height: 10)
+                            .offset(x: -21)
                     }
                 }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2.2) {
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text(name)
                         .font(.system(size: 17, weight: ungelesen ? .semibold : .regular))
                         .foregroundStyle(Self.textFarbe)
                         .lineLimit(1)
                     Spacer(minLength: 6)
+                    if !mitteilung.anhaenge.isEmpty {
+                        Image(systemName: "paperclip")
+                            .font(.system(size: 17, weight: .regular))
+                            .foregroundStyle(Self.klammerFarbe)
+                            .padding(.trailing, 7.3)
+                            .accessibilityLabel("Mit Anhang")
+                    }
                     Text(mitteilungsdatum(mitteilung.erstellt))
                         .font(.system(size: 15))
                         .foregroundStyle(Self.textFarbe)
@@ -486,13 +479,6 @@ struct Mitteilungszeile: View {
                     Text(mitteilung.betreff.isEmpty ? "(ohne Betreff)" : mitteilung.betreff)
                         .foregroundStyle(Self.textFarbe)
                         .lineLimit(1)
-                    Spacer(minLength: 4)
-                    if !mitteilung.anhaenge.isEmpty {
-                        Image(systemName: "paperclip")
-                            .font(.system(size: 15, weight: .light))
-                            .foregroundStyle(Farben.gedaempft)
-                            .accessibilityLabel("Mit Anhang")
-                    }
                 }
                 .font(.system(size: 15))
                 Text(mitteilung.text.replacingOccurrences(of: "\n", with: " "))
@@ -500,24 +486,52 @@ struct Mitteilungszeile: View {
                     .foregroundStyle(Self.textFarbe)
                     .lineLimit(1)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.leading, Self.avatarLinks)
-        .padding(.trailing, 17)
+        .padding(.trailing, Self.rechts)
         .padding(.top, 12)
         .padding(.bottom, 11.5)
-        .frame(maxWidth: .infinity, minHeight: 84, alignment: .topLeading)
-        .background(Farben.flaeche, in: RoundedRectangle(cornerRadius: Self.ecken, style: .continuous))
+        .frame(maxWidth: .infinity, minHeight: Self.hoehe, alignment: .topLeading)
+        .overlay(alignment: .top) {
+            if trennlinie {
+                Rectangle()
+                    .fill(Self.linienFarbe)
+                    .frame(height: 1)
+                    .padding(.leading, Self.avatarLinks + Self.avatarGroesse + Self.textAbstand)
+                    .padding(.trailing, Self.linieRechts)
+                    .offset(y: -0.5)
+            }
+        }
         .accessibilityElement(children: .combine)
     }
 }
 
-/// Mitteilungskarte: beim Drücken leicht aufgehellt.
+/// Abschnitt der gemeinsamen Mitteilungskarte: oben bzw. unten mit 26-pt-Ecken, dazwischen gerade Kanten.
+struct Kartenstueck: View {
+    let oben: Bool
+    let unten: Bool
+    var farbe: Color = Farben.flaeche
+
+    var body: some View {
+        UnevenRoundedRectangle(topLeadingRadius: oben ? Mitteilungszeile.ecken : 0,
+                               bottomLeadingRadius: unten ? Mitteilungszeile.ecken : 0,
+                               bottomTrailingRadius: unten ? Mitteilungszeile.ecken : 0,
+                               topTrailingRadius: oben ? Mitteilungszeile.ecken : 0,
+                               style: .continuous)
+            .fill(farbe)
+    }
+}
+
+/// Zeile der Mitteilungskarte: beim Drücken leicht aufgehellt.
 struct MitteilungskartenStil: ButtonStyle {
+    var oben = false
+    var unten = false
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .overlay {
-                RoundedRectangle(cornerRadius: Mitteilungszeile.ecken, style: .continuous)
-                    .fill(Color.white.opacity(configuration.isPressed ? 0.06 : 0))
+            .background {
+                Kartenstueck(oben: oben, unten: unten, farbe: Color.white.opacity(configuration.isPressed ? 0.06 : 0))
             }
     }
 }
@@ -526,7 +540,7 @@ struct MitteilungskartenStil: ButtonStyle {
 
 /// Eine Mitteilung lesen: Kopf mit rundem Zurück-Glasknopf und Trennlinie; „Von NEU“ und rechts „19.01.26 | 07:24“,
 /// der Betreff groß, der Text, Anhänge als Kapseln (PDF-Symbol und Dateiname, antippen öffnet die Vorschau); unten rechts
-/// eine Glasgruppe mit Antworten und Löschen. Wird beim Öffnen als gelesen markiert.
+/// über der Tab-Leiste ein schwebender runder Glasknopf mit dem Menü der Aktionen (Antworten, Weiterleiten, Löschen …). Wird beim Öffnen als gelesen markiert.
 struct MitteilungDetailView: View {
     let mitteilung: Mitteilung
     let gesendet: Bool
@@ -564,8 +578,6 @@ struct MitteilungDetailView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Zurück")
                 Spacer()
-                // Aktionen oben neben „Zurück“: nie von der Tab-Leiste oder der Tastatur verdeckt (alle iPhone-Größen)
-                aktionen
             }
             .padding(.horizontal, 16)
             .padding(.top, 0)
@@ -617,9 +629,15 @@ struct MitteilungDetailView: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 24)
-                .padding(.bottom, 40)
+                // Platz unter dem Text, damit der schwebende Antwortknopf unten rechts nichts verdeckt
+                .padding(.bottom, Self.aktionsKnopf + Self.aktionsAbstand + 24)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            aktionen
+                .padding(.trailing, Self.aktionsRand)
+                .padding(.bottom, Self.aktionsAbstand)
         }
         .background(Farben.blatt.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -693,53 +711,63 @@ struct MitteilungDetailView: View {
         }
     }
 
-    /// Glasgruppe unten rechts: Antworten (nur wenn erlaubt), weitere Aktionen und Löschen.
+    /// Schwebender runder Glasknopf unten rechts über der Tab-Leiste (Vorlage): 48 pt, Pfeil „Antworten“; Antippen öffnet
+    /// das Menü mit Antworten, Allen antworten, Weiterleiten, Als ungelesen markieren bzw. Gelesen von und Löschen.
+    static let aktionsKnopf: CGFloat = 48
+    /// Abstand zur Tab-Leiste bzw. zum unteren sicheren Rand und zum rechten Rand (bündig mit der Tab-Leiste)
+    static let aktionsAbstand: CGFloat = 8
+    static let aktionsRand: CGFloat = 21
+
     private var aktionen: some View {
-        Glasgruppe {
+        Menu {
             if darfAntworten {
-                Glasgruppenknopf(symbol: "arrowshape.turn.up.left", text: "Antworten", farbe: Self.weiss) {
-                    Task { await antworte() }
-                }
-            }
-            Menu {
-                if darfAllenAntworten {
-                    Button {
-                        Task { await antworte(alle: true) }
-                    } label: {
-                        Label("Allen antworten", systemImage: "arrowshape.turn.up.left.2")
-                    }
-                }
                 Button {
-                    Task { await weiterleiten() }
+                    Task { await antworte() }
                 } label: {
-                    Label("Weiterleiten", systemImage: "arrowshape.turn.up.right")
+                    Label("Antworten", systemImage: "arrowshape.turn.up.left")
                 }
-                if gesendet {
-                    Button {
-                        lesestatusOffen = true
-                    } label: {
-                        Label("Gelesen von", systemImage: "checkmark.circle")
-                    }
-                } else {
-                    Button {
-                        Task { await alsUngelesen() }
-                    } label: {
-                        Label("Als ungelesen markieren", systemImage: "envelope.badge")
-                    }
+            }
+            if darfAllenAntworten {
+                Button {
+                    Task { await antworte(alle: true) }
+                } label: {
+                    Label("Allen antworten", systemImage: "arrowshape.turn.up.left.2")
                 }
+            }
+            Button {
+                Task { await weiterleiten() }
             } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 22, weight: .light))
-                    .foregroundStyle(Self.weiss)
-                    .frame(width: 54, height: 48)
-                    .contentShape(Rectangle())
+                Label("Weiterleiten", systemImage: "arrowshape.turn.up.right")
             }
-            .tint(Color.primary)
-            .accessibilityLabel("Weitere Aktionen")
-            Glasgruppenknopf(symbol: "trash", text: "Löschen", farbe: Self.weiss) {
+            if gesendet {
+                Button {
+                    lesestatusOffen = true
+                } label: {
+                    Label("Gelesen von", systemImage: "checkmark.circle")
+                }
+            } else {
+                Button {
+                    Task { await alsUngelesen() }
+                } label: {
+                    Label("Als ungelesen markieren", systemImage: "envelope.badge")
+                }
+            }
+            Divider()
+            Button(role: .destructive) {
                 loeschenFragen = true
+            } label: {
+                Label("Löschen", systemImage: "trash")
             }
+        } label: {
+            Image(systemName: darfAntworten ? "arrowshape.turn.up.left" : "ellipsis")
+                .font(.system(size: 20, weight: .regular))
+                .foregroundStyle(Self.weiss)
+                .frame(width: Self.aktionsKnopf, height: Self.aktionsKnopf)
+                .liquidGlas(Circle())
+                .contentShape(Circle())
         }
+        .tint(Color.primary)
+        .accessibilityLabel(darfAntworten ? "Antworten und weitere Aktionen" : "Weitere Aktionen")
     }
 
     /// Weiterleiten: der Server legt einen Entwurf „WG: …“ mit den Anhängen an, der im Editor (erst Empfänger wählen) weitergeht.
@@ -967,6 +995,53 @@ struct Anhangpille: View {
 }
 
 // MARK: - Glas
+
+/// Suchfeld als Liquid-Glass-Kapsel (Vorlage „Mitteilungen“, auch in den Abwesenheiten): 44 pt hoch, Lupe 19 pt 14 pt vom
+/// linken Rand, Platzhalter 17 pt grau ab 41,3 pt; ab iOS 26 echtes Glas (glassEffect), davor Milchglas. X leert die Suche.
+struct GlasSuchfeld: View {
+    @Binding var text: String
+    let platzhalter: String
+    @FocusState private var fokus: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 19, weight: .regular))
+                .foregroundStyle(Farben.tinte)
+                .frame(width: 18)
+                .padding(.trailing, 9.3)
+                .accessibilityHidden(true)
+            TextField("", text: $text, prompt: Text(platzhalter).foregroundStyle(MitteilungenView.platzhalterFarbe))
+                .font(.system(size: 17))
+                .foregroundStyle(Farben.tinte)
+                .tint(Farben.akzent)
+                .focused($fokus)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .accessibilityLabel(platzhalter)
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 17))
+                        .foregroundStyle(MitteilungenView.platzhalterFarbe)
+                        .frame(width: 30, height: Detailmass.knopf)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Suche leeren")
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, text.isEmpty ? 14 : 6)
+        .frame(maxWidth: .infinity, minHeight: Detailmass.knopf, maxHeight: Detailmass.knopf)
+        .liquidGlas(Capsule())
+        .contentShape(Capsule())
+        .onTapGesture { fokus = true }
+    }
+}
 
 /// Runder Glasknopf (44 pt) mit Liquid Glass (ab iOS 26, davor Milchglas) wie die Knöpfe der Blattköpfe.
 struct Glasrund<Inhalt: View>: View {

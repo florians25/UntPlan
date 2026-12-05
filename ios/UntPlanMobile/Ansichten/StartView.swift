@@ -953,9 +953,7 @@ struct MeineTermineView: View {
     private func zeilen(_ t: MeinTermin) -> [Listenkartenzeile] {
         var z: [Listenkartenzeile] = []
         let kopf = ueberschrift(t)
-        // Vorlage: unter dem Fach die Lehrkraft (Kürzel)
-        let lehrer = t.lehrer.filter { !$0.isEmpty }
-        if !lehrer.isEmpty { z.append(Listenkartenzeile(text: lehrer.joined(separator: ", "))) }
+        // Vorlage: unter „Fach (Kürzel)“ der Name der Prüfung (kurz, z. B. „PK“), dann das Thema, die Klassen und der Raum
         if t.istPruefung && !t.fach.isEmpty && !t.titel.isEmpty && t.titel != kopf {
             z.append(Listenkartenzeile(text: t.titel))
         }

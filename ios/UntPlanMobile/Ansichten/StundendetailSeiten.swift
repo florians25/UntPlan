@@ -1933,7 +1933,7 @@ struct SchuelerSeite: View {
                 (Filter.anwesend, "Anwesend (\(alle.count - abwesend))"),
             ])
             .padding(.horizontal, 14)
-            .padding(.top, 2)
+            .padding(.top, 8)
             .padding(.bottom, 8)
             kontrollLeiste
             if liste == nil {
@@ -1942,10 +1942,15 @@ struct SchuelerSeite: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollViewReader { proxy in
+                  // Vorlage: Buchstabenleiste in eigener Spalte rechts (Mitte 394 pt), die Liste endet 16 pt vor dem Rand,
+                  // so verdecken die Wischaktionen der Zeilen die Leiste nie
+                  HStack(spacing: 0) {
                     List {
                         ForEach(gruppen) { gruppe in
-                            Section {
-                                ForEach(gruppe.liste) { s in
+                            // Buchstabenkopf als gewöhnliche Zeile (ein Abschnittskopf bekäme vom System oben ≈ 22 pt Abstand)
+                            buchstabenkopf(gruppe.buchstabe)
+                                .id(gruppe.buchstabe)
+                            ForEach(gruppe.liste) { s in
                                     // Wischen wie im Original: nach rechts anwesend (grün, Haken), nach links abwesend
                                     // (rot, Uhr); die Farbe läuft über die ganze Zeilenbreite
                                     // – bei abwesenden Schüler*innen nach links: „Entschuldigen“ (Klassenleitung bzw. Fachlehrkraft)
@@ -1960,13 +1965,14 @@ struct SchuelerSeite: View {
                                     // vertragen sich mit dem Scrollen der Liste und dem seitlichen Blättern der Stunden
                                     zeile(s)
                                         .padding(.leading, 16)
-                                        .padding(.trailing, 26)
+                                        .padding(.trailing, 20)
                                         .swipeActions(edge: .leading, allowsFullSwipe: true) {
                                             if bearbeitbar && abwesend {
                                                 Button {
                                                     Task { await ausfuehren(s) { try await daten.anwesendSetzen(s) } }
                                                 } label: {
                                                     Label(Wischaktion.anwesend.text, systemImage: Wischaktion.anwesend.symbol)
+                                                        .labelStyle(.iconOnly)
                                                 }
                                                 .tint(Wischaktion.anwesend.farbe)
                                             }
@@ -1979,6 +1985,7 @@ struct SchuelerSeite: View {
                                                         Task { await ausfuehren(s) { try await daten.abwesendSetzen(s) } }
                                                     } label: {
                                                         Label(Wischaktion.abwesend.text, systemImage: Wischaktion.abwesend.symbol)
+                                                        .labelStyle(.iconOnly)
                                                     }
                                                     .tint(Wischaktion.abwesend.farbe)
                                                     if verspaetetMoeglich {
@@ -1991,6 +1998,7 @@ struct SchuelerSeite: View {
                                                             }
                                                         } label: {
                                                             Label(Wischaktion.verspaetet.text, systemImage: Wischaktion.verspaetet.symbol)
+                                                        .labelStyle(.iconOnly)
                                                         }
                                                         .tint(Wischaktion.verspaetet.farbe)
                                                     }
@@ -2002,6 +2010,7 @@ struct SchuelerSeite: View {
                                                         Task { await ausfuehren(s) { try await daten.verspaetetSetzen(s) } }
                                                     } label: {
                                                         Label(Wischaktion.verspaetet.text, systemImage: Wischaktion.verspaetet.symbol)
+                                                        .labelStyle(.iconOnly)
                                                     }
                                                     .tint(Wischaktion.verspaetet.farbe)
                                                 }
@@ -2012,6 +2021,7 @@ struct SchuelerSeite: View {
                                                             name: s.anzeige, klasse: s.klasse)
                                                     } label: {
                                                         Label(Wischaktion.entschuldigen.text, systemImage: Wischaktion.entschuldigen.symbol)
+                                                        .labelStyle(.iconOnly)
                                                     }
                                                     .tint(Wischaktion.entschuldigen.farbe)
                                                 }
@@ -2021,22 +2031,7 @@ struct SchuelerSeite: View {
                                     .listRowBackground(Farben.blatt)
                                     // wie in der Vorlage: keine Linien zwischen den Zeilen, nur unter dem Buchstaben
                                     .listRowSeparator(.hidden)
-                                }
-                            } header: {
-                                VStack(alignment: .leading, spacing: 0) {
-                                    Text(gruppe.buchstabe)
-                                        .font(.system(size: 15, weight: .regular))
-                                        .foregroundStyle(Farben.gedaempft)
-                                        .padding(.top, 8)
-                                        .padding(.bottom, 7.5)
-                                    Rectangle()
-                                        .fill(Farben.trennlinie)
-                                        .frame(height: 1)
-                                }
-                                .padding(.trailing, 4)
-                                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                             }
-                            .id(gruppe.buchstabe)
                         }
                         // Wie im Web: unter der Schülerliste die abwesenden Schüler*innen – nur hier „Aufgestanden“
                         // Kein eigener Abschnitt „Abwesende Schüler*innen“ in der App (Nutzerwunsch) – Abwesende stehen in der Liste oben
@@ -2045,16 +2040,20 @@ struct SchuelerSeite: View {
                     // Vorlage: kein Abstand über den Buchstabenköpfen (sonst ≈ 22 pt je Abschnitt)
                     .listSectionSpacing(0)
                     .environment(\.defaultMinListHeaderHeight, 0)
+                    // Buchstabenköpfe sind Zeilen: keine Mindesthöhe von 44 pt
+                    .environment(\.defaultMinListRowHeight, 0)
                     .scrollContentBackground(.hidden)
                     .background(Farben.blatt)
-                    .overlay(alignment: .trailing) {
-                        buchstabenleiste(proxy)
-                    }
                     // Platz unter der letzten Zeile, damit die Pille „Abwesenheiten kontrolliert“ nichts verdeckt
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         if liste?.kontrolliert != true, bearbeitbar { Color.clear.frame(height: 84) }
                     }
                     .refreshable { await daten.anwesenheitLaden() }
+                    buchstabenleiste(proxy)
+                        .frame(width: 16)
+                        .frame(maxHeight: .infinity)
+                        .background(Farben.blatt)
+                  }
                 }
             }
         }
@@ -2136,7 +2135,7 @@ struct SchuelerSeite: View {
     private func zeile(_ s: Schueler) -> some View {
         let f = daten.fehlzeit(s)
         let hatVermerk = daten.vermerke.contains { $0.schuelerId == s.id }
-        return HStack(spacing: 14) {
+        return HStack(spacing: 0) {
             Group {
                 if speichert == s.id {
                     ProgressView()
@@ -2152,16 +2151,19 @@ struct SchuelerSeite: View {
                         .foregroundStyle(Farben.gruen)
                 }
             }
-            .font(.system(size: 22, weight: .light))
+            // Vorlage: Statuskreis 24 pt (Mitte 30 pt), Strich wie die Symbole rechts
+            .font(.system(size: 24.3, weight: .regular))
             .frame(width: 28, height: 28)
+            .padding(.trailing, 17)
             .accessibilityLabel(f == nil ? "Anwesend" : "Abwesend")
 
             VStack(alignment: .leading, spacing: 2) {
+                // Lange Namen wie in der Vorlage kleiner statt abgeschnitten
                 Text(s.anzeige)
                     .font(.system(size: 18))
                     .foregroundStyle(Farben.tinte)
                     .lineLimit(1)
-                    .truncationMode(.tail)
+                    .minimumScaleFactor(0.6)
                 if let u = untertitel(s, f) {
                     Text(u.text)
                         .font(.system(size: 14, weight: u.warnung ? .medium : .regular))
@@ -2178,18 +2180,21 @@ struct SchuelerSeite: View {
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(hatVermerk ? "Klassenbucheintrag vorhanden, neuer Klassenbucheintrag" : "Neuer Klassenbucheintrag")
+            .padding(.leading, 12)
+            // Vorlage: Buch Mitte 305 pt, Uhr (24 pt) Mitte 351 pt, also 16 pt zwischen den 30-pt-Feldern
             WischKnopf {
                 abwesenheitenVon = s
             } label: {
                 Image(systemName: "clock")
-                    .font(.system(size: 22, weight: .light))
+                    .font(.system(size: 24.3, weight: .regular))
                     .foregroundStyle(Farben.tinte2)
                     .frame(width: 30, height: 30)
             }
             .buttonStyle(.borderless)
+            .padding(.leading, 16)
             .accessibilityLabel("Abwesenheiten von \(s.anzeige)")
         }
-        .frame(minHeight: 60)
+        .frame(minHeight: 62)
         .contentShape(Rectangle())
     }
 
@@ -2298,8 +2303,26 @@ struct SchuelerSeite: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.trailing, 3)
         .accessibilityHidden(true)
+    }
+
+    /// Buchstabenkopf (Vorlage): Buchstabe 15 pt grau, Versalhöhe 16 pt unter dem Segment, 21,5 pt darunter die Linie 1 pt
+    /// von 16 pt bis zum Ende der Liste.
+    private func buchstabenkopf(_ buchstabe: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(buchstabe)
+                .font(.system(size: 15, weight: .regular))
+                .foregroundStyle(Farben.gedaempft)
+                .padding(.top, 4.3)
+                .padding(.bottom, 6.5)
+            Rectangle()
+                .fill(Farben.trennlinie)
+                .frame(height: 1)
+        }
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 0))
+        .listRowBackground(Farben.blatt)
+        .listRowSeparator(.hidden)
+        .accessibilityAddTraits(.isHeader)
     }
 
     private func ausfuehren(_ s: Schueler, _ aktion: () async throws -> Void) async {
@@ -2356,7 +2379,7 @@ struct BuchPlusSymbol: View {
 
     var body: some View {
         Image(systemName: "book.closed")
-            .font(.system(size: 21, weight: .light))
+            .font(.system(size: 21, weight: .regular))
             .foregroundStyle(Farben.tinte2)
             .overlay(alignment: .bottomTrailing) {
                 if !vorhanden {
