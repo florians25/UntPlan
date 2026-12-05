@@ -83,6 +83,15 @@ enum Datumsformat {
         return kalender.date(byAdding: .day, value: -abstand, to: tag) ?? tag
     }
 
+    /// Bezugstag des Stundenplans: samstags und sonntags gilt bereits die folgende Woche als aktuelle Woche (ihr Montag),
+    /// sonst der Tag selbst. Grundlage für die Startwoche und den Knopf „Heute“.
+    static func planHeute(_ jetzt: Date = Date()) -> Date {
+        let tag = kalender.startOfDay(for: jetzt)
+        let wochentag = kalender.component(.weekday, from: tag) // 1 = Sonntag, 7 = Samstag
+        guard wochentag == 1 || wochentag == 7 else { return jetzt }
+        return tage(7, nach: montag(tag))
+    }
+
     static func kalenderwoche(_ datum: Date) -> Int {
         kalender.component(.weekOfYear, from: datum)
     }

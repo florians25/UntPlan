@@ -1797,8 +1797,9 @@ private struct EintragLabelStil: LabelStyle {
 // MARK: - Schüler*innen (Anwesenheit)
 
 /// Vorlage (Seite „Schüler*innen“): Kopf mit Zurück, Titel und Datum mittig; darunter das Segment
-/// Alle | Abwesend | Anwesend und die Leiste „✓ Abwesenheiten wurden kontrolliert“ (bzw. zum Bestätigen der Kontrolle),
-/// Abschnitte nach Anfangsbuchstaben mit A–Z-Leiste rechts.
+/// Alle | Abwesend | Anwesend und (nach der Kontrolle) die graublaue Leiste „✓ Abwesenheiten wurden kontrolliert“ über die volle Breite,
+/// Abschnitte nach Anfangsbuchstaben mit A–Z-Leiste rechts. Noch nicht kontrolliert: unten schwebend die orange Pille
+/// „Abwesenheiten kontrolliert“; Antippen speichert die Kontrolle, danach erscheint statt der Pille die Leiste.
 /// Jede Zeile: grüner Haken-Kreis (anwesend) bzw. rote Uhr (abwesend), Name, darunter „Abwesend (verspätet)“ bzw.
 /// „Abwesend (fehlt)“ oder der Hinweis „War in Vorstunde abwesend!“, rechts Buch mit Plus (neuer Klassenbucheintrag)
 /// und Uhr (Abwesenheiten der Person). Wischen von links nach rechts: anwesend (grün), von rechts nach links: abwesend (rot)
@@ -2023,7 +2024,7 @@ struct SchuelerSeite: View {
                             } header: {
                                 VStack(alignment: .leading, spacing: 0) {
                                     Text(gruppe.buchstabe)
-                                        .font(.system(size: 13, weight: .regular))
+                                        .font(.system(size: 15, weight: .regular))
                                         .foregroundStyle(Farben.gedaempft)
                                         .padding(.top, 8)
                                         .padding(.bottom, 10)
@@ -2045,13 +2046,19 @@ struct SchuelerSeite: View {
                     .overlay(alignment: .trailing) {
                         buchstabenleiste(proxy)
                     }
+                    // Platz unter der letzten Zeile, damit die Pille „Abwesenheiten kontrolliert“ nichts verdeckt
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if liste?.kontrolliert != true, bearbeitbar { Color.clear.frame(height: 84) }
+                    }
                     .refreshable { await daten.anwesenheitLaden() }
                 }
             }
         }
+        .overlay(alignment: .bottom) { kontrollKnopf }
+        .animation(.easeInOut(duration: 0.25), value: liste?.kontrolliert == true)
     }
 
-    /// Leiste unter dem Segment: „✓ Abwesenheiten wurden kontrolliert“; noch nicht kontrolliert: antippen zum Bestätigen.
+    /// Leiste unter dem Segment: „✓ Abwesenheiten wurden kontrolliert“ (bzw. ab wann die Kontrolle möglich ist).
     @ViewBuilder
     private var kontrollLeiste: some View {
         if let ab = kontrolleAb {
@@ -2060,39 +2067,54 @@ struct SchuelerSeite: View {
         } else if liste?.kontrolliert == true {
             leiste(Text("✓ Abwesenheiten wurden kontrolliert"))
                 .accessibilityLabel("Abwesenheiten wurden kontrolliert")
-        } else if bearbeitbar {
-            Button {
-                Task { await kontrolleBestaetigen() }
-            } label: {
-                leiste(HStack(spacing: 6) {
-                    if kontrolliert {
-                        ProgressView()
-                            .controlSize(.mini)
-                    } else {
-                        Image(systemName: "checkmark.circle")
-                    }
-                    Text("Abwesenheiten kontrollieren")
-                }
-                .foregroundStyle(Farben.akzent))
-            }
-            .buttonStyle(.plain)
-            .disabled(kontrolliert)
-            .accessibilityHint("Bestätigt, dass die Abwesenheiten dieser Stunde kontrolliert wurden")
         } else if liste?.darf == false {
             leiste(Text("Nur Ansicht. Die Stunde gehört nicht zu Ihrem Unterricht."))
         }
     }
 
+    /// Vorlage: orange Pille unten mittig „Abwesenheiten kontrolliert“, solange die Stunde noch nicht kontrolliert ist.
+    @ViewBuilder
+    private var kontrollKnopf: some View {
+        if liste != nil, liste?.kontrolliert != true, bearbeitbar {
+            Button {
+                Task { await kontrolleBestaetigen() }
+            } label: {
+                ZStack {
+                    Text("Abwesenheiten kontrolliert")
+                        .opacity(kontrolliert ? 0 : 1)
+                    if kontrolliert {
+                        ProgressView()
+                            .tint(.white)
+                    }
+                }
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, 28)
+                .frame(minWidth: 240, minHeight: 46)
+                .background(Farben.akzent, in: Capsule())
+                .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+            }
+            .buttonStyle(.plain)
+            .disabled(kontrolliert)
+            .padding(.bottom, 18)
+            .transition(.opacity.combined(with: .move(edge: .bottom)))
+            .accessibilityHint("Bestätigt, dass die Abwesenheiten dieser Stunde kontrolliert wurden")
+        }
+    }
+
     private func leiste<V: View>(_ inhalt: V) -> some View {
         inhalt
-            .font(.system(size: 13, weight: .regular))
+            .font(.system(size: 14, weight: .regular))
             .foregroundStyle(Farben.tinte2)
             .multilineTextAlignment(.center)
             .lineLimit(2)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 7)
+            .padding(.vertical, 6)
             .padding(.horizontal, 12)
             .background(Farben.kontrollLeiste)
+            .padding(.top, 2)
     }
 
     private func untertitel(_ s: Schueler, _ f: Fehlzeiteintrag?) -> (text: String, warnung: Bool)? {

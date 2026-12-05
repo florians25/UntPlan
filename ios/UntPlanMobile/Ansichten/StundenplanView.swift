@@ -49,7 +49,7 @@ struct StundenplanView: View {
     @EnvironmentObject var favoriten: Favoriten
     @Environment(\.horizontalSizeClass) private var groessenklasse
     @Environment(\.colorScheme) private var schema
-    @State private var datum = Date()
+    @State private var datum = Datumsformat.planHeute()
     @State private var auswahl: PlanAuswahl? = nil
     /// Geladene Wochen (Schlüssel: Planart|Element|Montag)
     @State private var plaene: [String: Wochenplan] = [:]
@@ -193,8 +193,8 @@ struct StundenplanView: View {
             if let neuerTag {
                 datum = neuerTag
             } else if ansicht == .woche && neu != .woche {
-                let heuteInWoche = Datumsformat.montag(Date()) == montag
-                datum = heuteInWoche ? Date() : montag
+                let heute = Datumsformat.planHeute()
+                datum = Datumsformat.montag(heute) == montag ? heute : montag
             }
             ansicht = neu
         }
@@ -307,7 +307,7 @@ struct StundenplanView: View {
         case .stundenplan:
             auswahl = nil
             ansicht = .woche
-            datum = Date()
+            datum = Datumsformat.planHeute()
         case .suche:
             zeigeAuswahl = true
         default:
@@ -906,7 +906,7 @@ struct StundenplanView: View {
     }
 
     private func heute() {
-        springen(zu: Date())
+        springen(zu: Datumsformat.planHeute())
     }
 
     /// Zu einem Datum springen (Heute, „Gehe zu Datum“): gleitet zur Seite mit diesem Tag.
@@ -923,7 +923,7 @@ struct StundenplanView: View {
         if tageModus {
             withAnimation(.easeInOut(duration: 0.25)) {
                 ansicht = .woche
-                datum = Date()
+                datum = Datumsformat.planHeute()
             }
         } else {
             heute()

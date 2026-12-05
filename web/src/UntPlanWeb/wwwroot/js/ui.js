@@ -187,6 +187,11 @@ export function ausIso(s) { const [j, m, t] = s.split('-').map(Number); return n
 export function heuteIso() { return iso(new Date()); }
 export function plusTage(s, n) { const d = ausIso(s); d.setDate(d.getDate() + n); return iso(d); }
 export function montag(s) { const d = ausIso(s); const t = (d.getDay() + 6) % 7; d.setDate(d.getDate() - t); return iso(d); }
+/** Bezugstag des Stundenplans: samstags und sonntags gilt bereits die folgende Woche als aktuelle Woche (ihr Montag), sonst heute. */
+export function planHeuteIso(jetzt = new Date()) {
+  const t = (jetzt.getDay() + 6) % 7;
+  return t >= 5 ? plusTage(montag(iso(jetzt)), 7) : iso(jetzt);
+}
 export function datumKurz(s) { const d = ausIso(s); return `${d.getDate()}.${d.getMonth() + 1}.`; }
 export function datumLang(s) { const d = ausIso(s); return `${WOCHENTAGE[(d.getDay() + 6) % 7]}, ${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`; }
 export function minuten(hhmm) { if (!hhmm) return 0; const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; }
