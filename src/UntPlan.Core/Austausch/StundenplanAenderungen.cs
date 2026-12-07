@@ -238,7 +238,12 @@ public static class StundenplanAenderungen
         k.StundeBis = bis;
         k.KlassenIds = klassen.ToList();
         k.LehrerIds = lehrer.ToList();
-        if (raeume.Count > 0 || k.RaumIds.Count == 0) k.RaumIds = raeume.ToList();
+        if ((raeume.Count > 0 || k.RaumIds.Count == 0) && !k.RaumIds.ToHashSet().SetEquals(raeume))
+        {
+            // neue Räume aus UntPlanWeb (geänderte Prüfung): gelten für alle Prüfungszeilen, auch für bearbeitete
+            k.RaumIds = raeume.ToList();
+            Klausurraeume.RaeumeSetzen(d.Vertretungen.Where(v => v.KlausurId == k.Id && v.Datum == k.Datum), k);
+        }
         k.Aktiv = true;
         UnterrichtZuordnen(d, k);
         BuchungenInKlausurUmwandeln(d, k);

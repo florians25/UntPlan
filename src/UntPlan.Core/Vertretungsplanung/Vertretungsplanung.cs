@@ -122,6 +122,8 @@ public static class Vertretungen
         var benoetigt = new List<Vertretung>();
         var fachIx = d.Faecher.ToDictionary(f => f.Id);
         var klausuren = d.Klausuren.Where(k => k.Aktiv && k.Datum == datum).ToList();
+        // Raumänderung am Desktop an einer Prüfungszeile gilt für die ganze Prüfung (ersetzt den Raum aus UntPlanWeb)
+        foreach (var k in klausuren) Klausurraeume.AusZeilenUebernehmen(d, k);
 
         if (Kalender.IstUnterrichtstag(d, datum))
         {
@@ -210,6 +212,24 @@ public static class Vertretungen
                     kz.FachId = r.FachId;
                     kz.RaumId = r.RaumId;
                     kz.Schuelergruppe = VeranstaltungsLogik.Schuelergruppe(r);
+                    continue;
+                }
+                // Kopplung: weitere Zeile des Unterrichts, in dem die Prüfung stattfindet (die Aufsicht unterrichtet eine andere Zeile
+                // desselben Unterrichts zur selben Zeit). Die Lehrkraft dieser Zeile bleibt bei ihrer Klasse in der Prüfung: eine
+                // Zeile der Art Klausur wie bei der Aufsicht selbst, kein Entfall (sonst zeigte der Klassenplan die Prüfung mit ihr, ihr
+                // eigener Plan aber einen Entfall). Abwesende Lehrkräfte bzw. Lehrkräfte, die schon eine Prüfungszeile haben, entfallen.
+                if (r.LehrerId is int ml && !klausur.LehrerIds.Contains(ml) && !Absenzen.LehrerAbwesend(d, ml, datum, r.Stunde)
+                    && regel.Any(x => x.Unterricht.Id == u.Id && x.Stunde == r.Stunde && x.LehrerId is int al && klausur.LehrerIds.Contains(al))
+                    && !benoetigt.Any(b => b.Art == VertretungsArt.Klausur && b.KlausurId == klausur.Id && b.Stunde == r.Stunde && b.VertreterId == ml))
+                {
+                    benoetigt.Add(new Vertretung
+                    {
+                        Datum = datum, Stunde = r.Stunde, Art = VertretungsArt.Klausur, Quelle = VertretungsQuelle.Klausur, KlausurId = klausur.Id,
+                        UnterrichtId = u.Id, ZeilenIndex = r.ZeilenIndex, LehrerId = ml, VertreterId = ml, FachId = r.FachId, RaumId = r.RaumId,
+                        KlassenIds = klausur.KlassenIds.ToList(), VertretungsraumId = klausur.RaumIds.Cast<int?>().FirstOrDefault(),
+                        ZusatzraumIds = klausur.RaumIds.Skip(1).ToList(), Text = Klausurabsage.ZeilenText(klausur, false), Statistik = klausur.Statistik,
+                        Schuelergruppe = VeranstaltungsLogik.Schuelergruppe(r),
+                    });
                     continue;
                 }
                 basis.Art = VertretungsArt.Entfall;
@@ -335,6 +355,9 @@ public static class Vertretungen
         }
 
         RaumsperreErgaenzen(d, datum, benoetigt);
+        // Klausurraum gesperrt (Raumabsenz, Veranstaltung im Raum): offene Raumvertretung der Prüfung
+        foreach (var b in benoetigt.Where(b => b.Art == VertretungsArt.Klausur))
+            if (klausuren.FirstOrDefault(k => k.Id == b.KlausurId) is { } bk) Klausurraeume.SperrePruefen(d, b, bk);
 
         // Abgleich
         var vorhanden = d.Vertretungen.Where(v => v.Datum == datum && IstAbgeleitet(v)).ToList();
@@ -391,6 +414,7 @@ public static class Vertretungen
             d.Vertretungen.Add(b);
         }
         OffenWennVertreterAbwesend(d, datum);
+        KlausuraufsichtPruefen(d, datum, klausuren);
         VerlegungszielBeiAbwesenheit(d, datum);
         RaumaenderungBeiLehrerabwesenheit(d, datum, tag);
         KlassenabwesenheitAnwenden(d, datum);
@@ -710,6 +734,37 @@ public static class Vertretungen
         }
     }
 
+    /// <summary>
+    /// Prüfungszeilen und Lehrerabwesenheit: Wird die Lehrkraft, die die Aufsicht führt (eingeteilte Aufsicht, Lehrkraft einer gekoppelten Zeile
+    /// bzw. eingetragene Vertretung), abwesend, ist die Aufsicht wieder offen – auch bei bearbeiteten Zeilen (z. B. nach einer Raumänderung).
+    /// Die bisherige Aufsicht steht dann als Lehrkraft der Zeile (durchgestrichen). Ist die eingeteilte Aufsicht wieder anwesend und die
+    /// Aufsicht noch offen, führt sie sie wieder selbst. Fixierte Zeilen bleiben unverändert; der gesperrte Klausurraum wird geprüft.
+    /// </summary>
+    private static void KlausuraufsichtPruefen(Schuldatei d, DateOnly datum, List<Klausur> klausuren)
+    {
+        if (klausuren.Count == 0) return;
+        foreach (var v in d.Vertretungen.Where(v => v.Datum == datum && v.Art == VertretungsArt.Klausur && v.KlausurId.HasValue && !v.Fixiert))
+        {
+            if (klausuren.FirstOrDefault(k => k.Id == v.KlausurId) is not { } k) continue;
+            if (v.VertreterId is int vl && Absenzen.LehrerAbwesend(d, vl, datum, v.Stunde))
+            {
+                v.LehrerId ??= vl;
+                v.VertreterId = null;
+                v.Mitbetreuung = false;
+                v.Mehrarbeit = false;
+                v.Geaendert = DateTime.Now;
+            }
+            else if (v.Bearbeitet && v.VertreterId is null && v.LehrerId is int al && !Absenzen.LehrerAbwesend(d, al, datum, v.Stunde)
+                     && (k.LehrerIds.Contains(al) || v.UnterrichtId.HasValue))
+            {
+                v.VertreterId = al;
+                if (v.UnterrichtId is null) v.LehrerId = null;
+                v.Geaendert = DateTime.Now;
+            }
+            if (v.Bearbeitet) Klausurraeume.SperrePruefen(d, v, k);
+        }
+    }
+
     /// <summary>Eingesetzte Vertreter, die inzwischen selbst abwesend sind → wieder offen.</summary>
     private static void OffenWennVertreterAbwesend(Schuldatei d, DateOnly datum)
     {
@@ -737,7 +792,9 @@ public static class Vertretungen
     private static string? Schluessel(Vertretung v) =>
         v.GangId.HasValue ? $"P{v.GangId}/{v.Stunde}/{v.LehrerId}" :
         v.UnterrichtId is int u ? $"U{u}/{v.ZeilenIndex}/{v.Stunde}" :
-        v.KlausurId is int k ? $"K{k}/{v.Stunde}/{v.VertreterId}" :
+        // Prüfungszeile ohne Unterricht: je eingeteilter Aufsicht (bei abwesender bzw. vertretener Aufsicht steht sie als Lehrkraft der Zeile) –
+        // eine eingetragene Vertretung bleibt so beim nächsten Abgleich dieselbe Zeile
+        v.KlausurId is int k ? $"K{k}/{v.Stunde}/{v.LehrerId ?? v.VertreterId}" :
         v.VeranstaltungId is int va ? (v.ErsatzFuerLehrerId is int f ? $"V{va}/{v.Stunde}/E{f}" : $"V{va}/{v.Stunde}/{v.VertreterId}") : null;
 
     public static List<Vertretung> Am(Schuldatei d, DateOnly datum) =>
@@ -868,6 +925,8 @@ public static class Vertretungen
             return;
         }
         var l = lehrerId.Value;
+        // Prüfungszeile: eine andere Lehrkraft übernimmt die Aufsicht – die bisherige Aufsicht bleibt als Lehrkraft der Zeile (ersetzt)
+        if (v.Art == VertretungsArt.Klausur && v.LehrerId is null && v.VertreterId is int bisher && bisher != l) v.LehrerId = bisher;
         var tp = Tagesplan.Berechnen(d, v.Datum);
         var stunde = v.Art == VertretungsArt.Pausenaufsicht ? v.Stunde : v.Stunde;
         v.VertreterId = l;
@@ -886,7 +945,8 @@ public static class Vertretungen
         else v.Art = VertretungsArt.Vertretung;
         v.Mehrarbeit = !bereit && !frei && !mitbetreuung && v.Art is VertretungsArt.Vertretung or VertretungsArt.Lehrertausch or VertretungsArt.Sondereinsatz or VertretungsArt.Klausur;
         // Lehrer-Raum-Prinzip: Raum des Vertreters
-        if (d.Vertretungseinstellungen.LehrerRaumPrinzip && d.Lehrer.FirstOrDefault(x => x.Id == l)?.StammraumId is int sr &&
+        // (nicht bei Prüfungen: sie finden im Raum der Prüfung statt)
+        if (v.Art != VertretungsArt.Klausur && d.Vertretungseinstellungen.LehrerRaumPrinzip && d.Lehrer.FirstOrDefault(x => x.Id == l)?.StammraumId is int sr &&
             !tp.Stunde(stunde).Any(e => e.Findetstatt && e.Vertretung != v && e.RaumIds.Contains(sr)))
             v.VertretungsraumId = sr;
         // Vertretungskopplung: gleicher Vertreter in gekoppelten Zeilen
