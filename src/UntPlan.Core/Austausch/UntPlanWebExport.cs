@@ -86,6 +86,11 @@ public static class UntPlanWebExport
         var ix = new DatenIndex(d);
         var von = ab.AddDays(-Math.Max(0, o.TageZurueck));
         var bis = ExportBis(d, ab, o);
+        // Prüfungen über mehrere Stunden im eigenen Unterricht der Aufsicht (Parallelkurse): in Stunden ohne diesen Unterricht entfällt der
+        // Unterricht der Klassen – Tage älterer Stände neu abgleichen, damit Klassen- und Lehrerplan dieselbe Prüfung zeigen
+        foreach (var t in d.Klausuren.Where(k => k.Aktiv && !k.UnterrichtEntfaellt && k.UnterrichtId.HasValue && k.StundeBis > k.StundeVon && k.Datum >= von && k.Datum <= bis)
+                     .Select(k => k.Datum).Distinct().ToList())
+            Vertretungen.Aktualisieren(d, t);
         string K(ElementTyp t, int? id) => id is int i ? ix.K(t, i) : "";
         List<string> Kl(IEnumerable<int> ids) => ids.Select(i => ix.K(ElementTyp.Klasse, i)).Where(x => x.Length > 0).ToList();
 

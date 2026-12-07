@@ -321,7 +321,9 @@ public static class StundenplanAenderungen
         // nur wenn der eigene Unterricht alle Klassen der Prüfung umfasst (Prüfung über mehrere Klassen mit verschiedenen Lehrkräften:
         // der Unterricht aller Klassen entfällt wie bisher)
         var abgedeckt = k.KlassenIds.All(kl => eigene.Any(e => e.KlassenIds.Contains(kl)));
-        var parallel = regel.Any(r => eigene.All(e => e.Unterricht.Id != r.Unterricht.Id));
+        // parallel heißt: zur selben Zeit wie der eigene Unterricht (eine Prüfung über mehrere Stunden, deren weitere Stunde eine andere
+        // Lehrkraft in der Klasse hat, ist kein Parallelkurs – dieser Unterricht entfällt, die Aufsicht führt die Prüfung)
+        var parallel = regel.Any(r => eigene.Any(e => e.Stunde == r.Stunde) && eigene.All(e => e.Unterricht.Id != r.Unterricht.Id));
         int? uid = null;
         var entfaellt = true;
         if (eigene.Count > 0 && abgedeckt && parallel)
@@ -342,7 +344,9 @@ public static class StundenplanAenderungen
     public static int ImportierteKlausurenZuordnen(Schuldatei d)
     {
         var tage = new HashSet<DateOnly>();
-        foreach (var k in d.Klausuren.Where(k => k.Importiert && k.Aktiv && k.UnterrichtEntfaellt && k.UnterrichtId is null))
+        // auch zugeordnete künftige Prüfungen: ältere Importe hielten Unterricht einer anderen Stunde der Prüfung für einen Parallelkurs
+        var heute = DateOnly.FromDateTime(DateTime.Today);
+        foreach (var k in d.Klausuren.Where(k => k.Importiert && k.Aktiv && (k.UnterrichtEntfaellt ? k.UnterrichtId is null : k.UnterrichtId.HasValue && k.Datum >= heute)))
             if (UnterrichtZuordnen(d, k)) tage.Add(k.Datum);
         foreach (var t in tage) Vertretungen.Aktualisieren(d, t);
         return tage.Count;
