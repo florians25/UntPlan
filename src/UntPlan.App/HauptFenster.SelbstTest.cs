@@ -2219,6 +2219,53 @@ public sealed partial class HauptFenster
                 AppZustand.Setzen(new Dokument(Dokument.Klonen(sicherung)), false);
             }
         }, -1);
+        Schritt("V12b_Absenzeingabe_bleibt_unten", () =>
+        {
+            var sicherung = Dokument.Klonen(AppZustand.D);
+            Ui.AuswahlAntwort = (_, _) => 0;
+            try
+            {
+                var dd = AppZustand.D;
+                var f = Max(FensterOeffnen("abw")!) as AbwesenheitenFenster ?? throw new InvalidOperationException("Absenzfenster fehlt");
+                f.SelbsttestReiter(0);
+                Warten(400);
+                // zwei Lehrkräfte ohne Absenz, alphabetisch weit vorn: erst die spätere (B), dann die frühere (A) eingeben
+                var vergleich = StringComparer.Create(Format.De, true);
+                var frei = dd.Lehrer.Where(l => !dd.Abwesenheiten.Any(a => a.Art == AbwesenheitsArt.Lehrer && a.ElementId == l.Id))
+                    .OrderBy(l => l.Kurzname, vergleich).Take(2).ToList();
+                Pruefen(frei.Count == 2, "keine zwei Lehrkräfte ohne Absenz");
+                var (lA, lB) = (frei[0], frei[1]);
+                int IdVon(Lehrer l) => AppZustand.D.Abwesenheiten.Single(a => a.Art == AbwesenheitsArt.Lehrer && a.ElementId == l.Id).Id;
+                Pruefen(f.SelbsttestTippen("E", lB.Kurzname), $"{lB.Kurzname} in der Eingabezeile abgelehnt");
+                Warten(500);
+                Pruefen(f.SelbsttestTippen("E", lA.Kurzname), $"{lA.Kurzname} in der Eingabezeile abgelehnt");
+                Warten(500);
+                var (idA, idB) = (IdVon(lA), IdVon(lB));
+                string Liste() => string.Join(", ", f.SelbsttestReihenfolge().Select(x => $"{x.Id} {x.Name}"));
+                bool Unten() => f.SelbsttestReihenfolge().Select(x => x.Id).TakeLast(2).SequenceEqual(new[] { idB, idA });
+                Pruefen(Unten(), $"neue Absenzen nicht unten in Eingabereihenfolge: {Liste()}");
+                // zur ersten neuen Zeile zurück und Text nachtragen: beide bleiben unten, die Zeile bleibt aktuell
+                Pruefen(f.SelbsttestTippen("T", "Nachtrag", idB), "Text abgelehnt");
+                Warten(500);
+                Pruefen(AppZustand.D.Abwesenheiten.Any(a => a.Id == idB && a.Text == "Nachtrag"), "Text nicht gespeichert");
+                Pruefen(Unten(), $"nach dem Nachtragen einsortiert: {Liste()}");
+                Pruefen(f.SelbsttestAktuelleId == idB, $"aktuelle Zeile gesprungen: {f.SelbsttestAktuelleId}");
+                AbsenzFoto("V12b_Absenzen_unten", f);
+                // Fenster verliert den Fokus: jetzt einsortiert, die gewählte Absenz bleibt aktuell
+                f.SelbsttestFokusVerloren();
+                Warten(500);
+                var namen = f.SelbsttestReihenfolge().Select(x => x.Name).ToList();
+                Pruefen(namen.SequenceEqual(namen.OrderBy(x => x, vergleich)), $"nach dem Fensterwechsel nicht einsortiert: {Liste()}");
+                Pruefen(f.SelbsttestAktuelleId == idB, $"aktuelle Zeile nach dem Einsortieren: {f.SelbsttestAktuelleId}");
+                log.Add($"INFO  V12b: {lB.Kurzname}, {lA.Kurzname} bleiben unten bis zum Fensterwechsel, dann einsortiert");
+            }
+            finally
+            {
+                Ui.AuswahlAntwort = null;
+                AlleSchliessen();
+                AppZustand.Setzen(new Dokument(Dokument.Klonen(sicherung)), false);
+            }
+        }, -1);
         Schritt("V13_Absenzen_mehrere_Elemente", () =>
         {
             var sicherung = Dokument.Klonen(AppZustand.D);
