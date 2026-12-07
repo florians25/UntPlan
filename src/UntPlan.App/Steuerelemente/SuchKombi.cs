@@ -27,6 +27,8 @@ public static class SuchKombi
         public bool Abgleich;
         /// <summary>Darstellung der Einträge (Farbe, Zusatztext) – vom Fenster gesetzt, sonst Kurz- und Langname.</summary>
         public Func<DataGridViewCell, string, ListenStil?>? Stil;
+        /// <summary>Suchsymbol (Lupe) im Eingabefeld zeigen: nur im Absenzen-Fenster, sonst aus.</summary>
+        public bool Suchsymbol;
     }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DataGridView, Bearbeitung> Laufend = new();
@@ -111,14 +113,16 @@ public static class SuchKombi
     }
 
     /// <summary>
-    /// Auswahlzellen der Tabelle auf den gemeinsamen Baustein <see cref="ListenSuche"/> umstellen. Jede Tabelle wird programmweit
+    /// Auswahlzellen der Tabelle auf den gemeinsamen Baustein <see cref="ListenSuche"/> umstellen. Mit <paramref name="suchsymbol"/>
+    /// zeigt das Eingabefeld links eine Lupe (nur im Absenzen-Fenster). Jede Tabelle wird programmweit
     /// automatisch erfasst (<see cref="Auswahlbreite"/>); ein Fenster kann jederzeit – auch danach – eine eigene Darstellung
     /// (z. B. belegte Lehrkräfte rot) angeben.
     /// </summary>
-    public static void Aktivieren(DataGridView g, Func<DataGridViewCell, string, ListenStil?>? stil = null)
+    public static void Aktivieren(DataGridView g, Func<DataGridViewCell, string, ListenStil?>? stil = null, bool suchsymbol = false)
     {
         var b = Laufend.GetValue(g, _ => new Bearbeitung());
         if (stil != null) b.Stil = stil;
+        if (suchsymbol) b.Suchsymbol = true;
         if (!Aktiv.Add(g)) return;
         g.Disposed += (_, _) => Aktiv.Remove(g);
         g.EditingControlShowing += (_, e) =>
@@ -131,7 +135,8 @@ public static class SuchKombi
             // wie im Vorbild: vor jedem Eintrag das Symbol seiner Elementart (Lehrkraft mit Doktorhut, Klasse, Raum)
             var symbol = ArtSymbol(cb);
             ListenSuche.Einrichten(cb, st is null && symbol is null ? null : text => MitSymbol(st?.Invoke(zelle, text), text, symbol));
-            Lupe.Anbringen(cb);
+            // Suchsymbol nur, wo das Fenster es ausdrücklich verlangt (Absenzen); die übrigen Auswahllisten bleiben ohne Lupe
+            if (b.Suchsymbol) Lupe.Anbringen(cb);
             if (Pfeile.Add(cb)) cb.KeyDown += (_, k) => ZeileWechseln(cb, k);
             // die Liste zeigt genau den Wert dieser Zelle (nie einen Rest der vorher bearbeiteten Zeile)
             if (cb.Text != b.Ausgang || (cb.SelectedIndex >= 0 && cb.GetItemText(cb.SelectedItem) != b.Ausgang))

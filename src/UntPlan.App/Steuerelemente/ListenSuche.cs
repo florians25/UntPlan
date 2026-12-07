@@ -476,6 +476,22 @@ public static class ListenSuche
                 if (cb.SelectedIndex >= 0 || !z.Getippt) VorherMerken(cb, z);
             });
         };
+        // Fokuswechsel ohne offene Liste (z. B. Klick in ein anderes Feld): nur einen gültigen Eintrag übernehmen, sonst den
+        // vorherigen Wert wiederherstellen; nie einen getippten Text stehen lassen, der kein Eintrag der Liste ist.
+        // Tabellenzellen prüft die Tabelle selbst (SuchKombi), dort greift dieser Schritt nicht.
+        cb.Leave += (_, _) =>
+        {
+            if (z.Frei || cb is IDataGridViewEditingControl || cb.DroppedDown || cb.IsDisposed) return;
+            if (z.Getippt)
+            {
+                FilterAufheben(cb, z);
+                if (!IstEintrag(cb, cb.Text.Trim()) || !Uebernehmen(cb, z)) Ablehnen(cb, z);
+                return;
+            }
+            // Anzeige und Auswahl stimmen nicht überein (Text ohne Tippmeldung verändert): Text des gewählten Eintrags zeigen
+            if (cb.DropDownStyle != ComboBoxStyle.DropDownList && cb.SelectedIndex >= 0 && cb.GetItemText(cb.SelectedItem) is { } gewaehlt && cb.Text != gewaehlt)
+                cb.Text = gewaehlt;
+        };
         cb.TextUpdate += (_, _) =>
         {
             // freies Feld: der Text bleibt, wie getippt; eine offene Liste zeigt nur den passenden Vorschlag

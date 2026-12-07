@@ -50,8 +50,8 @@ public sealed class VertretungsvorschlagFenster : MdiFenster
     private readonly CheckBox _disloz = new() { Text = "Dislozierungen ignorieren", AutoSize = true, Location = new Point(229, 2) };
     private readonly CheckBox _dauer = new() { Text = "Dauervertretung", AutoSize = true, Location = new Point(13, 22) };
     private readonly CheckBox _nahe = new() { Text = "Nur in der Nähe", AutoSize = true, Location = new Point(229, 22), Visible = false };
-    // Reiter „Räume“ wie in der Vorlage: rechts neben Stundenblock bzw. Dauervertretung untereinander, „Auch besetzte Räume anzeigen“ vorbelegt
-    private readonly CheckBox _besetzt = new() { Text = "Auch besetzte Räume anzeigen", AutoSize = true, Location = new Point(229, 2), Visible = false, Checked = true };
+    // Reiter „Räume“ wie in der Vorlage: rechts neben Stundenblock bzw. Dauervertretung untereinander, „Auch besetzte Räume anzeigen“ standardmäßig nicht angehakt
+    private readonly CheckBox _besetzt = new() { Text = "Auch besetzte Räume anzeigen", AutoSize = true, Location = new Point(229, 2), Visible = false };
     private readonly CheckBox _zusatzRaum = new() { Text = "Zusätzlichen Raum zuordnen", AutoSize = true, Location = new Point(229, 22), Visible = false };
     private readonly Reiterleiste _reiter = new() { Dock = DockStyle.Top };
     private readonly Panel _inhalt = new() { Dock = DockStyle.Fill };

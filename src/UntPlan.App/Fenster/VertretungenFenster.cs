@@ -1075,7 +1075,7 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
     {
         var liste = _gruppen.TryGetValue(v.Id, out var g) ? g : new List<Vertretung> { v };
         var lehrer = liste.Any(x => !x.IstEntfall && x.VertreterId is int l && x.Art != VertretungsArt.TrotzAbsenz && !x.Mitbetreuung && Vertretungen.LehrerBelegt(D, Plan(x.Datum), l, x.Stunde, x) != null);
-        var raum = liste.Any(x => !x.IstEntfall && x.Art != VertretungsArt.Pausenaufsicht && (x.VertretungsraumId ?? x.RaumId) is int r && RaumMehrfach(Plan(x.Datum), x.Stunde, r));
+        var raum = liste.Any(x => !x.IstEntfall && !x.RaumOffen && x.Art != VertretungsArt.Pausenaufsicht && (x.VertretungsraumId ?? x.RaumId) is int r && RaumMehrfach(Plan(x.Datum), x.Stunde, r));
         return (lehrer, raum);
     }
 
@@ -1087,7 +1087,8 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
     {
         if (v.IstEntfall) return null;
         if (v.VertreterId is int l && Vertretungen.LehrerBelegt(D, Plan(v.Datum), l, v.Stunde, v) is { } g && v.Art != VertretungsArt.TrotzAbsenz && !v.Mitbetreuung) return g;
-        var raum = v.VertretungsraumId ?? v.RaumId;
+        // offener Raum („???“): wie eine offene Lehrervertretung nur rot, nicht als Raumkollision gelb hinterlegt
+        var raum = v.RaumOffen ? null : v.VertretungsraumId ?? v.RaumId;
         if (raum is int r && v.Art != VertretungsArt.Pausenaufsicht &&
             RaumMehrfach(Plan(v.Datum), v.Stunde, r)) return $"Raum {Ix.KRaum(r)} doppelt belegt";
         return null;
