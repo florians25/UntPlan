@@ -21,10 +21,21 @@ public sealed record StplAenderung(WebRueckmeldung Meldung, DateOnly Datum, int 
 {
     public string Id => Meldung.Id;
     public string Stunde => StundeVon == StundeBis ? StundeVon.ToString() : $"{StundeVon}-{StundeBis}";
-    public string ArtText => Meldung.Typ == WebRueckmeldungsTypen.BuchungStorno ? "Storno"
+    public string ArtText => IstStorno ? "Storno"
         : Art switch { StplAenderungsArt.Unterricht => "Unterricht", StplAenderungsArt.Aktivitaet => "Aktivität", _ => "Prüfung" };
     /// <summary>Bereits übernommen oder ignoriert.</summary>
     public bool Erledigt => Uebernommen.HasValue;
+    /// <summary>Stornierung einer Buchung.</summary>
+    public bool IstStorno => Meldung.Typ == WebRueckmeldungsTypen.BuchungStorno;
+    /// <summary>
+    /// Hinweis auf ein Problem, das das Übernehmen nicht verhindert (Spalte „Fehler“), z. B. „Lehrkraft nicht verfügbar: BAU“ oder bei
+    /// einer Stornierung ohne übernommene Buchung „Keine korrespondierende Vertretung“. Nur für noch offene Änderungen.
+    /// </summary>
+    public string? Problem { get; init; }
+    /// <summary>Mit „Im Web löschen“ gelöscht.</summary>
+    public bool Geloescht { get; init; }
+    /// <summary>Spalte „Status“: ✔ (übernommen), „gelöscht“, „ignoriert“ bzw. leer.</summary>
+    public string StatusText => Geloescht ? "gelöscht" : Uebernommen == true ? "✔" : Uebernommen == false ? "ignoriert" : "";
 }
 
 /// <summary>
@@ -36,6 +47,49 @@ public sealed record StplAenderung(WebRueckmeldung Meldung, DateOnly Datum, int 
 public static class StundenplanAenderungen
 {
     public static readonly string[] Typen = { WebRueckmeldungsTypen.Raumbuchung, WebRueckmeldungsTypen.Klausur, WebRueckmeldungsTypen.KlausurLoeschen, WebRueckmeldungsTypen.BuchungStorno };
+
+    /// <summary>
+    /// Rückmeldung wird im Fenster angeboten bzw. übernommen: nur bestätigte Buchungen. Reservierungen (Vormerkungen einer Raumbuchung,
+    /// noch nicht von der Raumadministration bestätigt) bleiben im Web, bis sie bestätigt sind.
+    /// </summary>
+    public static bool Angeboten(WebRueckmeldung m) => Typen.Contains(m.Typ) && !(m.Reserviert && m.Typ == WebRueckmeldungsTypen.Raumbuchung);
+
+    /// <summary>
+    /// Vertretungstext einer aus UntPlanWeb übernommenen Buchung: die Bemerkung aus dem Web mit dem Web-Benutzer in eckigen Klammern,
+    /// z. B. „[admin]: Neue Aktivität“. Ohne Bemerkung leer.
+    /// </summary>
+    public static string WebText(string? benutzer, string? bemerkung)
+    {
+        var b = (bemerkung ?? "").Trim();
+        if (b.Length == 0) return "";
+        return string.IsNullOrWhiteSpace(benutzer) ? b : $"[{benutzer.Trim()}]: {b}";
+    }
+
+    /// <summary>Bemerkung eines Vertretungstexts ohne vorangestellten Web-Benutzer („[admin]: Text“ → „Text“).</summary>
+    public static string OhneWebBenutzer(string? text)
+    {
+        var t = (text ?? "").Trim();
+        var m = System.Text.RegularExpressions.Regex.Match(t, @"^\[[^\[\]]*\]:\s*");
+        return m.Success ? t[m.Length..] : t;
+    }
+
+    /// <summary>
+    /// Vertretung aus einer Buchung in UntPlanWeb (Raumbuchung, Aktivität bzw. zusätzlicher Unterricht, Raumänderung): am Desktop nicht
+    /// änderbar, Änderungen erfolgen im Web. Ausgenommen sind Prüfungen (Aufsicht und Raum bleiben änderbar) und Zeilen, die durch eine
+    /// Absenz der Lehrkraft offen geworden sind (sie müssen vertreten werden können).
+    /// </summary>
+    public static bool AusWebGeschuetzt(Vertretung v) =>
+        !string.IsNullOrEmpty(v.WebId) && v.KlausurId is null && !v.Offen
+        && v.Art is VertretungsArt.Raumbuchung or VertretungsArt.Sondereinsatz or VertretungsArt.Raumvertretung;
+
+    /// <summary>Hinweis beim Versuch, eine geschützte Vertretung zu ändern, z. B. „… Vtr-Nr. 56 (20.4/2): 3c, BAU, D“.</summary>
+    public static string SchutzHinweis(Schuldatei d, Vertretung v)
+    {
+        var ix = new DatenIndex(d);
+        var teile = new[] { ix.KKlassen(v.KlassenIds), ix.KLehrer(v.VertreterId ?? v.LehrerId ?? 0), ix.KFach(v.VertretungsfachId ?? v.FachId ?? 0) }
+            .Where(x => !string.IsNullOrWhiteSpace(x));
+        return $"Vertretung aus UntPlanWeb, Änderung nicht möglich. Vtr-Nr. {v.Id} ({v.Datum.Day}.{v.Datum.Month}/{v.Stunde}): {string.Join(", ", teile)}";
+    }
 
     /// <summary>Löschmeldungen (Prüfung löschen, Buchung storniert) werden vor allen anderen Meldungen desselben Imports ausgeführt.</summary>
     public static bool IstLoeschung(WebRueckmeldung m) => m.Typ is WebRueckmeldungsTypen.KlausurLoeschen or WebRueckmeldungsTypen.BuchungStorno;
@@ -140,7 +194,7 @@ public static class StundenplanAenderungen
                                          && (raeume.Count == 0 || v.VertretungsraumId == raeume[0])
                                          && (lehrer is null || v.VertreterId == lehrer)
                                          && (klassenSet.Count == 0 || v.KlassenIds.ToHashSet().SetEquals(klassenSet))
-                                         && (titel.Length == 0 || string.IsNullOrWhiteSpace(v.Text) || TitelPasst(titel, v.Text) || TitelPasst(m.Titel, v.Text)))
+                                         && (titel.Length == 0 || string.IsNullOrWhiteSpace(v.Text) || TitelPasst(titel, OhneWebBenutzer(v.Text)) || TitelPasst(m.Titel, OhneWebBenutzer(v.Text))))
             .ToList();
     }
 
@@ -414,7 +468,7 @@ public static class StundenplanAenderungen
     public static List<StplAenderung> Analysieren(Schuldatei d, IEnumerable<WebRueckmeldung> rueckmeldungen, DateOnly von, DateOnly bis, bool erledigteAnzeigen)
     {
         var protokoll = d.Einstellungen.Portal.StplAenderungen.GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.Last());
-        var liste = rueckmeldungen.Where(m => Typen.Contains(m.Typ)).GroupBy(m => m.Id).Select(g => g.First()).ToList();
+        var liste = rueckmeldungen.Where(Angeboten).GroupBy(m => m.Id).Select(g => g.First()).ToList();
         if (erledigteAnzeigen) liste.AddRange(protokoll.Values.Where(p => liste.All(m => m.Id != p.Id)).Select(p => p.Meldung));
         var res = new List<StplAenderung>();
         foreach (var m in liste)
@@ -425,6 +479,7 @@ public static class StundenplanAenderungen
             if (p != null && !erledigteAnzeigen) continue;
             var z = Zeile(d, m, p?.Uebernommen);
             if (z.Datum < von || z.Datum > bis) continue;
+            if (p?.ImWebGeloescht == true) z = z with { Geloescht = true };
             res.Add(z);
         }
         return res.OrderBy(z => z.Datum).ThenBy(z => z.StundeVon).ThenBy(z => z.Id).ToList();
@@ -483,7 +538,94 @@ public static class StundenplanAenderungen
         var text = storno ? $"Buchung storniert: {titel}".TrimEnd(' ', ':')
             : art == StplAenderungsArt.Unterricht ? $"({m.Absender}) Raumänderung" : m.Typ == WebRueckmeldungsTypen.KlausurLoeschen ? $"Prüfung löschen: {titel}" : titel;
         var klf = string.Join(", ", klassen) + (string.IsNullOrWhiteSpace(fach) ? "" : " / " + fach);
-        return new StplAenderung(m, datum, von, bis, zeit, art, uid, zeile, klf, string.Join(", ", lehrerNamen), string.Join(", ", raeume), "", "", text, m.Absender, uebernommen, fehler);
+        return new StplAenderung(m, datum, von, bis, zeit, art, uid, zeile, klf, string.Join(", ", lehrerNamen), string.Join(", ", raeume), "", "", text, m.Absender, uebernommen, fehler)
+        {
+            Problem = fehler is null && uebernommen is null ? Problem(d, m, datum, von, bis, art, storno) : null,
+        };
+    }
+
+    /// <summary>
+    /// Probleme einer noch offenen Änderung (Spalte „Fehler“, verhindern das Übernehmen nicht): Stornierung ohne übernommene Buchung
+    /// („Keine korrespondierende Vertretung“), abwesende bzw. (bei einer Aktivität) schon unterrichtende Lehrkraft („Lehrkraft nicht verfügbar“).
+    /// </summary>
+    private static string? Problem(Schuldatei d, WebRueckmeldung m, DateOnly datum, int von, int bis, StplAenderungsArt art, bool storno)
+    {
+        if (storno) return HatGegenstueck(d, m) ? null : "Keine korrespondierende Vertretung";
+        if (m.Typ == WebRueckmeldungsTypen.KlausurLoeschen) return null;
+        var lehrer = new[] { m.Lehrer ?? "" }.Concat(m.WeitereLehrer).Select(l => Id(d, ElementTyp.Lehrer, l)).OfType<int>().Distinct().ToList();
+        if (lehrer.Count == 0) return null;
+        var tp = art == StplAenderungsArt.Aktivitaet ? Tagesplan.Berechnen(d, datum) : null;
+        var ix = new DatenIndex(d);
+        foreach (var l in lehrer)
+            for (var s = von; s <= bis; s++)
+            {
+                if (Absenzen.LehrerAbwesend(d, l, datum, s)) return $"Lehrkraft nicht verfügbar: {ix.KLehrer(l)} abwesend";
+                if (tp != null && tp.Stunde(s).Any(e => e.Findetstatt && e.LehrerIds.Contains(l) && e.Vertretung?.WebId != m.Id))
+                    return $"Lehrkraft nicht verfügbar: {ix.KLehrer(l)} unterrichtet in der {s}. Stunde";
+            }
+        return null;
+    }
+
+    /// <summary>Zur Stornierung gibt es eine übernommene Buchung (Vertretungszeile, zur Prüfung gewordene Buchung bzw. ältere Übernahme ohne Kennung).</summary>
+    public static bool HatGegenstueck(Schuldatei d, WebRueckmeldung m)
+    {
+        var bezug = BezugId(m);
+        if (!string.IsNullOrEmpty(bezug) && (d.Vertretungen.Any(v => v.KlausurId is null && v.WebId == bezug) || d.Klausuren.Any(k => k.Buchungen.Any(b => b.WebId == bezug))))
+            return true;
+        return BuchungSuchen(d, m).Count > 0;
+    }
+
+    /// <summary>
+    /// „Im Web löschen“: die markierten Änderungen gelten als in UntPlanWeb gelöscht (der Aufrufer löscht sie über die Schnittstelle auf
+    /// dem Server). Bereits übernommene Änderungen werden am Desktop rückgängig gemacht: alle daraus entstandenen Vertretungen und Entfälle
+    /// (Raumänderung, Aktivität bzw. zusätzlicher Unterricht, Raumbuchung, Prüfung samt Aufsichten) werden entfernt, zur Prüfung
+    /// gewordene frühere Buchungen kehren zurück. Die Änderungen werden als gelöscht vermerkt und nicht erneut angeboten.
+    /// Ergebnis: je Änderung ein Hinweis wie „Die Raumänderung B247 (18.10.2026) wurde im Web gelöscht.“
+    /// </summary>
+    public static List<string> ImWebLoeschen(Schuldatei d, IEnumerable<StplAenderung> liste, string benutzer = "")
+    {
+        var p = d.Einstellungen.Portal;
+        var tage = new HashSet<DateOnly>();
+        var res = new List<string>();
+        foreach (var a in liste.Where(a => !a.Geloescht).DistinctBy(a => a.Id))
+        {
+            var eintrag = p.StplAenderungen.LastOrDefault(e => e.Id == a.Id);
+            if (eintrag?.ImWebGeloescht == true) continue;
+            if (eintrag?.Uebernommen == true)
+            {
+                var m = a.Meldung;
+                if (m.Typ == WebRueckmeldungsTypen.Raumbuchung)
+                    BuchungStornieren(d, m with { Typ = WebRueckmeldungsTypen.BuchungStorno, BezugId = m.Id }, tage);
+                else if (m.Typ == WebRueckmeldungsTypen.Klausur)
+                    foreach (var k in d.Klausuren.Where(k => k.WebId == m.Id).ToList())
+                    {
+                        tage.Add(k.Datum);
+                        d.Klausuren.Remove(k);
+                        KlausurZeilenEntfernen(d, k);
+                    }
+            }
+            p.StplAenderungen.Add(new StplAenderungsEintrag { Id = a.Id, Uebernommen = false, ImWebGeloescht = true, Benutzer = benutzer, Meldung = a.Meldung });
+            res.Add(LoeschHinweis(a));
+        }
+        foreach (var t in tage) Vertretungen.Aktualisieren(d, t);
+        return res;
+    }
+
+    /// <summary>Hinweis nach „Im Web löschen“, z. B. „Die Raumänderung B247 (18.10.2026) wurde im Web gelöscht.“</summary>
+    public static string LoeschHinweis(StplAenderung a)
+    {
+        var titel = string.IsNullOrWhiteSpace(a.Meldung.Titel) ? null : a.Meldung.Titel.Trim();
+        var raeume = string.IsNullOrWhiteSpace(a.Raeume) ? "" : " " + a.Raeume;
+        var was = a.Meldung.Typ switch
+        {
+            WebRueckmeldungsTypen.BuchungStorno => $"Die Stornierung der Buchung{(titel is null ? raeume : $" „{titel}“")}",
+            WebRueckmeldungsTypen.KlausurLoeschen => $"Die Löschmeldung der Prüfung{(titel is null ? "" : $" „{titel}“")}",
+            WebRueckmeldungsTypen.Klausur => $"Die Prüfung „{titel ?? "Klausur"}“",
+            _ when a.Art == StplAenderungsArt.Unterricht => $"Die Raumänderung{raeume}",
+            _ when string.IsNullOrWhiteSpace(a.Meldung.Fach) && a.Meldung.Klassen.Count == 0 && string.IsNullOrWhiteSpace(a.Meldung.Lehrer) => $"Die Raumbuchung{raeume}",
+            _ => $"Die Aktivität{(titel is null ? "" : $" „{titel}“")}",
+        };
+        return $"{was} ({a.Datum:dd.MM.yyyy}) wurde im Web gelöscht.";
     }
 
     /// <summary>Änderungen ignorieren (werden vermerkt und nicht erneut angeboten).</summary>
@@ -510,6 +652,8 @@ public static class StundenplanAenderungen
         foreach (var alt in alle.OrderBy(a => IstLoeschung(a.Meldung) ? 0 : 1))
         {
             if (Erledigt(p.StplAenderungen, alt.Meldung) != null) continue;
+            // Reservierung (noch nicht bestätigte Raumbuchung): erst nach der Bestätigung übernehmen
+            if (!Angeboten(alt.Meldung)) { nein.Add((alt.Id, "Reservierung, noch nicht bestätigt")); continue; }
             var a = Zeile(d, alt.Meldung);
             if (a.Fehler != null) { nein.Add((a.Id, a.Fehler)); continue; }
             var m = a.Meldung;
@@ -587,7 +731,7 @@ public static class StundenplanAenderungen
                             {
                                 Id = d.NeueId(), Datum = a.Datum, Stunde = s, Art = VertretungsArt.Sondereinsatz, Quelle = VertretungsQuelle.Sondereinsatz, VertreterId = l,
                                 FachId = fach, VertretungsfachId = fach, KlassenIds = klassen, VertretungsraumId = raeume.Cast<int?>().FirstOrDefault(), ZusatzraumIds = raeume.Skip(1).ToList(),
-                                Text = a.Text, Bearbeitet = true, Benutzer = string.IsNullOrEmpty(benutzer) ? "UntPlanWeb " + m.Absender : benutzer, WebId = a.Id,
+                                Text = WebText(m.Absender, a.Text), Bearbeitet = true, Benutzer = string.IsNullOrEmpty(benutzer) ? "UntPlanWeb " + m.Absender : benutzer, WebId = a.Id,
                                 Mehrarbeit = l is int ll && !Vertretungen.HatBereitschaft(d, tp, ll, s),
                             });
                         }

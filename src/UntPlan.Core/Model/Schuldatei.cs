@@ -184,6 +184,8 @@ public sealed class StplAenderungsEintrag
     public string Id { get; set; } = "";
     /// <summary>true = übernommen, false = ignoriert.</summary>
     public bool Uebernommen { get; set; }
+    /// <summary>Mit „Im Web löschen“ in UntPlanWeb gelöscht (die daraus entstandenen Vertretungen sind entfernt); gilt als erledigt.</summary>
+    public bool ImWebGeloescht { get; set; }
     public DateTime Zeitpunkt { get; set; } = DateTime.Now;
     public string Benutzer { get; set; } = "";
     /// <summary>Die Rückmeldung selbst (für die Anzeige „Bereits durchgeführte/ignorierte Änderungen“).</summary>

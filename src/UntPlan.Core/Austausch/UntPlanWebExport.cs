@@ -378,6 +378,16 @@ public static class UntPlanWebExport
         r.EnsureSuccessStatusCode();
     }
 
+    /// <summary>„Im Web löschen“: Buchungen bzw. Rückmeldungen (Raumänderung, Prüfung) auf dem Server löschen. Ergebnis: Anzahl laut Server.</summary>
+    public static async Task<int> ImWebLoeschenAsync(PortalEinstellungen p, IEnumerable<string> ids, CancellationToken ct = default)
+    {
+        using var c = Client(p);
+        using var r = await c.PostAsJsonAsync(UntPlanWebSchema.Pfade.Loeschen(p.SchulId), ids.ToArray(), UntPlanWebSchema.Json, ct);
+        r.EnsureSuccessStatusCode();
+        var antwort = await r.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: ct);
+        return antwort.ValueKind == JsonValueKind.Object && antwort.TryGetProperty("geloescht", out var n) && n.TryGetInt32(out var x) ? x : 0;
+    }
+
     /// <summary>Im Klassenbuch erfasste Schüler-Fehlzeiten ab einem Datum abholen (Import „Studenten*“).</summary>
     public static async Task<List<WebFehlzeit>> FehlzeitenAsync(PortalEinstellungen p, DateOnly ab, DateOnly? bis = null, CancellationToken ct = default)
     {
@@ -523,6 +533,8 @@ public static class UntPlanWebExport
         {
             if (m.Typ == WebRueckmeldungsTypen.Anwesend) { anwesend.Add(m); continue; }
             if (!StundenplanAenderungen.Typen.Contains(m.Typ)) { rest.Add(m); continue; }
+            // Reservierung (noch nicht bestätigte Raumbuchung): bleibt im Web, bis sie bestätigt ist (nicht übernehmen, nicht quittieren)
+            if (!StundenplanAenderungen.Angeboten(m)) continue;
             // schon über den Dialog „Stundenplanänderungen“ übernommen bzw. ignoriert: nicht noch einmal anwenden
             if (StundenplanAenderungen.Erledigt(protokoll, m) is { } erledigt) { if (erledigt.Uebernommen) ok.Add(m.Id); else nein.Add(m.Id); continue; }
             if (m.Typ == WebRueckmeldungsTypen.BuchungStorno)
@@ -577,7 +589,8 @@ public static class UntPlanWebExport
                     {
                         Id = d.NeueId(), Datum = datum, Stunde = s, Art = VertretungsArt.Raumbuchung, Quelle = VertretungsQuelle.Manuell, Bearbeitet = true,
                         VertreterId = lehrer.FirstOrDefault() is int l and > 0 ? l : null, KlassenIds = klassen, VertretungsraumId = raeume[0], ZusatzraumIds = raeume.Skip(1).ToList(),
-                        Text = string.Join(" – ", new[] { m.Titel, m.Text }.Where(x => !string.IsNullOrWhiteSpace(x))), Benutzer = "UntPlanWeb " + m.Absender, WebId = m.Id,
+                        Text = StundenplanAenderungen.WebText(m.Absender, string.Join(" – ", new[] { m.Titel, m.Text }.Where(x => !string.IsNullOrWhiteSpace(x)))),
+                        Benutzer = "UntPlanWeb " + m.Absender, WebId = m.Id,
                     });
             }
             else // dieselbe Prüfung nicht doppelt anlegen, sondern aktualisieren; bestehende Buchungen werden zur Prüfung

@@ -477,6 +477,8 @@ public sealed class VertretungsPlanungsdialogFenster : MdiFenster
         }
         if (lz.Sondereinsatz is { } se)
         {
+            // Sondereinsatz aus einer Buchung in UntPlanWeb: Änderungen nur im Web
+            if (Core.Austausch.StundenplanAenderungen.AusWebGeschuetzt(se)) { Ui.Info(Core.Austausch.StundenplanAenderungen.SchutzHinweis(D, se), "UntPlan - Hinweis", this); LupeFuellen(); return; }
             var id = se.Id;
             Aendern("Sondereinsatz ändern", AenderungsArt.Vertretung, d =>
             {
@@ -534,6 +536,7 @@ public sealed class VertretungsPlanungsdialogFenster : MdiFenster
         }
         if (uid is null && e.Vertretung is { } se)
         {
+            if (Core.Austausch.StundenplanAenderungen.AusWebGeschuetzt(se)) { Ui.Info(Core.Austausch.StundenplanAenderungen.SchutzHinweis(D, se), "UntPlan - Hinweis", this); return; }
             if (!Ui.LoeschenBestaetigen(1, "Sondereinsatz", "Sondereinsätze")) return;
             Aendern("Sondereinsatz löschen", AenderungsArt.Vertretung, d => Verlegungsaufhebung.SondereinsaetzeLoeschen(d, new[] { se.Id }));
             Neuaufbau();
@@ -551,6 +554,8 @@ public sealed class VertretungsPlanungsdialogFenster : MdiFenster
     {
         if (daten.StartsWith("sondereinsatz:") && int.TryParse(daten[14..], out var vid))
         {
+            if (D.Vertretungen.FirstOrDefault(x => x.Id == vid) is { } wse && Core.Austausch.StundenplanAenderungen.AusWebGeschuetzt(wse))
+            { Ui.Info(Core.Austausch.StundenplanAenderungen.SchutzHinweis(D, wse), "UntPlan - Hinweis", this); return; }
             if (!Ui.LoeschenBestaetigen(1, "Sondereinsatz", "Sondereinsätze")) return;
             Aendern("Sondereinsatz löschen", AenderungsArt.Vertretung, d => Verlegungsaufhebung.SondereinsaetzeLoeschen(d, new[] { vid }));
             Neuaufbau();

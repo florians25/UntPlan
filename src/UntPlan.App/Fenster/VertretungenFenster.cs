@@ -322,6 +322,8 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
         {
             if (e.RowIndex >= 0 && e.ColumnIndex >= 0 && !_g.Columns[e.ColumnIndex].ReadOnly && _g.Rows[e.RowIndex].Tag is Vertretung { Fixiert: true, Id: not 0 } fv)
                 _status.Text = $"Vertretung {fv.Id} ist fixiert (X). Zum Ändern zuerst die Fixierung lösen.";
+            else if (e.RowIndex >= 0 && e.ColumnIndex >= 0 && !_g.Columns[e.ColumnIndex].ReadOnly && _g.Rows[e.RowIndex].Tag is Vertretung { Id: not 0 } wv && StundenplanAenderungen.AusWebGeschuetzt(wv))
+                _status.Text = StundenplanAenderungen.SchutzHinweis(D, wv);
         };
         _g.EditingControlShowing += EditorZeigen;
         Steuerelemente.SuchKombi.Aktivieren(_g, VertreterStil);
@@ -355,6 +357,12 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
             if (e.RowIndex < 0) return;
             // zusammengefasste Entfälle einer Veranstaltung: Doppelklick zeigt die Stunden einzeln (statt Vertretungsvorschlag)
             if (_g.Rows[e.RowIndex].Tag is Vertretung { Id: var id } && _vaSammel.Contains(id)) { _vaSammeln.Checked = false; return; }
+            // Vertretung aus UntPlanWeb: Änderungsversuch in einem sonst änderbaren Feld mit Hinweis beantworten
+            if (e.ColumnIndex >= 0 && !_g.Columns[e.ColumnIndex].ReadOnly && _g.Rows[e.RowIndex].Tag is Vertretung { Id: not 0 } wv && StundenplanAenderungen.AusWebGeschuetzt(wv))
+            {
+                WebHinweis(new[] { wv });
+                return;
+            }
             if (e.ColumnIndex < 0 || _g.Columns[e.ColumnIndex].ReadOnly) VorschlagOeffnen();
         };
         _g.KeyPress += TastenDruck;
@@ -1321,6 +1329,8 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
     private bool Bearbeitbar(Vertretung v, string spalte)
     {
         if (v.Id == 0 || v.Fixiert) return false;
+        // aus einer Buchung in UntPlanWeb: Änderungen nur im Web
+        if (StundenplanAenderungen.AusWebGeschuetzt(v)) return false;
         if (v.Art == VertretungsArt.Veranstaltung && spalte != "Vertreter" && spalte != "Text") return false;
         if (_vaSammel.Contains(v.Id) && spalte is not ("Text" or "Text2" or "Kz")) return false;
         return !(v.Art == VertretungsArt.Freisetzung && spalte is "Vertreter" or "NFach" or "NRaum");
@@ -1753,14 +1763,30 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
         liste.Where(x => x.Id != 0).SelectMany(x => _gruppen.TryGetValue(x.Id, out var g) ? g : new List<Vertretung> { x })
             .DistinctBy(x => x.Id).OrderBy(x => x.Datum).ThenBy(x => x.Stunde).ToList();
 
-    /// <summary>Markierte Vertretungen ohne Zeilen einer Veranstaltung und ohne fixierte Zeilen (für Entfall, +, Vertreter …).</summary>
+    /// <summary>
+    /// Markierte Vertretungen ohne Zeilen einer Veranstaltung, ohne fixierte Zeilen und ohne Vertretungen aus UntPlanWeb (für Entfall, +,
+    /// Vertreter …). Für Vertretungen aus UntPlanWeb erscheint ein Hinweis.
+    /// </summary>
     private List<Vertretung> Bearbeitbare(IReadOnlyCollection<int>? ids = null)
     {
         var alle = ids is null ? Aktuelle() : D.Vertretungen.Where(v => ids.Contains(v.Id)).OrderBy(x => x.Datum).ThenBy(x => x.Stunde).ToList();
         var fix = alle.Count(v => v.Fixiert);
         if (fix > 0) _status.Text = $"{fix} fixierte Vertretung(en) wurden nicht geändert.";
-        return alle.Where(v => !v.Fixiert && v.Art != VertretungsArt.Veranstaltung).ToList();
+        var liste = alle.Where(v => !v.Fixiert && v.Art != VertretungsArt.Veranstaltung).ToList();
+        return OhneWeb(liste);
     }
+
+    /// <summary>Vertretungen aus UntPlanWeb herausnehmen (am Desktop nicht änderbar) und dazu einen Hinweis zeigen.</summary>
+    private List<Vertretung> OhneWeb(List<Vertretung> liste)
+    {
+        var web = liste.Where(StundenplanAenderungen.AusWebGeschuetzt).ToList();
+        if (web.Count > 0) WebHinweis(web);
+        return liste.Except(web).ToList();
+    }
+
+    /// <summary>Hinweis „Vertretung aus UntPlanWeb, Änderung nicht möglich …“ (je Vertretung eine Zeile, höchstens zehn).</summary>
+    private void WebHinweis(IReadOnlyCollection<Vertretung> web) =>
+        Ui.Info(string.Join("\n", web.Take(10).Select(v => StundenplanAenderungen.SchutzHinweis(D, v))) + (web.Count > 10 ? $"\n… und {web.Count - 10} weitere" : ""), "UntPlan - Hinweis", this);
 
     private void Gewaehlt()
     {
@@ -2180,7 +2206,7 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
 
     private void Teilen()
     {
-        if (Aktuelle().FirstOrDefault() is not { } v) return;
+        if (OhneWeb(Aktuelle()).FirstOrDefault() is not { } v) return;
         var kl = Ui.Eingabe("Klassen der neuen Teilvertretung (Kurznamen, die übrigen bleiben in der bisherigen Zeile):", "Vertretung teilen", "");
         if (kl is null) return;
         var ids = kl.Split(new[] { ',', ' ', ';' }, StringSplitOptions.RemoveEmptyEntries).Select(n => D.Klassen.FirstOrDefault(k => k.Kurzname.Equals(n, StringComparison.OrdinalIgnoreCase))?.Id)
@@ -2198,13 +2224,13 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
 
     private void RaumZuordnen()
     {
-        if (Aktuelle().FirstOrDefault() is not { } v || v.Art == VertretungsArt.Pausenaufsicht) return;
+        if (OhneWeb(Aktuelle()).FirstOrDefault() is not { } v || v.Art == VertretungsArt.Pausenaufsicht) return;
         RaumZuordnenVertretungDialog.Zeigen(this, v);
     }
 
     private void AlsVormerkung()
     {
-        var liste = Aktuelle().Where(v => v.UnterrichtId.HasValue && v.Art != VertretungsArt.Vormerkung).ToList();
+        var liste = OhneWeb(Aktuelle()).Where(v => v.UnterrichtId.HasValue && v.Art != VertretungsArt.Vormerkung).ToList();
         if (liste.Count == 0) return;
         Ausfuehren("Als Vormerkung beiseitelegen", liste.Select(v => v.Id).ToList(), (d, v) => Vertretungen.AlsVormerkung(d, v, AppZustand.Benutzer));
     }
@@ -2257,7 +2283,7 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
     private void Loeschen()
     {
         // Vertretungen aus Absenzen/Veranstaltungen lassen sich nicht löschen (Entfall bzw. Absenz ändern)
-        var alle = Aktuelle();
+        var alle = OhneWeb(Aktuelle());
         var liste = alle.Where(v => !Vertretungen.IstAbgeleitet(v)).ToList();
         if (liste.Count == 0)
         {
