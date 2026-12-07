@@ -195,7 +195,7 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
             // wie im Vorbild (Kap. 3.2): Lehrer mit Lehrersymbol, Kurzname und Langname
             if (el is Lehrer l) return new Steuerelemente.ListenStil(Color.White, Color.Black, l.Langname.Length > 0 ? l.Langname : l.VollerName, Symbole.Get("unterricht", 16));
             return el is null ? null : new Steuerelemente.ListenStil(Color.White, Color.Black, el.Langname);
-        });
+        }, suchsymbol: true);
         // zu lange Texte wie im Original abgeschnitten, ohne „…“
         Ui.OhneAuslassungspunkte(_g);
         // Prüfung vor der Übernahme: ungültige Daten bzw. Stunden bleiben rot markiert in der Zelle stehen (Hinweis unter der Zelle,
