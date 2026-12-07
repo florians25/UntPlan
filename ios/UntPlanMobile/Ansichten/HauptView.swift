@@ -20,6 +20,14 @@ struct HauptView: View {
                     .id(zustand.kontoStand)
                     // Kontowechsel (Original): die bisherige Oberfläche samt Tab-Leiste dunkelt ab und nimmt keine
                     // Eingaben an; danach steht das neue Konto mit Ladekreis auf dunkler Fläche da
+                    // Nach der Anmeldung: „Daten aktualisieren“ deckt die Oberfläche ab, bis die Stammdaten geladen sind
+                    .overlay {
+                        if zustand.datenAktualisierung || Startsteuerung.ist("laden") {
+                            Datenaktualisierung()
+                                .transition(.opacity)
+                        }
+                    }
+                    .animation(.easeOut(duration: 0.25), value: zustand.datenAktualisierung)
                     .overlay {
                         if zustand.kontoWechselLaeuft {
                             Color.black.opacity(0.55)
@@ -125,6 +133,104 @@ struct Startbildschirm: View {
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Verbindung wird hergestellt …")
+    }
+}
+
+/// Ladebildschirm „Daten aktualisieren“ (nach der Anmeldung, solange die Stammdaten neu geladen werden). Nach der
+/// Vorlage (iPhone 402 × 874 pt) nachgemessen: Systemhintergrund, Marke oben mittig (Mitte bei 170 pt, 62 pt breit),
+/// darunter grauer Text 17 pt medium (Mitte bei 220 pt), mittig eine Uhr als Fortschritt (Kreis 76 pt, Kontur 2,5 pt,
+/// ein blattförmiger Zeiger, der sich dreht; Mitte bei 333 pt) und darunter der kleine Systemladekreis (Mitte bei 455 pt).
+/// Die Lagen sind Bruchteile der Bildschirmhöhe, damit der Aufbau auf anderen Geräten gleich wirkt.
+struct Datenaktualisierung: View {
+    /// Mitten in Bruchteilen der Bildschirmhöhe (Vorlage: 874 pt)
+    private static let lageMarke: CGFloat = 170 / 874
+    private static let lageText: CGFloat = 220 / 874
+    private static let lageUhr: CGFloat = 333 / 874
+    private static let lageLadekreis: CGFloat = 455 / 874
+    /// Marke wie im Startbildschirm (Rahmen 80 × 64 pt), auf 62 pt Breite verkleinert
+    private static let markeBreite: CGFloat = 62
+    private static let markeHoehe: CGFloat = 62 * Startbildschirm.hoehe / Startbildschirm.breite
+
+    var body: some View {
+        GeometryReader { geo in
+            let h = geo.size.height
+            let mitteX = geo.size.width / 2
+            ZStack {
+                Image("Startlogo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: Self.markeBreite, height: Self.markeHoehe)
+                    .position(x: mitteX, y: h * Self.lageMarke)
+                Text("Daten aktualisieren")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(Color(red: 0x8E / 255, green: 0x8E / 255, blue: 0x93 / 255))
+                    .position(x: mitteX, y: h * Self.lageText)
+                Ladeuhr()
+                    .frame(width: 76, height: 76)
+                    .position(x: mitteX, y: h * Self.lageUhr)
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .tint(Color(uiColor: .systemGray))
+                    .position(x: mitteX, y: h * Self.lageLadekreis)
+            }
+        }
+        .ignoresSafeArea()
+        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Daten aktualisieren")
+    }
+}
+
+/// Uhr als Fortschrittsanzeige: Kreis mit Kontur und ein einziger, spitz zulaufender Zeiger (blattförmig) von der Mitte
+/// aus, der sich gleichmäßig dreht (Ausgangslage nach rechts oben).
+struct Ladeuhr: View {
+    /// Sekunden je Umdrehung
+    var umlauf: Double = 1.6
+
+    var body: some View {
+        TimelineView(.animation) { kontext in
+            let t = kontext.date.timeIntervalSinceReferenceDate
+            let winkel = 45 + (t.truncatingRemainder(dividingBy: umlauf) / umlauf) * 360
+            GeometryReader { geo in
+                let d = min(geo.size.width, geo.size.height)
+                let kontur: CGFloat = 2.5
+                ZStack {
+                    Circle()
+                        .inset(by: kontur / 2)
+                        .stroke(Color.primary, lineWidth: kontur)
+                    Uhrzeiger()
+                        .fill(Color.primary)
+                        .frame(width: d * 0.2, height: d * 0.72)
+                        .rotationEffect(.degrees(winkel))
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
+            }
+        }
+    }
+}
+
+/// Blattförmiger Zeiger: Die untere Hälfte des Rahmens bleibt leer, die Spitze liegt oben in der Mitte, die Wurzel in der
+/// Rahmenmitte (Drehpunkt) – so dreht sich der Zeiger mit `rotationEffect` um den Mittelpunkt der Uhr.
+struct Uhrzeiger: Shape {
+    func path(in rect: CGRect) -> Path {
+        let mx = rect.midX
+        let wurzel = CGPoint(x: mx, y: rect.midY)
+        let spitze = CGPoint(x: mx, y: rect.minY)
+        let laenge = wurzel.y - spitze.y
+        let halbeBreite = rect.width / 2
+        // Breiteste Stelle bei etwa 40 % der Länge, zur Spitze schlank auslaufend
+        let hoeheBauch = wurzel.y - laenge * 0.4
+        var p = Path()
+        p.move(to: wurzel)
+        p.addCurve(to: spitze,
+                   control1: CGPoint(x: mx + halbeBreite, y: hoeheBauch + laenge * 0.1),
+                   control2: CGPoint(x: mx + halbeBreite * 0.35, y: spitze.y + laenge * 0.2))
+        p.addCurve(to: wurzel,
+                   control1: CGPoint(x: mx - halbeBreite * 0.35, y: spitze.y + laenge * 0.2),
+                   control2: CGPoint(x: mx - halbeBreite, y: hoeheBauch + laenge * 0.1))
+        p.closeSubpath()
+        return p
     }
 }
 

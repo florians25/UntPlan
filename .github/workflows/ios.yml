@@ -335,6 +335,8 @@ jobs:
           foto 26_Mitteilungen_mehrere $EL -uiAnsicht mitteilungen
           foto 27_Mitteilung_Detail $EL -uiAnsicht mitteilung
           foto 28_Schueler_Abwesend -uiLogin bec -uiPasswort Lehrer1234!x -uiDatum $MO -uiStunde 2 -uiAnsicht details -uiSeite schueler
+          # Ladebildschirm „Daten aktualisieren“ (bleibt mit -uiAnsicht laden stehen)
+          foto 29_Daten_aktualisieren $L -uiAnsicht laden
           ls -la fotos
 
       # Volle Auflösung (1206 × 2622, PNG wie aufgenommen) – für den Abgleich mit den Vorlagen im Maßstab 3 px/pt
