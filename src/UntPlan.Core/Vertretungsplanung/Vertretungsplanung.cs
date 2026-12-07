@@ -197,8 +197,11 @@ public static class Vertretungen
                 KlassenIds = KlassenDerZeile(r), RaumId = r.RaumId, Schuelergruppe = VeranstaltungsLogik.Schuelergruppe(r),
             };
             // Klausur: Unterricht der Klasse entfällt, Aufsicht hat eigenen Unterricht → offen
+            // Prüfung im eigenen Unterricht der Aufsicht (Parallelkurse bleiben): in einer Stunde der Prüfung ohne diesen Unterricht entfällt
+            // der Unterricht der Klassen (sonst stünde die Klasse zugleich in der Prüfung und im Unterricht einer anderen Lehrkraft)
             var klausur = klausuren.FirstOrDefault(k => r.Stunde >= k.StundeVon && r.Stunde <= Math.Max(k.StundeVon, k.StundeBis) &&
-                ((k.UnterrichtEntfaellt && k.KlassenIds.Intersect(r.KlassenIds).Any()) || k.UnterrichtId == u.Id));
+                (k.UnterrichtId == u.Id || (k.KlassenIds.Intersect(r.KlassenIds).Any()
+                    && (k.UnterrichtEntfaellt || (k.UnterrichtId is int ku && !regel.Any(x => x.Unterricht.Id == ku && x.Stunde == r.Stunde))))));
             if (klausur != null)
             {
                 // Die Lehrkraft des Unterrichts führt selbst Aufsicht: die Prüfung ersetzt den Unterricht – genau eine Zeile (Art Klausur)

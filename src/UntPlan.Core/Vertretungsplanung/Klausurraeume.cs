@@ -22,14 +22,18 @@ public static class Klausurraeume
         if (k.RaumIds.Count == 0) return res;
         var tp = Tagesplan.Berechnen(d, k.Datum);
         for (var s = k.StundeVon; s <= Math.Max(k.StundeVon, k.StundeBis); s++)
+        {
+            // Stunde der Prüfung ohne den Unterricht der Prüfung: der Unterricht der Klassen entfällt (siehe Vertretungen.Aktualisieren)
+            var ersetztKlassen = k.UnterrichtEntfaellt || (k.UnterrichtId is int pu && !tp.Stunde(s).Any(e => (e.Unterricht?.Id ?? e.Vertretung?.UnterrichtId) == pu));
             foreach (var e in tp.Stunde(s).Where(e => e.Findetstatt))
             {
                 if (e.Vertretung?.KlausurId == k.Id && e.Vertretung.Art == VertretungsArt.Klausur) continue;
                 var uid = e.Unterricht?.Id ?? e.Vertretung?.UnterrichtId;
                 if (k.UnterrichtId is int ku && uid == ku) continue;
-                if (k.UnterrichtEntfaellt && e.KlassenIds.Intersect(k.KlassenIds).Any()) continue;
+                if (ersetztKlassen && e.KlassenIds.Intersect(k.KlassenIds).Any()) continue;
                 foreach (var r in e.RaumIds.Where(k.RaumIds.Contains).Distinct()) res.Add(new KlausurraumBelegung(r, s, e));
             }
+        }
         return res;
     }
 
