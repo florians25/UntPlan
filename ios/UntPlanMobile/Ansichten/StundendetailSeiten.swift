@@ -48,7 +48,7 @@ final class Stundendaten: ObservableObject {
     static func vorladen(_ karten: [Karte], kollegium: Bool) async {
         let heute = Datumsformat.iso(Date())
         let morgen = Datumsformat.iso(Datumsformat.tage(1, nach: Date()))
-        let auswahl = karten.filter { $0.unterricht != nil && [heute, morgen].contains(String($0.datum.prefix(10))) }.prefix(16)
+        let auswahl = karten.filter { $0.klassenbuchUnterricht != nil && [heute, morgen].contains(String($0.datum.prefix(10))) }.prefix(16)
         guard !auswahl.isEmpty else { return }
         let liste = await MainActor.run { auswahl.map { fuer($0) } }
         await withTaskGroup(of: Void.self) { gruppe in
@@ -58,7 +58,7 @@ final class Stundendaten: ObservableObject {
 
     /// Daten einer Stunde – aus dem Zwischenspeicher, sonst neu.
     nonisolated static func fuer(_ karte: Karte) -> Stundendaten {
-        let schluessel = "\(karte.datum)|\(karte.von)|\(karte.bis)|\(karte.unterricht.map { String($0) } ?? "-")|\(karte.fach)|\(karte.istEntfall)" as NSString
+        let schluessel = "\(karte.datum)|\(karte.von)|\(karte.bis)|\(karte.klassenbuchUnterricht.map { String($0) } ?? "-")|\(karte.fach)|\(karte.istEntfall)" as NSString
         if let d = speicher.object(forKey: schluessel) { return d }
         let d = Stundendaten(karte: karte)
         speicher.setObject(d, forKey: schluessel)
@@ -179,7 +179,7 @@ final class Stundendaten: ObservableObject {
     /// Klassendienste und Klassenbucheinträge.
     func laden(kollegium: Bool) async {
         defer { geladen = true }
-        guard let u = karte.unterricht else { return }
+        guard let u = karte.klassenbuchUnterricht else { return }
         let api = self.api
         let datum = karte.datum
         let von = karte.von
@@ -247,7 +247,7 @@ final class Stundendaten: ObservableObject {
     }
 
     func hausaufgabenLaden() async {
-        guard let u = karte.unterricht else { return }
+        guard let u = karte.klassenbuchUnterricht else { return }
         if let h = try? await api.hausaufgabenDerStunde(datum: karte.datum, stunde: karte.von, bis: karte.bis, unterricht: u,
                                                          fach: karte.fach, klassen: klassen, einzelstunde: einzelstunde) {
             hausaufgaben = h
@@ -255,7 +255,7 @@ final class Stundendaten: ObservableObject {
     }
 
     func anwesenheitLaden() async {
-        guard let u = karte.unterricht else { return }
+        guard let u = karte.klassenbuchUnterricht else { return }
         if let a = try? await api.anwesenheit(datum: karte.datum, stunde: karte.von, unterricht: u, einzelstunde: einzelstunde) {
             anwesenheit = a
         }
@@ -277,7 +277,7 @@ final class Stundendaten: ObservableObject {
     /// Lehrstoff bzw. Notizen speichern (nil = unverändert lassen).
     func speichern(thema: String? = nil, lehrform: String? = nil, anmerkung: String? = nil,
                    notiz: String? = nil, notizSchueler: String? = nil, online: Bool? = nil, onlineLink: String? = nil) async throws {
-        guard let u = karte.unterricht else { return }
+        guard let u = karte.klassenbuchUnterricht else { return }
         let e = eintrag
         // Das alte Hausaufgabenfeld unverändert mitschicken, damit die Hausaufgabenliste nicht angeglichen wird
         let daten = KlassenbuchDaten(datum: karte.datum, stunde: karte.von, unterricht: u,
@@ -342,7 +342,7 @@ final class Stundendaten: ObservableObject {
 
     /// Neue Hausaufgabe; „erledigt“ nimmt der Server beim Anlegen nicht an – dann gleich danach setzen.
     func hausaufgabeAnlegen(text: String, faellig: Date?, bemerkung: String, erledigt: Bool = false) async throws {
-        guard let u = karte.unterricht else { return }
+        guard let u = karte.klassenbuchUnterricht else { return }
         let neu = try await api.hausaufgabeAnlegen(HausaufgabeNeuDaten(datum: karte.datum, stunde: karte.von, unterricht: u, text: text,
                                                                        faellig: faellig.map { Datumsformat.iso($0) }, bemerkung: bemerkung,
                                                                        einzelstunde: einzelstunde))
@@ -380,7 +380,7 @@ final class Stundendaten: ObservableObject {
 
     /// Wischgeste nach rechts: anwesend – die Abwesenheit in dieser Stunde wird entfernt.
     func anwesendSetzen(_ s: Schueler) async throws {
-        guard let u = karte.unterricht, fehlzeit(s) != nil else { return }
+        guard let u = karte.klassenbuchUnterricht, fehlzeit(s) != nil else { return }
         try await api.abwesenheitEntfernen(AbwesenheitEntfernenDaten(datum: karte.datum, stunde: karte.von, unterricht: u, schuelerIds: [s.id],
                                                                          einzelstunde: einzelstunde))
         await anwesenheitLaden()
@@ -412,7 +412,7 @@ final class Stundendaten: ObservableObject {
     /// minutengenau zur aktuellen Uhrzeit; aus der Stunde wird eine Verspätung von Stundenbeginn bis jetzt (Grund, Text, Status bleiben).
     @discardableResult
     func aufgestandenSetzen(_ s: Schueler) async throws -> AufgestandenAntwort? {
-        guard let u = karte.unterricht, fehlzeit(s) != nil else { return nil }
+        guard let u = karte.klassenbuchUnterricht, fehlzeit(s) != nil else { return nil }
         let antwort = try await api.aufgestanden(AbwesenheitEntfernenDaten(datum: karte.datum, stunde: karte.von, unterricht: u, schuelerIds: [s.id],
                                                                            einzelstunde: einzelstunde))
         await anwesenheitLaden()
@@ -421,7 +421,7 @@ final class Stundendaten: ObservableObject {
 
     /// Wischgeste nach links: abwesend für den ganzen Block (minutengenau von Beginn bis Ende).
     func abwesendSetzen(_ s: Schueler) async throws {
-        guard let u = karte.unterricht, fehlzeit(s) == nil else { return }
+        guard let u = karte.klassenbuchUnterricht, fehlzeit(s) == nil else { return }
         try await api.abwesenheitErfassen(AbwesenheitZeitraumDaten(
             schuelerIds: [s.id], von: Self.zeitpunkt(zeit(blockBeginn)), bis: Self.zeitpunkt(zeit(blockEnde)),
             grund: nil, text: nil, datum: karte.datum, stunde: karte.von, unterricht: u, einzelstunde: einzelstunde))
@@ -430,7 +430,7 @@ final class Stundendaten: ObservableObject {
 
     /// Abwesenheit erfassen bzw. ändern (Abwesenheitsdialog). `ersetzen`: Fehlzeit-IDs der bisherigen Abwesenheit.
     func abwesenheitSpeichern(_ s: Schueler, von: Date, bis: Date, grund: String, text: String, eltern: Bool, ersetzen: [Int]?) async throws {
-        guard let u = karte.unterricht else { return }
+        guard let u = karte.klassenbuchUnterricht else { return }
         try await api.abwesenheitErfassen(AbwesenheitZeitraumDaten(
             schuelerIds: [s.id], von: Self.zeitpunkt(von), bis: Self.zeitpunkt(bis),
             grund: grund, text: text, datum: karte.datum, stunde: karte.von, unterricht: u,
@@ -442,7 +442,7 @@ final class Stundendaten: ObservableObject {
     func abwesenheitLoeschen(_ s: Schueler, ids: [Int]?) async throws {
         if let ids, !ids.isEmpty, anwesenheit?.verwalten == true {
             try await api.abwesenheitenLoeschen(ids)
-        } else if let u = karte.unterricht {
+        } else if let u = karte.klassenbuchUnterricht {
             try await api.abwesenheitEntfernen(AbwesenheitEntfernenDaten(datum: karte.datum, stunde: karte.von, unterricht: u, schuelerIds: [s.id],
                                                                          einzelstunde: einzelstunde))
         }
@@ -451,7 +451,7 @@ final class Stundendaten: ObservableObject {
 
     /// Leiste „Abwesenheiten kontrollieren“: die erfassten Fehlzeiten unverändert speichern – die Stunde gilt als kontrolliert.
     func kontrolleBestaetigen() async throws {
-        guard let u = karte.unterricht, let liste = anwesenheit else { return }
+        guard let u = karte.klassenbuchUnterricht, let liste = anwesenheit else { return }
         let eintraege = liste.fehlzeiten.map { f -> AnwesenheitEintragDaten in
             let minutengenau = f.art != "fehlt" && !f.beginn.isEmpty && !f.ende.isEmpty
             return AnwesenheitEintragDaten(schuelerId: f.schuelerId, art: f.art, minuten: f.minuten,
@@ -611,7 +611,7 @@ struct NotizSeite: View {
     }
 
     /// Bearbeiten dürfen nur Lehrkräfte mit Schreibrecht; Schüler*innen sehen ihre Notizen nur lesend.
-    private var bearbeitbar: Bool { zustand.istKollegium && daten.darf && daten.karte.unterricht != nil }
+    private var bearbeitbar: Bool { zustand.istKollegium && daten.darf && daten.karte.klassenbuchUnterricht != nil }
 
     /// Notizen für Lehrkräfte sind für Schüler*innen und Eltern nie sichtbar.
     private var sichtbar: Bool { art != .lehrer || zustand.istKollegium }
@@ -663,7 +663,7 @@ struct NotizSeite: View {
         // Fokus beim Verlassen abgeben: die Tastatur schließt, das Blatt kehrt sicher in seine Größe zurück
         .onDisappear { fokus = false }
         .task {
-            guard art == .lehrstoff, bearbeitbar, let u = daten.karte.unterricht else { return }
+            guard art == .lehrstoff, bearbeitbar, let u = daten.karte.klassenbuchUnterricht else { return }
             let von = daten.einzelstunde ?? daten.karte.von
             let bis = daten.einzelstunde ?? daten.karte.bis
             if let liste = try? await daten.api.lehrstoffVorstunden(datum: daten.karte.datum, stunde: von, bis: bis, unterricht: u,

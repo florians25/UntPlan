@@ -285,7 +285,7 @@ struct StundenplanView: View {
             var geaendert = false
             for i in neu.karten.indices {
                 let k = neu.karten[i]
-                guard k.datum == n.datum, k.unterricht == n.unterricht, k.von <= n.bis, k.bis >= n.von else { continue }
+                guard k.datum == n.datum, k.klassenbuchUnterricht == n.unterricht, k.von <= n.bis, k.bis >= n.von else { continue }
                 if let s = n.schueler { neu.karten[i].notizSchueler = s }
                 if let l = n.lehrer { neu.karten[i].notizLehrer = l }
                 geaendert = true

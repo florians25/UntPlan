@@ -413,7 +413,7 @@ public class KartenSprint27Tests
         Assert.Contains("Lehrstoff aus Vorwochen", sd);
         Assert.Contains("data-ad-anhaengen=", sd);
         Assert.Contains("data-ad-kopie=", sd);
-        Assert.Contains("/api/app/klassenbuch/lehrstoff/vorstunden?datum=${k.datum}&stunde=${bereich().von}&unterricht=${k.unterricht}${einzigeLehrkraft()}", sd);
+        Assert.Contains("/api/app/klassenbuch/lehrstoff/vorstunden?datum=${k.datum}&stunde=${bereich().von}&unterricht=${kbU()}${einzigeLehrkraft()}", sd);
         Assert.Contains("}, 600);   // etwas breiter", sd);
         Assert.Contains(".ad-liste.ad-vorwochen .ad-vw-knopf", Datei("css", "karten.css"));
     }

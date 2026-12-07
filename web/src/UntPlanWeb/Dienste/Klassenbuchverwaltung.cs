@@ -130,11 +130,13 @@ public sealed partial class Klassenbuchverwaltung
             var iso = Plandienst.Iso(d);
             var tag = eintraege.Where(e => e.Datum == iso).ToList();
             foreach (var l in lehrer)
-                foreach (var k in _plan.Karten(s, d, Elementtyp.Lehrer, l).Where(k => k.Unterricht.HasValue && k.Status is "regulaer" or "geaendert" or "klausur" or "offen"))
+                // auch zusätzliche Unterrichtsstunden und Veranstaltungen mit Klassenbuch (Stunden ohne Unterricht, Karte.KlassenbuchSchluessel)
+                foreach (var k in _kb.KartenMitZusatz(s, d, Elementtyp.Lehrer, l).Where(k => k.KlassenbuchUnterricht.HasValue
+                             && (k.Status is "regulaer" or "geaendert" or "klausur" or "offen" || k.KlassenbuchSchluessel.HasValue)))
                 {
                     if (d == heute && string.CompareOrdinal(k.Ende, jetzt) > 0) continue;
                     if (klasse is not null && !k.Klassen.Any(x => Ci.Equals(x.K, klasse))) continue;
-                    var imBlock = tag.Where(e => e.Unterricht == k.Unterricht && e.Stunde >= k.Von && e.Stunde <= k.Bis).ToList();
+                    var imBlock = tag.Where(e => e.Unterricht == k.KlassenbuchUnterricht && e.Stunde >= k.Von && e.Stunde <= k.Bis).ToList();
                     var zur = imBlock.Where(e => e.Einzelstunde is null).ToList();
                     // Lehrstoff: Eintrag des ganzen Blocks oder für jede Stunde des Blocks ein eigener (je Stunde einzeln gezählt)
                     bool Eigen(Klassenbucheintrag e, List<Klassenbucheintrag> gruppe) => e.Thema.Length > 0 && (Ci.Equals(e.Lehrer, l) || gruppe.All(z => !Ci.Equals(z.Lehrer, l)));
@@ -142,9 +144,10 @@ public sealed partial class Klassenbuchverwaltung
                     var lehrstoff = zur.Any(e => Eigen(e, zur))
                         || (k.Von < k.Bis && Enumerable.Range(k.Von, k.Bis - k.Von + 1).All(n => einzeln.Where(e => e.Stunde == n).ToList() is var g && g.Any(e => Eigen(e, g))));
                     res.Add(new Stundenzeile(l, k.Klassen.Select(x => x.K).Where(x => x.Length > 0).ToList(), k.Fach, k.FachName, k.Farbe, iso, k.Von, k.Bis, k.Beginn, k.Ende,
-                        k.Status == "geaendert" ? (k.Art.Length > 0 ? k.Art : "Vertretung") : k.Status == "klausur" ? "Prüfung" : "",
+                        k.Status == "geaendert" ? (k.Art.Length > 0 ? k.Art : "Vertretung") : k.Status == "klausur" ? "Prüfung"
+                            : k.Status == "veranstaltung" ? "Veranstaltung" : k.Status == "buchung" ? "Zusätzlicher Unterricht" : "",
                         k.Status, k.Raeume.Select(x => x.K).Where(x => x.Length > 0).ToList(),
-                        zur.Any(e => e.Anwesenheit != null), lehrstoff, k.Unterricht!.Value));
+                        zur.Any(e => e.Anwesenheit != null), lehrstoff, k.KlassenbuchUnterricht!.Value));
                 }
         }
         return res.OrderBy(x => x.Datum).ThenBy(x => x.Von).ThenBy(x => x.Lehrer, De).ToList();

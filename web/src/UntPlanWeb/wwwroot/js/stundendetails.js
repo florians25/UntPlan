@@ -136,8 +136,13 @@ export function karteDialog(karte, kontext = {}) {
   const istEntfall = () => k.status === 'entfall' || (k.status === 'abwesend' && kontext.typ !== 'lehrer' && (kontext.typ === 'raum' || !(k.lehrerAbwesend || k.klasseAbwesend)));
   // Reiter „Klassenbuch“ nur für Lehrkräfte dieses Unterrichts (bzw. Administration); bei Entfall oder fremdem Unterricht stattdessen
   // „Details“ und „Schüler*innen“ (Schülerliste) wie in der Vorlage
-  const mitKlassenbuch = () => kollegium && k.unterricht && !['entfall', 'abwesend', 'vorgemerkt', 'buchung', 'veranstaltung'].includes(k.status) && !!daten?.darf;
-  const mitSchuelerliste = () => kollegium && k.unterricht && !['vorgemerkt', 'buchung', 'veranstaltung'].includes(k.status) && !mitKlassenbuch();
+  // Unterricht, unter dem das Klassenbuch geführt wird: der Unterricht der Stunde bzw. bei zusätzlichen Unterrichtsstunden und
+  // Veranstaltungen mit Klassen und Lehrkraft (ohne Unterricht) der Klassenbuch-Schlüssel des Servers
+  const kbU = () => k.unterricht ?? k.klassenbuchSchluessel ?? null;
+  /** Stunde mit Klassenbuch (Lehrstoff, Anwesenheitskontrolle, Hausaufgaben, Notizen). */
+  const imKlassenbuch = () => k.klassenbuchSchluessel ? k.status !== 'vorgemerkt' : !!k.unterricht && !['vorgemerkt', 'buchung', 'veranstaltung'].includes(k.status);
+  const mitKlassenbuch = () => kollegium && imKlassenbuch() && !['entfall', 'abwesend'].includes(k.status) && !!daten?.darf;
+  const mitSchuelerliste = () => kollegium && imKlassenbuch() && !mitKlassenbuch();
   // Prüfung auch in Vertretungs- und Zusatzstunden (ohne eigenen Unterricht), nur nicht in entfallenen Stunden oder Veranstaltungen
   const darfPruefung = () => kollegium && kuerzel(k.klassen).length && k.datum >= heuteIso() && !['entfall', 'abwesend', 'veranstaltung', 'vorgemerkt'].includes(k.status);
   const darfRaum = () => darfPruefung() && k.unterricht && (daten?.darf || ich.admin);
@@ -146,7 +151,7 @@ export function karteDialog(karte, kontext = {}) {
   const klassenListe = () => [...new Set([...kuerzel(k.klassen), ...kuerzel((k.mitklassen || []).filter(w => w.k))])];
   // gekoppelte Karten mit unterschiedlichen Fächern teilen sich den Unterricht: Klassenbuch der Lehrkraft dieser Karte
   /** Block mit mehreren Stunden (Auswahl „Ganzer Block“ / Einzelstunde oben rechts). */
-  const istBlock = () => !!k.unterricht && k.bis > k.von && !['vorgemerkt', 'buchung', 'veranstaltung'].includes(k.status);
+  const istBlock = () => imKlassenbuch() && k.bis > k.von;
   /** Abfrage- bzw. Body-Zusatz für die gewählte Einzelstunde. */
   const ep = () => einzel ? `&einzelstunde=${einzel}` : '';
   const eb = () => einzel ? { einzelstunde: einzel } : {};
@@ -164,11 +169,11 @@ export function karteDialog(karte, kontext = {}) {
   async function laden() {
     daten = { eintrag: null, blockEintrag: null, einzelstunden: [], einzelEintraege: [], darf: false, anwesenheit: null, vermerke: [], arten: [], befreit: new Set(), hausaufgaben: { liste: [], faellig: [], darf: false }, dienste: [], gruende: [] };
     if (!zeiten.length) try { zeiten = (await kontext.elemente?.())?.stunden ?? []; } catch { /* ohne Zeiten */ }
-    if (!k.unterricht || ['vorgemerkt', 'buchung', 'veranstaltung'].includes(k.status)) return;
+    if (!imKlassenbuch()) return;
     const kl = klassenListe();
     const [st, hw] = await Promise.all([
-      holen(`/api/app/klassenbuch/stunde?datum=${k.datum}&stunde=${k.von}&unterricht=${k.unterricht}${einzigeLehrkraft()}${ep()}`).catch(() => null),
-      holen(`/api/app/klassenbuch/hausaufgabenliste?datum=${k.datum}&stunde=${k.von}&bis=${k.bis}&unterricht=${k.unterricht}&fach=${encodeURIComponent(k.fach || '')}&klassen=${encodeURIComponent(kl.join(','))}${ep()}`).catch(() => null),
+      holen(`/api/app/klassenbuch/stunde?datum=${k.datum}&stunde=${k.von}&unterricht=${kbU()}${einzigeLehrkraft()}${ep()}`).catch(() => null),
+      holen(`/api/app/klassenbuch/hausaufgabenliste?datum=${k.datum}&stunde=${k.von}&bis=${k.bis}&unterricht=${kbU()}&fach=${encodeURIComponent(k.fach || '')}&klassen=${encodeURIComponent(kl.join(','))}${ep()}`).catch(() => null),
     ]);
     if (st) {
       daten.eintrag = st.eintrag; daten.darf = st.darf;
@@ -179,7 +184,7 @@ export function karteDialog(karte, kontext = {}) {
     if (kollegium) pruefungsartenLaden();
     if (mitKlassenbuch()) {
       const [anw, verm, dienste, gruende, befreit] = await Promise.all([
-        holen(`/api/app/klassenbuch/anwesenheit?datum=${k.datum}&stunde=${k.von}&unterricht=${k.unterricht}${ep()}`).catch(() => null),
+        holen(`/api/app/klassenbuch/anwesenheit?datum=${k.datum}&stunde=${k.von}&unterricht=${kbU()}${ep()}`).catch(() => null),
         Promise.all(kl.map(x => holen(`/api/app/klassenbuch/vermerke?klasse=${encodeURIComponent(x)}&von=${plusTage(k.datum, -365)}&bis=${k.datum}`).catch(() => null))),
         Promise.all(kl.map(x => holen(`/api/app/klassendienste?klasse=${encodeURIComponent(x)}&von=${k.datum}&bis=${k.datum}`).catch(() => null))),
         holen('/api/app/abwesenheitsgruende?art=abwesenheit').catch(() => []),
@@ -509,7 +514,7 @@ export function karteDialog(karte, kontext = {}) {
 
   /** Hausaufgabe als ruhige Zeile; Klick öffnet das Detailfenster (Bearbeiten/Löschen/Erledigt für die Lehrkraft). */
   function hausaufgabeZeile(h) {
-    const ebene = istBlock() && h.unterricht === k.unterricht && h.datum === k.datum
+    const ebene = istBlock() && h.unterricht === kbU() && h.datum === k.datum
       ? (h.einzelstunde && !einzel ? `<span class="sd-ebene-marke">${h.einzelstunde}. Stunde</span>` : !h.einzelstunde && einzel ? '<span class="sd-ebene-marke">Ganzer Block</span>' : '') : '';
     return `<button type="button" class="kb-hw klickbar ${h.erledigt ? 'erledigt' : ''}" data-hw-details="${h.id}" title="Details anzeigen">${ebene}${h.faellig ? `<span class="faellig">bis ${datumDe(h.faellig)}</span>` : ''}<span class="text">${e(h.text)}</span>${h.bemerkung ? `<small>${e(h.bemerkung)}</small>` : ''}
       ${h.erledigt ? '<i class="bi bi-check-circle-fill kb-hw-ok" title="Erledigt" aria-label="Erledigt"></i>' : ''}<i class="bi bi-chevron-right kb-hw-pfeil" aria-hidden="true"></i></button>`;
@@ -579,7 +584,7 @@ export function karteDialog(karte, kontext = {}) {
     const reihe = (ic, titel, inhalt) => `<div class="sd-detail">${ic}<div class="flex-grow-1"><div class="sd-detail-titel">${titel}</div>${inhalt}</div></div>`;
     const datei = maskeIcon('klassenbuch/common-file-text.svg');
     const teile = [];
-    const unterricht = k.unterricht && !['vorgemerkt', 'buchung', 'veranstaltung'].includes(k.status);
+    const unterricht = imKlassenbuch();
     // wie im Original (Vorlage 325) auch bei entfallenen Stunden: „Findet online statt“ ganz oben
     if (unterricht) teile.push(onlineHtml(ein));
     // Raumbuchung (Räume mit Ersetzen/Löschen/„+“) nur in eigenen Stunden bzw. für die Administration in allen Stunden
@@ -707,7 +712,7 @@ export function karteDialog(karte, kontext = {}) {
   async function anwesenheitSpeichern(neu) {
     const eintraege = [...neu].map(([schuelerId, f]) => ({ schuelerId, art: f.art, minuten: f.minuten || 5, bemerkung: f.bemerkung ?? '', grund: f.grund ?? '', restTag: f.restTag ?? null, von: f.von ?? null, bis: f.bis ?? null }));
     try {
-      await senden('/api/app/klassenbuch/anwesenheit', { datum: k.datum, stunde: k.von, unterricht: k.unterricht, eintraege, ...eb() }, 'PUT');
+      await senden('/api/app/klassenbuch/anwesenheit', { datum: k.datum, stunde: k.von, unterricht: kbU(), eintraege, ...eb() }, 'PUT');
       await anwesenheitNeu();
       geaendert = true;
     } catch (err) { toast(err.message, true); }
@@ -715,7 +720,7 @@ export function karteDialog(karte, kontext = {}) {
   }
 
   async function anwesenheitNeu() {
-    daten.anwesenheit = await holen(`/api/app/klassenbuch/anwesenheit?datum=${k.datum}&stunde=${k.von}&unterricht=${k.unterricht}${ep()}`);
+    daten.anwesenheit = await holen(`/api/app/klassenbuch/anwesenheit?datum=${k.datum}&stunde=${k.von}&unterricht=${kbU()}${ep()}`);
   }
 
   // bisherige Abwesenheiten der Stunde mit ihrem minutengenauen Fenster (bleiben beim Speichern anderer Schüler*innen erhalten)
@@ -726,7 +731,7 @@ export function karteDialog(karte, kontext = {}) {
     const neu = { thema: alt.thema ?? '', hausaufgabe: alt.hausaufgabe ?? '', faellig: alt.faellig ?? null, notiz: alt.notiz ?? '', notizSchueler: alt.notizSchueler ?? '', ...aenderung };
     try {
       const lk = kuerzel(k.lehrer);
-      daten.eintrag = await senden('/api/app/klassenbuch/stunde', { datum: k.datum, stunde: k.von, unterricht: k.unterricht, ...neu, faellig: neu.faellig || null, lehrer: lk.length === 1 ? lk[0] : null, ...eb() }, 'PUT');
+      daten.eintrag = await senden('/api/app/klassenbuch/stunde', { datum: k.datum, stunde: k.von, unterricht: kbU(), ...neu, faellig: neu.faellig || null, lehrer: lk.length === 1 ? lk[0] : null, ...eb() }, 'PUT');
       if (einzel) daten.einzelstunden = (daten.einzelstunden ?? []).map(z => z.stunde === einzel ? { ...z, eintrag: true } : z);
       else daten.blockEintrag = daten.eintrag;
       geaendert = true;
@@ -736,13 +741,13 @@ export function karteDialog(karte, kontext = {}) {
   }
 
   async function hausaufgabenNeu() {
-    daten.hausaufgaben = await holen(`/api/app/klassenbuch/hausaufgabenliste?datum=${k.datum}&stunde=${k.von}&bis=${k.bis}&unterricht=${k.unterricht}&fach=${encodeURIComponent(k.fach || '')}&klassen=${encodeURIComponent(klassenListe().join(','))}${ep()}`);
+    daten.hausaufgaben = await holen(`/api/app/klassenbuch/hausaufgabenliste?datum=${k.datum}&stunde=${k.von}&bis=${k.bis}&unterricht=${kbU()}&fach=${encodeURIComponent(k.fach || '')}&klassen=${encodeURIComponent(klassenListe().join(','))}${ep()}`);
     geaendert = true;
   }
 
   async function verlaengern(ids, bis) {
     try {
-      await senden('/api/app/klassenbuch/abwesenheit/verlaengern', { datum: k.datum, stunde: k.von, unterricht: k.unterricht, schuelerIds: ids, bis, ...eb() });
+      await senden('/api/app/klassenbuch/abwesenheit/verlaengern', { datum: k.datum, stunde: k.von, unterricht: kbU(), schuelerIds: ids, bis, ...eb() });
       await anwesenheitNeu();
       abwAuswahl.clear();
       geaendert = true;
@@ -801,7 +806,7 @@ export function karteDialog(karte, kontext = {}) {
       reiter = b.dataset.reiter; offen = null;
       if (reiter === 'schueler' && !daten.schuelerliste) {
         zeichnen();
-        try { daten.schuelerliste = await holen(`/api/app/klassenbuch/schuelerliste?datum=${k.datum}&stunde=${k.von}&unterricht=${k.unterricht}`); }
+        try { daten.schuelerliste = await holen(`/api/app/klassenbuch/schuelerliste?datum=${k.datum}&stunde=${k.von}&unterricht=${kbU()}`); }
         catch (err) { daten.schuelerliste = { fehler: err.message, schueler: [], lehrer: [], klassen: [] }; }
       }
       zeichnen();
@@ -831,11 +836,11 @@ export function karteDialog(karte, kontext = {}) {
       await laden();
       if (reiter === 'klassenbuch' && !mitKlassenbuch()) reiter = 'details';
       if (reiter === 'schueler' && !mitSchuelerliste()) reiter = 'details';
-      if (reiter === 'schueler') daten.schuelerliste = await holen(`/api/app/klassenbuch/schuelerliste?datum=${k.datum}&stunde=${k.von}&unterricht=${k.unterricht}`).catch(err => ({ fehler: err.message, schueler: [], lehrer: [], klassen: [] }));
+      if (reiter === 'schueler') daten.schuelerliste = await holen(`/api/app/klassenbuch/schuelerliste?datum=${k.datum}&stunde=${k.von}&unterricht=${kbU()}`).catch(err => ({ fehler: err.message, schueler: [], lehrer: [], klassen: [] }));
       zeichnen();
     });
     q('[data-pruefung]')?.addEventListener('click', async () => {
-      if (!daten.anwesenheit && k.unterricht) daten.anwesenheit = await holen(`/api/app/klassenbuch/anwesenheit?datum=${k.datum}&stunde=${k.von}&unterricht=${k.unterricht}${ep()}`).catch(() => null);
+      if (!daten.anwesenheit && kbU()) daten.anwesenheit = await holen(`/api/app/klassenbuch/anwesenheit?datum=${k.datum}&stunde=${k.von}&unterricht=${kbU()}${ep()}`).catch(() => null);
       klausurDialog();
     });
     // Prüfung löschen bzw. editieren (noch nicht übernommene werden zurückgezogen, übernommene gehen als Rückmeldung an UntPlan)
@@ -944,7 +949,7 @@ export function karteDialog(karte, kontext = {}) {
       ev.stopPropagation();
       b.disabled = true;
       try {
-        const r = await senden('/api/app/klassenbuch/abwesenheit/aufgestanden', { datum: k.datum, stunde: k.von, unterricht: k.unterricht, schuelerIds: [Number(b.dataset.aufgestanden)], ...eb() });
+        const r = await senden('/api/app/klassenbuch/abwesenheit/aufgestanden', { datum: k.datum, stunde: k.von, unterricht: kbU(), schuelerIds: [Number(b.dataset.aufgestanden)], ...eb() });
         await anwesenheitNeu();
         geaendert = true;
         toast(`${schuelerName(Number(b.dataset.aufgestanden))}: anwesend ab ${r.ankunft} (verspätet ${r.minuten} min)`);
@@ -1033,7 +1038,7 @@ export function karteDialog(karte, kontext = {}) {
     q('[data-dienste-link]')?.addEventListener('click', ev => { ev.preventDefault(); const z = ev.currentTarget.getAttribute('href'); modal.hide(); setTimeout(() => kontext.navigieren ? kontext.navigieren(z) : (location.hash = z)); });
     // Hausaufgaben: Anlegen im Fenster, Klick auf eine Hausaufgabe öffnet die Details
     const hwNeuGeladen = async () => { try { await hausaufgabenNeu(); } catch (err) { toast(err.message, true); } zeichnen(); };
-    q('[data-hw-neu]')?.addEventListener('click', () => hausaufgabeFormular({ stunde: { datum: k.datum, von: k.von, unterricht: k.unterricht, fach: k.fach, klassen: klassenListe(), einzelstunde: einzel }, geaendert: hwNeuGeladen }));
+    q('[data-hw-neu]')?.addEventListener('click', () => hausaufgabeFormular({ stunde: { datum: k.datum, von: k.von, unterricht: kbU(), fach: k.fach, klassen: klassenListe(), einzelstunde: einzel }, geaendert: hwNeuGeladen }));
     alle('[data-hw-details]', b => b.onclick = () => {
       const id = Number(b.dataset.hwDetails);
       const eigen = daten.hausaufgaben.liste.find(x => x.id === id);
@@ -1099,7 +1104,7 @@ export function karteDialog(karte, kontext = {}) {
     };
     q('[data-online]')?.addEventListener('change', async ev => {
       try {
-        await senden('/api/app/klassenbuch/online', { datum: k.datum, stunde: k.von, unterricht: k.unterricht, online: ev.target.checked, ...eb() }, 'PUT');
+        await senden('/api/app/klassenbuch/online', { datum: k.datum, stunde: k.von, unterricht: kbU(), online: ev.target.checked, ...eb() }, 'PUT');
         onlineMerken(ev.target.checked);
         toast(ev.target.checked ? 'Die Stunde findet online statt.' : 'Die Stunde findet im Raum statt.');
         zeichnen();
@@ -1137,7 +1142,7 @@ export function karteDialog(karte, kontext = {}) {
       box.querySelector('[data-online-fehler]')?.classList.toggle('d-none', gueltig);
       if (!gueltig) return false;
       try {
-        await senden('/api/app/klassenbuch/online', { datum: k.datum, stunde: k.von, unterricht: k.unterricht, online: true, onlineLink: link, ...eb() }, 'PUT');
+        await senden('/api/app/klassenbuch/online', { datum: k.datum, stunde: k.von, unterricht: kbU(), online: true, onlineLink: link, ...eb() }, 'PUT');
         onlineMerken(true, link);
         toast(link ? 'Link zum Online-Unterricht gespeichert.' : 'Link zum Online-Unterricht entfernt.');
         return true;
@@ -1312,7 +1317,7 @@ export function karteDialog(karte, kontext = {}) {
   async function lehrstoffDialog() {
     const ein = daten.eintrag ?? {};
     let vorstunden = [];
-    try { vorstunden = await holen(`/api/app/klassenbuch/lehrstoff/vorstunden?datum=${k.datum}&stunde=${bereich().von}&unterricht=${k.unterricht}${einzigeLehrkraft()}`); } catch { /* ohne Vorstunden */ }
+    try { vorstunden = await holen(`/api/app/klassenbuch/lehrstoff/vorstunden?datum=${k.datum}&stunde=${bereich().von}&unterricht=${kbU()}${einzigeLehrkraft()}`); } catch { /* ohne Vorstunden */ }
     const wt = iso => WT_KURZ[(new Date(iso + 'T12:00').getDay() + 6) % 7];
     const b = bereich();
     altDialog('Lehrstoff', `${kopfDl(`<dt>Datum</dt><dd>${datumDe(k.datum)} ${e(b.beginn || '')}${b.ende ? ' - ' + e(b.ende) : ''}${istBlock() ? ` (${einzel ? `nur ${einzel}. Stunde` : `ganzer Block ${k.von}.–${k.bis}. Stunde`})` : ''}</dd>`)}
@@ -1345,7 +1350,7 @@ export function karteDialog(karte, kontext = {}) {
 
   async function abwesenheitEntfernen(ids) {
     try {
-      await senden('/api/app/klassenbuch/abwesenheit/loeschen', { datum: k.datum, stunde: k.von, unterricht: k.unterricht, schuelerIds: ids, ...eb() });
+      await senden('/api/app/klassenbuch/abwesenheit/loeschen', { datum: k.datum, stunde: k.von, unterricht: kbU(), schuelerIds: ids, ...eb() });
       await anwesenheitNeu();
       geaendert = true;
     } catch (err) { toast(err.message, true); }
@@ -1466,7 +1471,7 @@ export function karteDialog(karte, kontext = {}) {
           await senden('/api/app/klassenbuch/abwesenheit', {
             schuelerIds: ids, von: `${q('[data-ab-vd]').value}T${q('[data-ab-vz]').value}`, bis: `${q('[data-ab-bd]').value}T${q('[data-ab-bz]').value}`,
             grund: q('[data-ab-grund]').value, text: q('[data-ab-text]').value, status: verwalten ? o.querySelector('[name=ab-status]:checked')?.value ?? 'offen' : null,
-            datum: k.datum, stunde: k.von, unterricht: k.unterricht, ganztaegig: q('[data-ab-ganz]').checked || null, ...eb(),
+            datum: k.datum, stunde: k.von, unterricht: kbU(), ganztaegig: q('[data-ab-ganz]').checked || null, ...eb(),
           });
           auswahl.clear();
           zu();
@@ -1479,7 +1484,7 @@ export function karteDialog(karte, kontext = {}) {
       q('[data-ab-loeschen]')?.addEventListener('click', () => { zu(); abwesenheitEntfernen(ids); });
       if (f && verwalten) o.querySelectorAll('[name=ab-status]').forEach(r => r.onchange = async () => {
         try {
-          await senden('/api/app/klassenbuch/abwesenheit/status', { datum: k.datum, stunde: k.von, unterricht: k.unterricht, schuelerIds: ids, status: r.value, ...eb() });
+          await senden('/api/app/klassenbuch/abwesenheit/status', { datum: k.datum, stunde: k.von, unterricht: kbU(), schuelerIds: ids, status: r.value, ...eb() });
           geaendert = true;
           toast({ entschuldigt: 'Als entschuldigt markiert.', unentschuldigt: 'Als nicht entschuldigt markiert.', offen: 'Status auf offen gesetzt.' }[r.value]);
           await anwesenheitNeu();

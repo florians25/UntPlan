@@ -117,12 +117,12 @@ public static class ErweiterungApi
                     for (var n = k.Von; n <= k.Bis; n++)
                     {
                         var z = s.Paket.Zeitraster.Stunden.FirstOrDefault(x => x.Nr == n);
-                        var e = k.Unterricht is int u ? eintraege.FirstOrDefault(x => x.Unterricht == u && x.Stunde == k.Von) : null;
-                        var hw = k.Unterricht is int u2 ? kb.HausaufgabenDerStunde(tag, k.Von, k.Bis, u2) : new List<Hausaufgabe>();
+                        var e = k.KlassenbuchUnterricht is int u ? eintraege.FirstOrDefault(x => x.Unterricht == u && x.Stunde == k.Von) : null;
+                        var hw = k.KlassenbuchUnterricht is int u2 ? kb.HausaufgabenDerStunde(tag, k.Von, k.Bis, u2) : new List<Hausaufgabe>();
                         stunden.Add(new
                         {
                             stunde = n, beginn = z?.Beginn ?? k.Beginn, ende = z?.Ende ?? k.Ende, k.Status, k.Art, k.Text, k.Fach, k.FachName, k.FachAlt,
-                            klassen = k.Klassen, lehrer = k.Lehrer, raeume = k.Raeume, k.Unterricht, von = k.Von, bis = k.Bis, k.Farbe, k.Gruppe, k.Zusaetzlich,
+                            klassen = k.Klassen, lehrer = k.Lehrer, raeume = k.Raeume, k.Unterricht, k.KlassenbuchSchluessel, von = k.Von, bis = k.Bis, k.Farbe, k.Gruppe, k.Zusaetzlich,
                             k.NotizSchueler, notizLehrer = b.Kollegium ? k.NotizLehrer : "", k.HausaufgabeFaellig, k.LehrerAbwesend, k.VertretungOffen, k.KlasseAbwesend, k.AbwesendeKlassen,
                             lehrstoff = e?.Thema ?? "", hausaufgabe = string.Join("; ", hw.Select(h => h.Text).DefaultIfEmpty(e?.Hausaufgabe ?? "").Where(x => x.Length > 0)),
                             geprueft = e?.Anwesenheit != null, online = e?.Online == true, onlineLink = e?.Online == true ? e.OnlineLink : "",

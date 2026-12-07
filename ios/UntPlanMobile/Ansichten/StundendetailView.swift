@@ -406,7 +406,8 @@ private struct StundendetailKopf: View {
     @EnvironmentObject var zustand: AppZustand
 
     private var kollegium: Bool { zustand.istKollegium }
-    private var mitUnterricht: Bool { karte.unterricht != nil }
+    /// Stunde mit Klassenbuch: Unterricht bzw. zusätzliche Unterrichtsstunde oder Veranstaltung mit Klassen und Lehrkraft
+    private var mitUnterricht: Bool { karte.klassenbuchUnterricht != nil }
     private var istVeranstaltung: Bool { karte.istVeranstaltung }
 
     var body: some View {
@@ -558,7 +559,8 @@ private struct StundendetailSeite: View {
     @Environment(\.openURL) private var oeffneURL
 
     private var kollegium: Bool { zustand.istKollegium }
-    private var mitUnterricht: Bool { karte.unterricht != nil }
+    /// Stunde mit Klassenbuch: Unterricht bzw. zusätzliche Unterrichtsstunde oder Veranstaltung mit Klassen und Lehrkraft
+    private var mitUnterricht: Bool { karte.klassenbuchUnterricht != nil }
     private var istVeranstaltung: Bool { karte.istVeranstaltung }
 
     var body: some View {

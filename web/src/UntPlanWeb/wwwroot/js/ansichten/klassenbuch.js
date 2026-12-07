@@ -482,7 +482,9 @@ async function uebersicht(seite, kontext, kritParam, datumParam, unterrichtParam
           ${sicht.map(s => {
             const i = karten.length;
             karten.push({ datum: t.datum, von: s.von, bis: s.bis, beginn: s.beginn, ende: s.ende, status: s.status, fach: s.fach, fachName: s.fachName || s.fach, farbe: s.farbe, art: s.art ?? '', text: '',
-              klassen: s.klassen.map(k => ({ k })), lehrer: s.lehrer.map(k => ({ k })), raeume: s.raeume.map(k => ({ k })), unterricht: s.unterricht });
+              klassen: s.klassen.map(k => ({ k })), lehrer: s.lehrer.map(k => ({ k })), raeume: s.raeume.map(k => ({ k })),
+              // zusätzliche Unterrichtsstunde bzw. Veranstaltung ohne Unterricht: negativer Klassenbuch-Schlüssel des Servers
+              unterricht: s.unterricht > 0 ? s.unterricht : null, klassenbuchSchluessel: s.unterricht < 0 ? s.unterricht : null });
             const entfall = s.status === 'entfall', spaeter = kommend(s, t.datum);
             const farbe = /^#[0-9a-f]{6}$/i.test(s.farbe || '') ? s.farbe : '';
             return `<div class="kbl-zeile ${entfall ? 'entfall' : ''} ${spaeter ? 'kommend' : ''}" role="row" tabindex="0" data-k="${i}" aria-label="${e(`${s.von}. Stunde ${s.fach} ${s.klassen.join(', ')}`)}">

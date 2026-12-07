@@ -201,7 +201,7 @@ public sealed partial class Klassenbuchdienst
     {
         if (Rechtedienst.Darf(b, Recht.KlassenbuchAlle)) return true;
         if (b.LehrerKuerzel is not string l || !Rechtedienst.Darf(b, Recht.KlassenbuchEigene)) return false;
-        return _plan.Karten(s, d, Elementtyp.Lehrer, l).Any(k => k.Unterricht == unterricht && stunde >= k.Von && stunde <= k.Bis && k.Status is not ("entfall" or "abwesend"))
+        return PlanKarten(s, d, Elementtyp.Lehrer, l, unterricht).Any(k => k.KlassenbuchUnterricht == unterricht && stunde >= k.Von && stunde <= k.Bis && k.Status is not ("entfall" or "abwesend"))
                // gekoppelt: im eigenen Plan unter dem Unterricht der Mitklasse zusammengefasst
                || GekoppeltBeiLehrkraft(s, d, stunde, unterricht, l)
                // Aufsicht einer Prüfung, die diesen Unterricht ersetzt (z. B. als Vertretung einer kranken Lehrkraft)
@@ -252,6 +252,16 @@ public sealed partial class Klassenbuchdienst
         return Holen(d, schluessel, unterricht, lehrer)!;
     }
 
+    /// <summary>
+    /// Plan eines Tages für Listen des Klassenbuchs (offene Stunden, Wochenansicht): mit den Stunden aus dem Buchungsmodul (zusätzlicher
+    /// Unterricht, Aktivitäten), sofern es an diesem Tag welche gibt.
+    /// </summary>
+    public List<Karte> KartenMitZusatz(Stand s, DateOnly d, string typ, string kurz)
+    {
+        var buchungen = BuchungsStunden(s, d);
+        return buchungen.Count == 0 ? _plan.Karten(s, d, typ, kurz) : _plan.Karten(s, d, typ, kurz, buchungen);
+    }
+
     /// <summary>Gehaltene Stunden einer Lehrkraft ohne Unterrichtsinhalt (standardmäßig letzte 14 Tage bis heute).</summary>
     public List<object> OffeneStunden(Stand s, string lehrer, int tage = 14)
     {
@@ -265,13 +275,15 @@ public sealed partial class Klassenbuchdienst
         for (var d = heute.AddDays(-tage); d <= heute; d = d.AddDays(1))
         {
             if (_plan.Frei(s, d).Frei) continue;
-            foreach (var k in _plan.Karten(s, d, Elementtyp.Lehrer, lehrer).Where(k => k.Unterricht.HasValue && k.Status is "regulaer" or "geaendert"))
+            // auch zusätzliche Unterrichtsstunden und Veranstaltungen mit Klassenbuch (Stunden ohne Unterricht, siehe Karte.KlassenbuchSchluessel)
+            foreach (var k in KartenMitZusatz(s, d, Elementtyp.Lehrer, lehrer).Where(k => k.KlassenbuchUnterricht.HasValue && (k.Status is "regulaer" or "geaendert" || k.KlassenbuchSchluessel.HasValue)))
             {
                 if (d == heute && string.CompareOrdinal(k.Ende, _uhr.Jetzt.ToString("HH:mm")) > 0) continue;
                 // Lehrstoff des Blocks oder jeder einzelnen Stunde des Blocks (bei Kopplungen unter einem der gekoppelten Unterrichte)
-                var us = alle.Any(e => e.Datum == k.Datum) ? KoppelUnterrichte(s, d, k.Von, k.Unterricht!.Value) : new List<int> { k.Unterricht!.Value };
+                var ku = k.KlassenbuchUnterricht!.Value;
+                var us = alle.Any(e => e.Datum == k.Datum) ? KoppelUnterrichte(s, d, k.Von, ku) : new List<int> { ku };
                 if (!us.Any(u => eintraege.Contains((k.Datum, k.Von, u))) && !Enumerable.Range(k.Von, k.Bis - k.Von + 1).All(n => us.Any(u => einzeln.Contains((k.Datum, n, u)))))
-                    res.Add(new { k.Datum, k.Von, k.Bis, k.Fach, klassen = k.Klassen.Select(x => x.K), unterricht = k.Unterricht, k.Beginn, k.Ende, k.FachName, k.Farbe, raeume = k.Raeume.Select(x => x.K) });
+                    res.Add(new { k.Datum, k.Von, k.Bis, k.Fach, klassen = k.Klassen.Select(x => x.K), unterricht = ku, k.Beginn, k.Ende, k.FachName, k.Farbe, raeume = k.Raeume.Select(x => x.K) });
             }
         }
         return res;
@@ -313,9 +325,20 @@ public sealed partial class Klassenbuchdienst
     public Karte? StundeKarte(Benutzer b, Stand s, DateOnly d, int stunde, int unterricht) => KarteZu(b, s, d, stunde, unterricht);
 
     private Karte? KarteZu(Benutzer b, Stand s, DateOnly d, int stunde, int unterricht, string? lehrerHinweis = null, int? einzelstunde = null) =>
-        (Waehlen(_plan.Karten(s, d, Elementtyp.Lehrer, b.LehrerKuerzel ?? ""), stunde, unterricht, lehrerHinweis)
-         ?? Waehlen(s.Paket.Elemente.Klassen.SelectMany(k => _plan.Karten(s, d, Elementtyp.Klasse, k.Kurz)), stunde, unterricht, lehrerHinweis)) is { } gefunden
+        (Waehlen(PlanKarten(s, d, Elementtyp.Lehrer, b.LehrerKuerzel ?? "", unterricht), stunde, unterricht, lehrerHinweis)
+         ?? Waehlen(s.Paket.Elemente.Klassen.SelectMany(k => PlanKarten(s, d, Elementtyp.Klasse, k.Kurz, unterricht)), stunde, unterricht, lehrerHinweis)) is { } gefunden
             ? Einzeln(s, MitKopplung(s, d, gefunden), einzelstunde) : null;
+
+    /// <summary>
+    /// Karten eines Plans für das Klassenbuch. Stunden ohne Unterricht (<see cref="Karte.KlassenbuchSchluessel"/>, negativer Unterricht)
+    /// können auch aus dem Buchungsmodul stammen (zusätzlicher Unterricht, Aktivität, noch nicht in UntPlan übernommen): dann mit diesen
+    /// Buchungen wie im angezeigten Plan; sonst die (zwischengespeicherten) Karten des Pakets.
+    /// </summary>
+    internal List<Karte> PlanKarten(Stand s, DateOnly d, string typ, string kurz, int? unterricht = null) =>
+        unterricht is int u && Plandienst.IstKlassenbuchSchluessel(u) ? KartenMitZusatz(s, d, typ, kurz) : _plan.Karten(s, d, typ, kurz);
+
+    /// <summary>Stunden aus dem Buchungsmodul eines Tages (zusätzlicher Unterricht, Aktivitäten), siehe <see cref="Buchungsdienst.Planstunden"/>.</summary>
+    private List<Rohstunde> BuchungsStunden(Stand s, DateOnly d) => Buchungsdienst.Planstunden(_db, d, () => _plan.Rohstunden(s, d)).ToList();
 
     /// <summary>
     /// Karte einer Stunde wählen. Bei Kopplungen mit mehreren Lehrkräften und unterschiedlichen Blöcken (z. B. KR als Doppelstunde, ER einzeln)
@@ -323,7 +346,7 @@ public sealed partial class Klassenbuchdienst
     /// </summary>
     internal static Karte? Waehlen(IEnumerable<Karte> karten, int stunde, int unterricht, string? lehrerHinweis)
     {
-        var passend = karten.Where(k => k.Unterricht == unterricht && stunde >= k.Von && stunde <= k.Bis).ToList();
+        var passend = karten.Where(k => k.KlassenbuchUnterricht == unterricht && stunde >= k.Von && stunde <= k.Bis).ToList();
         if (passend.Count <= 1) return passend.FirstOrDefault();
         bool Lehrer(Karte k) => !string.IsNullOrEmpty(lehrerHinweis) && k.Lehrer.Any(w => Ci.Equals(w.K, lehrerHinweis) || Ci.Equals(w.Alt, lehrerHinweis));
         return passend.OrderByDescending(Lehrer).ThenByDescending(k => k.Von == stunde).ThenByDescending(k => k.Von).First();
@@ -674,15 +697,16 @@ public sealed partial class Klassenbuchdienst
         {
             var iso = Plandienst.Iso(d);
             var frei = _plan.Frei(s, d);
-            var stunden = frei.Frei ? new List<object>() : _plan.Karten(s, d, Elementtyp.Klasse, klasse).Where(k => k.Unterricht.HasValue || k.Status == "entfall")
+            // auch zusätzliche Unterrichtsstunden und Veranstaltungen mit Klassenbuch (Karte.KlassenbuchSchluessel)
+            var stunden = frei.Frei ? new List<object>() : KartenMitZusatz(s, d, Elementtyp.Klasse, klasse).Where(k => k.KlassenbuchUnterricht.HasValue || k.Status == "entfall")
                 .Select(k =>
                 {
-                    var us = k.Unterricht is int ku ? KoppelUnterrichte(s, d, k.Von, ku) : new List<int>();
-                    var e = Waehlen(eintraege.Where(x => x.Datum == iso && x.Stunde == k.Von && us.Contains(x.Unterricht)), k.Unterricht ?? 0);
+                    var us = k.KlassenbuchUnterricht is int ku ? KoppelUnterrichte(s, d, k.Von, ku) : new List<int>();
+                    var e = Waehlen(eintraege.Where(x => x.Datum == iso && x.Stunde == k.Von && us.Contains(x.Unterricht)), k.KlassenbuchUnterricht ?? 0);
                     var f = fz.Where(x => x.Datum == iso && x.Stunde >= k.Von && x.Stunde <= k.Bis).ToList();
                     return (object)new
                     {
-                        k.Von, k.Bis, k.Beginn, k.Ende, k.Fach, k.FachName, k.Farbe, k.Status, k.Art, k.Unterricht,
+                        k.Von, k.Bis, k.Beginn, k.Ende, k.Fach, k.FachName, k.Farbe, k.Status, k.Art, Unterricht = k.KlassenbuchUnterricht,
                         lehrer = k.Lehrer.Select(x => x.K), raeume = k.Raeume.Select(x => x.K),
                         thema = e?.Thema ?? "", hausaufgabe = e?.Hausaufgabe ?? "", faellig = e?.Faellig, geprueft = e?.Anwesenheit,
                         fehlend = f.Where(x => x.Art == "fehlt").Select(x => x.SchuelerId).Distinct().Select(i => namen.GetValueOrDefault(i, "?")).ToList(),
