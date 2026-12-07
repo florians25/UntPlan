@@ -9,7 +9,10 @@ namespace UntPlan.App.Dialoge;
 /// „Stundenplanänderungen aus UntPlanWeb“: Raumbuchungen bzw. Raumänderungen, zusätzliche Unterrichte (Aktivitäten) und
 /// Prüfungen. Datumsbereich Von/Bis, „Bereits durchgeführte/ignorierte Änderungen anzeigen“, Buchungen bzw. Prüfungen
 /// markieren, Ignorieren und Übernehmen. Übernommene Änderungen erhalten in der Spalte Status ein Häkchen und werden
-/// nicht erneut importiert. Über das Zahnrad: Einstellungen zum Import.
+/// nicht erneut importiert; bei angezeigten erledigten Änderungen sind übernommene grün, übernommene Stornierungen rot hinterlegt.
+/// Die Spalte „Fehler“ nennt Probleme (z. B. „Lehrkraft nicht verfügbar“, „Keine korrespondierende Vertretung“). „Im Web löschen“
+/// löscht die markierten Änderungen in UntPlanWeb und entfernt die daraus entstandenen Vertretungen. Nur bestätigte Buchungen werden
+/// angeboten, Reservierungen nicht. Über das Zahnrad: Einstellungen zum Import.
 /// </summary>
 public sealed class StundenplanAenderungenDialog : Dialog
 {
@@ -17,6 +20,8 @@ public sealed class StundenplanAenderungenDialog : Dialog
     private readonly DateTimePicker _von = new() { Format = DateTimePickerFormat.Custom, CustomFormat = "dd.MM.yyyy", Width = 100 };
     private readonly DateTimePicker _bis = new() { Format = DateTimePickerFormat.Custom, CustomFormat = "dd.MM.yyyy", Width = 100 };
     private readonly CheckBox _erledigte = new() { Text = "Bereits durchgeführte/ignorierte Änderungen anzeigen.", AutoSize = true, Left = 8, Top = 10 };
+    private static readonly Color Gruen = Color.FromArgb(205, 240, 205);
+    private static readonly Color Rot = Color.FromArgb(250, 205, 205);
     private readonly Label _status = new() { AutoSize = true, ForeColor = Color.DimGray, Left = 8, Top = 34 };
     private List<WebRueckmeldung> _server = new();
     private readonly bool _offline;
@@ -29,7 +34,7 @@ public sealed class StundenplanAenderungenDialog : Dialog
     {
         FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = true;
-        MinimumSize = new Size(760, 300);
+        MinimumSize = new Size(960, 300);
         Ok.Visible = false;
         Abbrechen.Visible = false;
         _offline = vorgabe != null;
@@ -57,7 +62,7 @@ public sealed class StundenplanAenderungenDialog : Dialog
         foreach (var (n, k, w) in new[]
         {
             ("Id", "", 60), ("D", "Datum", 80), ("Z", "Zeit", 90), ("S", "Stunde", 46), ("A", "Art", 70), ("U", "Lv-Id", 50), ("KF", "Klasse(n) / Fach", 120), ("L", "Lehrer", 80),
-            ("R", "Räume", 80), ("W", "Wert", 44), ("St", "Statistik", 56), ("T", "Text", 160), ("E", "Buchungsersteller*in", 120), ("X", "Status", 50),
+            ("R", "Räume", 80), ("W", "Wert", 44), ("St", "Statistik", 56), ("T", "Text", 160), ("E", "Buchungsersteller*in", 120), ("X", "Status", 60), ("F", "Fehler", 170),
         })
             _g.Columns[_g.Columns.Add(n, k)].Width = w;
         _g.Columns["T"]!.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
@@ -78,8 +83,9 @@ public sealed class StundenplanAenderungenDialog : Dialog
         unten.Width = ClientSize.Width;
         Knopf("Übernehmen", 128, () => _ = Uebernehmen(), true);
         Knopf("Ignorieren", 252, () => _ = Ignorieren());
-        Knopf("Prüfungen markieren", 376, () => Markieren(StplAenderungsArt.Pruefung));
-        Knopf("Buchungen markieren", 500, () => Markieren(null));
+        Knopf("Im Web löschen", 376, () => _ = ImWebLoeschen());
+        Knopf("Prüfungen markieren", 500, () => Markieren(StplAenderungsArt.Pruefung));
+        Knopf("Buchungen markieren", 624, () => Markieren(null));
         unten.Controls.Add(_erledigte);
         unten.Controls.Add(_status);
         _erledigte.CheckedChanged += (_, _) => Fuellen();
@@ -105,7 +111,8 @@ public sealed class StundenplanAenderungenDialog : Dialog
                 UseWaitCursor = true;
                 try
                 {
-                    _server = (await UntPlanWebExport.RueckmeldungenAsync(P)).Where(m => StundenplanAenderungen.Typen.Contains(m.Typ)).ToList();
+                    // nur bestätigte Buchungen, keine Reservierungen
+                    _server = (await UntPlanWebExport.RueckmeldungenAsync(P)).Where(StundenplanAenderungen.Angeboten).ToList();
                     _status.Text = $"{_server.Count} Änderungen vom Server geladen ({DateTime.Now:HH:mm}).";
                 }
                 catch (Exception ex)
@@ -133,16 +140,54 @@ public sealed class StundenplanAenderungenDialog : Dialog
                 letzter = a.Datum;
             }
             var i = _g.Rows.Add("⊞ " + a.Id, Format.Datum(a.Datum), a.Zeit, a.Stunde, a.ArtText, a.UnterrichtId?.ToString() ?? "", a.KlassenFach, a.Lehrer, a.Raeume, a.Wert, a.Statistik,
-                a.Fehler is null ? a.Text : $"{a.Text}  ({a.Fehler})".Trim(), a.Ersteller, a.Uebernommen == true ? "✔" : a.Uebernommen == false ? "ignoriert" : "");
+                a.Text, a.Ersteller, a.StatusText, a.Fehler ?? a.Problem ?? "");
             var r = _g.Rows[i];
             r.Tag = a;
             if (a.Art == StplAenderungsArt.Aktivitaet) r.DefaultCellStyle.ForeColor = Color.FromArgb(0, 120, 0);
             if (a.Fehler != null) r.DefaultCellStyle.ForeColor = Color.Firebrick;
-            if (a.Erledigt) r.DefaultCellStyle.BackColor = Color.FromArgb(240, 240, 240);
+            if (a.Fehler != null || a.Problem != null) r.Cells["F"].Style.ForeColor = Color.Firebrick;
+            // erledigt: übernommene grün, übernommene Stornierungen rot, ignorierte bzw. gelöschte grau
+            if (a.Erledigt) r.DefaultCellStyle.BackColor = a.Uebernommen == true && !a.Geloescht ? (a.IstStorno ? Rot : Gruen) : Color.FromArgb(240, 240, 240);
         }
     }
 
     private List<StplAenderung> Gewaehlt() => _g.SelectedRows.Cast<DataGridViewRow>().Select(r => r.Tag).OfType<StplAenderung>().Where(a => !a.Erledigt).ToList();
+
+    /// <summary>
+    /// „Im Web löschen“: markierte Änderungen (Prüfung, Raumänderung, Aktivität bzw. Buchung) in UntPlanWeb löschen, auch bereits
+    /// übernommene (bei angezeigten erledigten Änderungen). Zuerst wird der Server aufgerufen; erst wenn das gelingt, werden die daraus
+    /// entstandenen Vertretungen und Entfälle am Desktop entfernt. Schon übernommene Prüfungen und Raumänderungen verschwinden aus den
+    /// Plänen im Web mit der nächsten Übertragung der Vertretungen.
+    /// </summary>
+    private async Task ImWebLoeschen()
+    {
+        var liste = _g.SelectedRows.Cast<DataGridViewRow>().Select(r => r.Tag).OfType<StplAenderung>().Where(a => !a.Geloescht).ToList();
+        if (liste.Count == 0) { Ui.Info("Bitte zuerst die Änderungen markieren, die im Web gelöscht werden sollen.", Text); return; }
+        var uebernommen = liste.Count(a => a.Uebernommen == true);
+        if (!Ui.Frage($"{liste.Count} Änderung(en) im Web löschen?" +
+                (uebernommen > 0 ? $"\n\n{uebernommen} bereits übernommene Änderung(en): die daraus entstandenen Vertretungen und Entfälle werden entfernt." : ""), "UntPlan - Im Web löschen", this)) return;
+        if (!_offline)
+        {
+            if (string.IsNullOrWhiteSpace(P.Adresse)) { Ui.Info("Keine Verbindung zu UntPlanWeb eingerichtet. Es wurde nichts gelöscht.", Text); return; }
+            UseWaitCursor = true;
+            try { await UntPlanWebExport.ImWebLoeschenAsync(P, liste.Select(a => a.Id)); }
+            catch (Exception ex)
+            {
+                Ui.Info((ex is HttpRequestException or TaskCanceledException ? "Keine Verbindung zum UntPlanWeb-Server." : ex.Message) + "\n\nEs wurde nichts gelöscht.", Text);
+                return;
+            }
+            finally { UseWaitCursor = false; }
+        }
+        List<string> hinweise = new();
+        try { AppZustand.Doc.Aendern("Im Web löschen", AenderungsArt.Vertretung, d => hinweise = StundenplanAenderungen.ImWebLoeschen(d, liste, AppZustand.Benutzer)); }
+        catch (Exception ex) { Ui.Fehler(ex); return; }
+        _server.RemoveAll(m => liste.Any(a => a.Id == m.Id));
+        Fuellen();
+        _status.Text = $"{hinweise.Count} Änderung(en) im Web gelöscht.";
+        if (hinweise.Count == 0) return;
+        Ui.Info(string.Join("\n", hinweise.Take(20)) + (hinweise.Count > 20 ? $"\n… und {hinweise.Count - 20} weitere" : "") +
+                (uebernommen > 0 ? "\n\nIm Vertretungsplan des Webs sind die entfernten Vertretungen nach der nächsten Übertragung nicht mehr zu sehen." : ""), Text);
+    }
 
     /// <summary>Alle Buchungen (Unterricht und Aktivität) bzw. alle Prüfungen markieren.</summary>
     private void Markieren(StplAenderungsArt? art)

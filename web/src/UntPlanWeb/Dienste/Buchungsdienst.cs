@@ -968,7 +968,7 @@ public sealed class Buchungsdienst
         Id = id, Typ = typ, Erstellt = DateTime.TryParse(zeit, out var e) ? e : DateTime.MinValue,
         Absender = b.Absender, Lehrer = b.Lehrer.Length > 0 ? b.Lehrer : null, Von = b.Datum, StundeVon = b.StundeVon, StundeBis = b.StundeBis,
         Raum = b.Raum.Length > 0 ? b.Raum : null, Raeume = b.AlleRaeume, Klassen = b.Klassen,
-        Fach = b.Fach.Length > 0 ? b.Fach : null, Titel = b.Titel, Text = b.Text.Length > 0 ? b.Text : null,
+        Fach = b.Fach.Length > 0 ? b.Fach : null, Titel = b.Titel, Text = b.Text.Length > 0 ? b.Text : null, Reserviert = b.Bestaetigt is null,
     };
 
     /// <summary>Präfix der Rückmeldungs-Id einer Stornierung (Schnittstelle zu UntPlan).</summary>
@@ -988,6 +988,24 @@ public sealed class Buchungsdienst
                 n += _db.Ausfuehren("UPDATE buchungen SET storno_uebertragen = @z WHERE id = @id AND status = 'storniert' AND storno_uebertragen IS NULL", Db.P("@z", Jetzt), Db.P("@id", si));
             else if (id.StartsWith(RueckmeldungsPraefix, StringComparison.Ordinal) && int.TryParse(id[RueckmeldungsPraefix.Length..], out var i))
                 n += _db.Ausfuehren("UPDATE buchungen SET uebertragen = @z WHERE id = @id AND uebertragen IS NULL", Db.P("@z", Jetzt), Db.P("@id", i));
+        return n;
+    }
+
+    /// <summary>
+    /// UntPlan (Fenster „Stundenplanänderungen aus UntPlanWeb“, Knopf „Im Web löschen“): Buchungen im Web löschen. Eine Buchung
+    /// („buchung-{Nummer}“, nur dieser Termin) wird storniert und gilt samt Stornierung als übertragen – UntPlan hat die daraus
+    /// entstandenen Vertretungen selbst entfernt, eine Rückmeldung „buchungstorno“ entsteht nicht. Eine Stornierung
+    /// („storno-buchung-{Nummer}“) wird nur quittiert. Ergebnis: Anzahl.
+    /// </summary>
+    public int ImWebLoeschen(IEnumerable<string> ids)
+    {
+        var n = 0;
+        foreach (var id in ids.Distinct())
+            if (id.StartsWith(StornoPraefix, StringComparison.Ordinal) && int.TryParse(id[StornoPraefix.Length..], out var si))
+                n += _db.Ausfuehren("UPDATE buchungen SET storno_uebertragen = @z WHERE id = @id AND status = 'storniert' AND storno_uebertragen IS NULL", Db.P("@z", Jetzt), Db.P("@id", si));
+            else if (id.StartsWith(RueckmeldungsPraefix, StringComparison.Ordinal) && int.TryParse(id[RueckmeldungsPraefix.Length..], out var i))
+                n += _db.Ausfuehren("UPDATE buchungen SET status = 'storniert', storniert = @z, uebertragen = COALESCE(uebertragen, @z), storno_uebertragen = @z WHERE id = @id AND status = 'aktiv'",
+                    Db.P("@z", Jetzt), Db.P("@id", i));
         return n;
     }
 

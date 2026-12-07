@@ -65,6 +65,18 @@ public static class SyncApi
             return Results.Json(new { ok = true, quittiert = n });
         });
 
+        // UntPlan „Im Web löschen“: Buchungen stornieren bzw. Rückmeldungen (Raumänderung, Prüfung) löschen
+        api.MapPost("/schulen/{schule}/rueckmeldungen/loeschen", async (string schule, HttpContext ctx, Einstellungen e, Rueckmeldungsdienst r, Buchungsdienst bu, Protokoll prot) =>
+        {
+            if (Pruefen(schule, ctx, e) is { } fehler) return fehler;
+            var knoten = await JsonNode.ParseAsync(ctx.Request.Body);
+            var ids = (knoten as JsonArray ?? knoten?["ids"] as JsonArray)?.Select(x => x?.GetValue<string>()).OfType<string>().ToList() ?? new();
+            var n = bu.ImWebLoeschen(ids) + r.ImWebLoeschen(ids.Where(i => !i.StartsWith(Buchungsdienst.RueckmeldungsPraefix, StringComparison.Ordinal)
+                                                                         && !i.StartsWith(Buchungsdienst.StornoPraefix, StringComparison.Ordinal)));
+            if (n > 0) prot.Schreiben("UntPlan", "Im Web gelöscht", string.Join(", ", ids));
+            return Results.Json(new { ok = true, geloescht = n });
+        });
+
         // Fehlzeiten aus dem Klassenbuch (UntPlan: Import „Studenten*“)
         api.MapGet("/schulen/{schule}/fehlzeiten", (string schule, string? ab, string? bis, HttpContext ctx, Einstellungen e, Klassenbuchdienst kb, Paketdienst p) =>
         {

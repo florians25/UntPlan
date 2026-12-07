@@ -20,6 +20,8 @@ public static class UntPlanWebSchema
         public static string Paket(string schule) => $"api/v1/schulen/{Uri.EscapeDataString(schule)}/untplanweb";
         public static string Rueckmeldungen(string schule) => $"api/v1/schulen/{Uri.EscapeDataString(schule)}/rueckmeldungen";
         public static string Quittieren(string schule) => $"api/v1/schulen/{Uri.EscapeDataString(schule)}/rueckmeldungen/quittieren";
+        /// <summary>„Im Web löschen“: Buchungen stornieren bzw. Rückmeldungen löschen (Liste der Ids).</summary>
+        public static string Loeschen(string schule) => $"api/v1/schulen/{Uri.EscapeDataString(schule)}/rueckmeldungen/loeschen";
         /// <summary>Im Klassenbuch erfasste Schüler-Fehlzeiten ab einem Datum (Import „Studenten*“).</summary>
         public static string Fehlzeiten(string schule, string ab, string? bis = null) =>
             $"api/v1/schulen/{Uri.EscapeDataString(schule)}/fehlzeiten?ab={Uri.EscapeDataString(ab)}" + (bis is null ? "" : $"&bis={Uri.EscapeDataString(bis)}");
@@ -336,6 +338,11 @@ public sealed record WebRueckmeldung
     /// die Id der stornierten Buchung („buchung-42“). Sonst null.
     /// </summary>
     public string? BezugId { get; init; }
+    /// <summary>
+    /// Raumbuchung ist nur reserviert (Vormerkung, von der Raumadministration noch nicht bestätigt). UntPlan bietet sie nicht an und
+    /// übernimmt sie nicht; erst die bestätigte Buchung wird importiert. Ältere Server: false.
+    /// </summary>
+    public bool Reserviert { get; init; }
 }
 
 /// <summary>Arten der Rückmeldungen.</summary>

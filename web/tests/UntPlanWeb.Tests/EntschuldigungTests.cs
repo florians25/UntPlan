@@ -222,6 +222,39 @@ public class EntschuldigungTests
     }
 
     [Fact]
+    public async Task Im_Web_loeschen_storniert_Buchungen_ohne_Stornomeldung_und_loescht_Rueckmeldungen()
+    {
+        await using var s = await Testserver.StartenAsync();
+        var lan = await s.AlsAsync("lan", "lehrer", "LAN");
+        var sync = s.SyncClient();
+        var pfad = $"/api/v1/schulen/{Testserver.SchulId}/rueckmeldungen";
+        object Buchung(int von) => new { art = "raum", termine = new[] { new { datum = "2026-10-15", stundeVon = von, stundeBis = von, raum = "R108" } }, klassen = new[] { "7a" }, titel = "Projekt" };
+        var b1 = (await Testserver.JsonAsync(await lan.PostAsJsonAsync("/api/app/buchen", Buchung(3))))["buchungen"]![0]!["id"]!.GetValue<int>();
+        var b2 = (await Testserver.JsonAsync(await lan.PostAsJsonAsync("/api/app/buchen", Buchung(5))))["buchungen"]![0]!["id"]!.GetValue<int>();
+        await Testserver.JsonAsync(await lan.PostAsJsonAsync("/api/app/meldungen/klausur",
+            new { datum = "2026-10-16", stundeVon = 3, stundeBis = 4, klassen = new[] { "7a" }, raeume = Array.Empty<string>(), aufsicht = Array.Empty<string>(), titel = "Mathe-Arbeit" }));
+        var vertrag = System.Text.Json.JsonSerializer.Deserialize<List<WebRueckmeldung>>(await (await sync.GetAsync(pfad)).Content.ReadAsStringAsync(), UntPlanWebSchema.Json)!;
+        // nur bestätigte Buchungen: als nicht reserviert gekennzeichnet
+        Assert.All(vertrag.Where(m => m.Typ == WebRueckmeldungsTypen.Raumbuchung), m => Assert.False(m.Reserviert));
+        var klausur = vertrag.Single(m => m.Typ == WebRueckmeldungsTypen.Klausur).Id;
+
+        // b1 schon übernommen (quittiert), b2 und die Prüfung noch offen: alle im Web löschen
+        await Testserver.JsonAsync(await sync.PostAsJsonAsync($"{pfad}/quittieren", new[] { $"buchung-{b1}" }));
+        var x = await Testserver.JsonAsync(await sync.PostAsJsonAsync($"{pfad}/loeschen", new[] { $"buchung-{b1}", $"buchung-{b2}", klausur }));
+        Assert.Equal(3, x["geloescht"]!.GetValue<int>());
+        // keine Stornomeldung (der Desktop hat die Vertretungen schon entfernt), nichts mehr offen
+        var rest = (await Testserver.HolenAsync(sync, pfad)).AsArray();
+        Assert.DoesNotContain(rest, m => m!["id"]!.GetValue<string>().Contains($"buchung-{b1}") || m["id"]!.GetValue<string>().Contains($"buchung-{b2}") || m["id"]!.GetValue<string>() == klausur);
+        Assert.All(new[] { b1, b2 }, id => Assert.Equal("storniert", s.Dienst<Buchungsdienst>().Holen(id)!.Status));
+        var plan = await Testserver.HolenAsync(lan, "/api/app/plan?typ=raum&element=R108&datum=2026-10-15");
+        Assert.DoesNotContain(plan["karten"]!.AsArray(), k => k!["text"]?.GetValue<string>() == "Projekt");
+        Assert.DoesNotContain((await Testserver.HolenAsync(lan, "/api/app/pruefungen?von=2026-10-16&bis=2026-10-16")).AsArray(), p => p!["titel"]!.GetValue<string>() == "Mathe-Arbeit");
+        // erneut: nichts mehr zu löschen
+        x = await Testserver.JsonAsync(await sync.PostAsJsonAsync($"{pfad}/loeschen", new { ids = new[] { $"buchung-{b1}", klausur } }));
+        Assert.Equal(0, x["geloescht"]!.GetValue<int>());
+    }
+
+    [Fact]
     public async Task Stornierte_uebertragene_Buchung_geht_als_buchungstorno_an_den_Desktop()
     {
         await using var s = await Testserver.StartenAsync();

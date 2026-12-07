@@ -89,6 +89,21 @@ public sealed class Rueckmeldungsdienst
         return n;
     }
 
+    /// <summary>
+    /// UntPlan („Im Web löschen“): Rückmeldungen (Raumänderung, Prüfung, Löschmeldung) im Web löschen, auch schon quittierte. Status
+    /// „geloescht“: sie werden nicht mehr übertragen und nicht mehr als Vormerkung angezeigt. Eine schon übernommene Prüfung bzw.
+    /// Raumänderung verschwindet aus den Plänen mit der nächsten Übertragung aus UntPlan. Ergebnis: Anzahl.
+    /// </summary>
+    public int ImWebLoeschen(IEnumerable<string> ids)
+    {
+        var n = 0;
+        foreach (var id in ids.Distinct())
+            n += _db.Ausfuehren("UPDATE rueckmeldungen SET status = 'geloescht', quittiert = COALESCE(quittiert, @z) WHERE id = @id AND status <> 'geloescht'",
+                Db.P("@z", _uhr.Jetzt.ToString("yyyy-MM-dd HH:mm")), Db.P("@id", id));
+        if (n > 0) AbsenzenAktualisieren();
+        return n;
+    }
+
     public void StatusSetzen(string id, string status)
     {
         _db.Ausfuehren("UPDATE rueckmeldungen SET status = @s WHERE id = @id", Db.P("@s", status), Db.P("@id", id));
