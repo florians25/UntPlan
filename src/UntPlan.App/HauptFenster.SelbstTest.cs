@@ -2249,7 +2249,14 @@ public sealed partial class HauptFenster
                 Warten(500);
                 Pruefen(AppZustand.D.Abwesenheiten.Any(a => a.Id == idB && a.Text == "Nachtrag"), "Text nicht gespeichert");
                 Pruefen(Unten(), $"nach dem Nachtragen einsortiert: {Liste()}");
-                Pruefen(f.SelbsttestAktuelleId == idB, $"aktuelle Zeile gesprungen: {f.SelbsttestAktuelleId}");
+                // bis St. nachtragen (Enter springt in derselben Zeile weiter – nach dem Text, der letzten Spalte, ginge es in die
+                // nächste Zeile): die Zeile bleibt aktuell und unten
+                var bisSt = Math.Max(1, dd.Zeitraster.StundenProTag - 1);
+                Pruefen(f.SelbsttestTippen("SB", bisSt.ToString(), idB), "bis St. abgelehnt");
+                Warten(500);
+                Pruefen(AppZustand.D.Abwesenheiten.Any(a => a.Id == idB && a.StundeBis == bisSt), "bis St. nicht gespeichert");
+                Pruefen(Unten(), $"nach dem Nachtragen von bis St. einsortiert: {Liste()}");
+                Pruefen(f.SelbsttestAktuelleId == idB, $"aktuelle Zeile gesprungen: {f.SelbsttestAktuelleId} statt {idB}");
                 AbsenzFoto("V12b_Absenzen_unten", f);
                 // Fenster verliert den Fokus: jetzt einsortiert, die gewählte Absenz bleibt aktuell
                 f.SelbsttestFokusVerloren();
