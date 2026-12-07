@@ -35,6 +35,8 @@ final class AppZustand: ObservableObject {
     /// Kontowechsel aus der laufenden App: wie im Original bleibt die Oberfläche stehen und wird abgedunkelt, bis das
     /// neue Konto bereit ist (statt der leeren Seite „Verbindung wird hergestellt …“)
     @Published var kontoWechselLaeuft = false
+    /// Nach der Anmeldung eines Kontos: Ladebildschirm „Daten aktualisieren“, bis die Stammdaten neu geladen sind
+    @Published var datenAktualisierung = false
 
     /// Rechte für Entschuldigungen (Fachlehrkraft bzw. Klassenleitung); nil = noch nicht geladen.
     @Published var entschuldigungsrechte: Entschuldigungsrechte? = nil
@@ -315,6 +317,9 @@ final class AppZustand: ObservableObject {
         Kontenspeicher.sitzungSichern(fuer: konto.id)
         let neuesKonto = Kontenspeicher.aktivId != konto.id || phase != .angemeldet
         Kontenspeicher.aktivId = konto.id
+        // Neu angemeldetes Konto (nicht bei Startargumenten): „Daten aktualisieren“ über die neue Oberfläche legen
+        let ladebild = neuesKonto && !Startsteuerung.aktiv
+        if ladebild { datenAktualisierung = true }
         if neuesKonto {
             oberflaecheZuruecksetzen()
             kontoStand += 1
@@ -322,6 +327,17 @@ final class AppZustand: ObservableObject {
         }
         uebernehmen(s)
         pushTokenMelden()
+        if ladebild { await stammdatenAktualisieren() }
+    }
+
+    /// Stammdaten des neuen Kontos laden, solange „Daten aktualisieren“ zu sehen ist (mindestens kurz, damit der
+    /// Ladebildschirm nicht nur aufblitzt).
+    private func stammdatenAktualisieren() async {
+        let beginn = Date()
+        await entschuldigungsrechteLaden(neu: true)
+        let rest = 0.8 - Date().timeIntervalSince(beginn)
+        if rest > 0 { try? await Task.sleep(nanoseconds: UInt64(rest * 1_000_000_000)) }
+        datenAktualisierung = false
     }
 
     /// Aktives Konto abmelden und vom Gerät entfernen; gibt es weitere Konten, in das nächste wechseln.
@@ -399,7 +415,7 @@ struct NotizAenderung: Equatable {
 /// `-uiServer http://127.0.0.1:5077 -uiLogin bec -uiPasswort … -uiAnsicht woche|tag|details|termine|abwesenheiten
 ///  -uiDatum 2026-10-14 -uiPlan klasse:6a`
 /// Weitere Ansichten: mitteilungen, verfassen (Blatt „Mitteilung verfassen“), filter und startzeitraum (Meine Abwesenheiten),
-/// profil, passwort, klassenabwesenheiten (Klassenleitung). Bei „details“ öffnet `-uiSeite schueler|pruefung|…` zusätzlich
+/// profil, passwort, klassenabwesenheiten (Klassenleitung), laden (Ladebildschirm „Daten aktualisieren“ bleibt stehen). Bei „details“ öffnet `-uiSeite schueler|pruefung|…` zusätzlich
 /// eine Unterseite der Stundendetails.
 enum Startsteuerung {
     private static func wert(_ schluessel: String) -> String? {
@@ -415,7 +431,8 @@ enum Startsteuerung {
     static var login: String? { wert("uiLogin") }
     static var passwort: String? { wert("uiPasswort") }
     /// woche (Standard), tag, details, aufsicht, termine, abwesenheiten, filter, startzeitraum, klassenabwesenheiten,
-    /// mitteilungen, mitteilung (Detail der ersten Mitteilung mit Anhang), verfassen, profil, passwort
+    /// mitteilungen, mitteilung (Detail der ersten Mitteilung mit Anhang), verfassen, profil, passwort,
+    /// laden (Ladebildschirm „Daten aktualisieren“ dauerhaft über der Oberfläche)
     static var ansicht: String? { wert("uiAnsicht")?.lowercased() }
     /// Angezeigter Tag (yyyy-MM-dd)
     static var datum: Date? { wert("uiDatum").flatMap { Datumsformat.datum($0) } }
