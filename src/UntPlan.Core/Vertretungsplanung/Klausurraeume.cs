@@ -32,4 +32,69 @@ public static class Klausurraeume
             }
         return res;
     }
+
+    /// <summary>Räume einer Prüfungszeile: Raum der Zeile und Zusatzräume; ohne eigenen Raum die Räume der Prüfung bzw. der Raum des Unterrichts.</summary>
+    private static List<int> Raeume(Vertretung v, Klausur k) =>
+        v.VertretungsraumId is int r ? v.ZusatzraumIds.Prepend(r).Distinct().ToList()
+        : k.RaumIds.Count > 0 ? k.RaumIds.ToList()
+        : v.UnterrichtId.HasValue && v.RaumId is int ur ? new List<int> { ur } : new List<int>();
+
+    /// <summary>
+    /// Raumänderung am Desktop an einer Prüfungszeile (bearbeitete Zeile mit anderem Raum als die Prüfung, z. B. Raum ersetzen bzw.
+    /// hinzufügen in der Vertretungsliste): Der Desktop gewinnt – die Räume der Zeile werden die Räume der ganzen Prüfung (sie ersetzen,
+    /// was aus UntPlanWeb kam), alle Prüfungszeilen des Tages erhalten sie. Maßgeblich ist die zuletzt geänderte Zeile. Zeilen ohne Raum
+    /// (gesperrter bzw. gelöschter Raum, noch kein Ersatz) ändern nichts. Ergebnis: geändert.
+    /// </summary>
+    public static bool AusZeilenUebernehmen(Schuldatei d, Klausur k)
+    {
+        var zeilen = d.Vertretungen.Where(v => v.KlausurId == k.Id && v.Datum == k.Datum && v.Art == VertretungsArt.Klausur).ToList();
+        static bool Gleich(IEnumerable<int> a, IEnumerable<int> b) => a.ToHashSet().SetEquals(b);
+        var neu = zeilen.Where(v => v.Bearbeitet && v.VertretungsraumId.HasValue && !v.RaumVerdraengt && !Gleich(Raeume(v, k), k.RaumIds)
+                                    && !(k.RaumIds.Count == 0 && v.UnterrichtId.HasValue && Gleich(Raeume(v, k), new[] { v.RaumId ?? -1 })))
+            .OrderByDescending(v => v.Geaendert).FirstOrDefault();
+        if (neu is null) return false;
+        k.RaumIds = Raeume(neu, k);
+        RaeumeSetzen(zeilen, k);
+        return true;
+    }
+
+    /// <summary>Alle Prüfungszeilen auf die Räume der Prüfung setzen (z. B. nach einer Raumänderung in UntPlanWeb bzw. am Desktop).</summary>
+    public static void RaeumeSetzen(IEnumerable<Vertretung> zeilen, Klausur k)
+    {
+        foreach (var v in zeilen.Where(v => v.KlausurId == k.Id && v.Art == VertretungsArt.Klausur))
+        {
+            v.VertretungsraumId = k.RaumIds.Cast<int?>().FirstOrDefault();
+            v.ZusatzraumIds = k.RaumIds.Skip(1).ToList();
+            v.RaumGesperrt = false;
+            v.RaumAbwesenheitId = null;
+        }
+    }
+
+    /// <summary>
+    /// Raumabsenz bzw. Veranstaltung im Klausurraum: Die Prüfungszeile verliert den gesperrten Raum (Kennzeichen „Raum gesperrt“, offene
+    /// Raumvertretung „???“ wie bei Unterricht in einem gesperrten Raum); freie weitere Räume bleiben. Ist der Raum wieder frei, erhält eine
+    /// Zeile ohne Ersatzraum wieder die Räume der Prüfung. Ein am Desktop gewählter Ersatzraum (nicht gesperrt) bleibt.
+    /// </summary>
+    public static void SperrePruefen(Schuldatei d, Vertretung v, Klausur k)
+    {
+        if (v.IstEntfall || v.RaumVerdraengt) return;
+        var raeume = Raeume(v, k);
+        var gesperrt = raeume.Where(r => Absenzen.RaumGesperrt(d, r, v.Datum, v.Stunde)).ToList();
+        if (gesperrt.Count == 0)
+        {
+            // wieder frei: Räume der Prüfung
+            if (v.VertretungsraumId is null && k.RaumIds.Count > 0)
+            {
+                v.VertretungsraumId = k.RaumIds[0];
+                v.ZusatzraumIds = k.RaumIds.Skip(1).ToList();
+            }
+            v.RaumGesperrt = false;
+            v.RaumAbwesenheitId = null;
+            return;
+        }
+        v.RaumGesperrt = true;
+        v.RaumAbwesenheitId = Absenzen.Raum(d, gesperrt[0], v.Datum, v.Stunde)?.Id;
+        v.VertretungsraumId = null;
+        v.ZusatzraumIds = raeume.Where(r => !gesperrt.Contains(r)).ToList();
+    }
 }

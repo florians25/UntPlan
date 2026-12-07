@@ -652,6 +652,13 @@ public sealed class Plandienst
                 Elementtyp.Raum => Enthaelt(r.Raeume, kurz) || (v != null && ((v.VertrVon.Trim().Length == 0 && RaumListe(v.Raum).Contains(kurz, Ci)) || (r.Raeume.Count == 0 && r.Status != "entfall" && RaumListe(v.NeuerRaum).Contains(kurz, Ci)))),
                 _ => false,
             };
+            // vorgemerkte Prüfung in einer Kopplung: gilt auch im Plan der Lehrkräfte der übrigen Zeilen (sie bleiben bei ihren Klassen in der
+            // Prüfung, wie nach der Übernahme in UntPlan) – nur Unterricht, in dem eine Aufsicht der Prüfung eine Zeile hat
+            if (!betrifft && typ == Elementtyp.Lehrer && r.Status == "vorgemerkt" && r.Art == "Klausur" && r.Lehrer.Count > 0
+                && roh.Any(x => x.Stunde == r.Stunde && x.Unterricht is int xu && x.Status is not ("entfall" or "vorgemerkt") && Enthaelt(x.Lehrer, kurz)
+                    && x.Klassen.Any(c => Enthaelt(r.Klassen, c))
+                    && roh.Any(y => y.Unterricht == xu && y.Stunde == r.Stunde && y.Status != "vorgemerkt" && y.Lehrer.Any(l => Enthaelt(r.Lehrer, l)))))
+                betrifft = true;
             // vorgemerkte Raumänderung eines Unterrichts: wird unten auf die Stunde gelegt, falls diese im Plan steht
             if (!betrifft && !(r.Status == "vorgemerkt" && r.Unterricht.HasValue && r.Art != "Klausur")) continue;
             var k = KarteBauen(s, d, typ, kurz, r, v, zeiten);
@@ -726,8 +733,9 @@ public sealed class Plandienst
             var ziel = einzel[i];
             if (!raumbuchung)
             {
-                var kr = r.Raeume.Count == 0 ? ziel.Raeume
-                    : r.Raeume.Select(x => ziel.Raeume.FirstOrDefault(w => Ci.Equals(w.K, x)) ?? new Wert(x, ziel.Raeume.FirstOrDefault()?.K ?? "", true)).ToList();
+                // Raum der Prüfung: unverändert, wenn die Stunde (bzw. eine Zeile ihrer Kopplung) ohnehin dort stattfindet – sonst Änderung vom
+                // bisherigen Raum; nie „+“ nur deshalb, weil die Zeile keinen eigenen Raum hat
+                var kr = r.Raeume.Count == 0 ? ziel.Raeume : PruefungsRaeume(ziel, r.Raeume.Select(x => new Wert(x)), roh);
                 einzel[i] = ziel with { Status = "klausur", Art = "Klausur", Vormerkung = true, PruefungBeschreibung = r.Beschreibung, Text = r.Text, Raeume = kr };
                 // Kopplung: die übrigen Zeilen desselben Unterrichts zur selben Zeit gehören zur Prüfung (keine davon „abgegeben“)
                 for (var j = 0; j < einzel.Count; j++)
@@ -1027,6 +1035,32 @@ public sealed class Plandienst
         return res;
     }
 
+    /// <summary>
+    /// Räume, in denen der Unterricht der Karte zu ihrer Zeit laut Paket stattfindet – über alle Zeilen desselben Unterrichts (Kopplung):
+    /// Zeilen ohne eigenen Raum bzw. in einem anderen Raum der Kopplung gehören zum selben Unterricht.
+    /// </summary>
+    internal static List<string> KopplungsRaeume(Karte x, IReadOnlyList<Rohstunde> roh) => x.Unterricht is not int u ? new List<string>()
+        : roh.Where(r => r.Unterricht == u && r.Stunde >= x.Von && r.Stunde <= x.Bis && r.Status != "vorgemerkt")
+            .SelectMany(r => r.Raeume.SelectMany(RaumListe)).Where(r => r.Length > 0).Distinct(Ci).ToList();
+
+    /// <summary>
+    /// Räume einer Stunde, die zur Prüfung wird: Ein Prüfungsraum ist unverändert (kein Label), wenn die Stunde bzw. eine Zeile ihrer Kopplung
+    /// ohnehin dort stattfindet; sonst eine Änderung vom bisherigen Raum („alt → neu“). Hatte weder die Stunde noch ihre Kopplung einen Raum,
+    /// steht der Prüfungsraum schlicht da – nie „+“ nur deshalb, weil eine Kopplungszeile keinen eigenen Raum hat.
+    /// </summary>
+    internal static List<Wert> PruefungsRaeume(Karte x, IEnumerable<Wert> pruefung, IReadOnlyList<Rohstunde> roh)
+    {
+        var bisher = x.Raeume.Select(w => w.Alt is { Length: > 0 } a && w.K.Length == 0 ? new Wert(a) : w).Where(w => w.K.Length > 0).ToList();
+        var kopplung = KopplungsRaeume(x, roh);
+        var alt = bisher.FirstOrDefault()?.K ?? kopplung.FirstOrDefault();
+        var liste = pruefung.ToList();
+        var res = liste.Where(w => w.K.Length > 0).Select(w => bisher.FirstOrDefault(b => Ci.Equals(b.K, w.K))
+            ?? (kopplung.Contains(w.K, Ci) || alt is null ? new Wert(w.K) : new Wert(w.K, alt, true))).ToList();
+        // Prüfungsraum gesperrt, noch ohne Ersatz (offene Raumvertretung): bisheriger Raum durchgestrichen wie bei Unterricht
+        if (liste.Any(w => w.K.Length == 0 && w.Neu)) res.Insert(0, new Wert("", alt ?? "???", true));
+        return res;
+    }
+
     private static bool IstPruefungsKarte(Karte x) => x.Unterricht is null && (x.Status == "klausur" || Ci.Equals(x.Art, "Klausur"));
 
     /// <summary>
@@ -1104,11 +1138,7 @@ public sealed class Plandienst
             {
                 var raeume = x.Raeume;
                 // Unterricht entfällt wegen der Prüfung: die Prüfung findet in ihrem Raum statt – bisheriger Raum als Änderung
-                if (WegenPruefung(x, kl) && kl.Raeume.Count > 0)
-                {
-                    var bisher = x.Raeume.Select(w => w.Alt is { Length: > 0 } a && w.K.Length == 0 ? new Wert(a) : w).Where(w => w.K.Length > 0).ToList();
-                    raeume = kl.Raeume.Where(w => w.K.Length > 0).Select(w => bisher.FirstOrDefault(b => Ci.Equals(b.K, w.K)) ?? new Wert(w.K, bisher.FirstOrDefault()?.K, true)).ToList();
-                }
+                if (WegenPruefung(x, kl) && kl.Raeume.Count > 0) raeume = PruefungsRaeume(x, kl.Raeume, roh);
                 // abwesende Aufsicht (offen bzw. vertreten): die Lehrkräfte der Prüfungszeile, die bisherige Aufsicht durchgestrichen
                 var lehrer = kl.Lehrer.Any(w => !string.IsNullOrEmpty(w.Alt))
                     ? LehrerEinmal(kl.Lehrer.Concat(x.Lehrer.Where(w => !kl.Lehrer.Any(z => Ci.Equals(z.Alt, w.K) || Ci.Equals(z.K, w.K)))).ToList())
@@ -1124,7 +1154,8 @@ public sealed class Plandienst
             {
                 var teile = g.OrderBy(t => t.i).ToList();
                 var erste = res[teile[0].i];
-                var bisherAlle = teile.SelectMany(t => t.x.Raeume).Select(w => w.Alt is { Length: > 0 } a && w.K.Length == 0 ? a : w.K).Where(r => r.Length > 0).Distinct(Ci).ToList();
+                var bisherAlle = teile.SelectMany(t => t.x.Raeume).Select(w => w.Alt is { Length: > 0 } a && w.K.Length == 0 ? a : w.K).Where(r => r.Length > 0)
+                    .Concat(KopplungsRaeume(erste, roh)).Distinct(Ci).ToList();
                 var pr = kl.Raeume.Where(w => w.K.Length > 0).ToList();
                 var raeume = pr.Count == 0
                     ? teile.SelectMany(t => res[t.i].Raeume).DistinctBy(w => (w.K.ToLowerInvariant(), (w.Alt ?? "").ToLowerInvariant())).ToList()

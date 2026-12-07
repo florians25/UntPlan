@@ -80,6 +80,9 @@ public static class UntPlanWebExport
         StundenplanAenderungen.ImportierteKlausurenZuordnen(d);
         // ältere Teilprüfungen in gekoppelten Stunden: auf die ganze Kopplung erweitern, damit UntPlanWeb alle Klassen erhält
         Klausurkopplung.AlleErweitern(d);
+        // Raumänderungen am Desktop an Prüfungszeilen: gelten für die ganze Prüfung (Desktop gewinnt gegenüber dem Raum aus UntPlanWeb)
+        foreach (var k in d.Klausuren.Where(k => k.Aktiv).ToList())
+            if (Klausurraeume.AusZeilenUebernehmen(d, k)) Vertretungen.Aktualisieren(d, k.Datum);
         var ix = new DatenIndex(d);
         var von = ab.AddDays(-Math.Max(0, o.TageZurueck));
         var bis = ExportBis(d, ab, o);
@@ -168,7 +171,10 @@ public static class UntPlanWebExport
                             Stunde = e.Stunde, Fach = "", Klassen = Kl(pkl.KlassenIds), Lehrer = pz.VertreterId is int pv ? new List<string> { ix.KLehrer(pv) } : new(),
                             // abwesende Aufsicht: offen bzw. vertreten, die bisherige Aufsicht durchgestrichen (die Prüfung findet statt)
                             LehrerAlt = pz.LehrerId is int pa && pa != pz.VertreterId ? new List<string> { ix.KLehrer(pa) } : new List<string>(),
-                            Raeume = pkl.RaumIds.Select(ix.KRaum).ToList(), Status = "zusaetzlich", Vertretung = pz.Id,
+                            // Räume der Prüfungszeile (Raumänderung am Desktop; gesperrter Klausurraum: ohne ihn, offen)
+                            Raeume = pz.VertretungsraumId is int pr ? pz.ZusatzraumIds.Prepend(pr).Distinct().Select(ix.KRaum).ToList()
+                                : pz.RaumGesperrt ? pz.ZusatzraumIds.Select(ix.KRaum).Prepend("???").ToList() : pkl.RaumIds.Select(ix.KRaum).ToList(),
+                            Status = "zusaetzlich", Vertretung = pz.Id,
                             Text = Klausurabsage.WebText(d, pz), Klausur = pk,
                         });
                         continue;
