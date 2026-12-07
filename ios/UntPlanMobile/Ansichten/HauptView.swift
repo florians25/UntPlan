@@ -143,13 +143,13 @@ struct Startbildschirm: View {
 /// Die Lagen sind Bruchteile der Bildschirmhöhe, damit der Aufbau auf anderen Geräten gleich wirkt.
 struct Datenaktualisierung: View {
     /// Mitten in Bruchteilen der Bildschirmhöhe (Vorlage: 874 pt)
-    private static let lageMarke: CGFloat = 170 / 874
-    private static let lageText: CGFloat = 220 / 874
-    private static let lageUhr: CGFloat = 333 / 874
-    private static let lageLadekreis: CGFloat = 455 / 874
-    /// Marke wie im Startbildschirm (Rahmen 80 × 64 pt), auf 62 pt Breite verkleinert
-    private static let markeBreite: CGFloat = 62
-    private static let markeHoehe: CGFloat = 62 * Startbildschirm.hoehe / Startbildschirm.breite
+    private static let lageMarke: CGFloat = 227 / 874
+    private static let lageText: CGFloat = 289 / 874
+    private static let lageUhr: CGFloat = 437 / 874
+    private static let lageLadekreis: CGFloat = 597 / 874
+    /// Marke wie im Startbildschirm (Rahmen 80 × 64 pt), auf 100 pt Breite (sichtbare Marke etwa 80 pt wie in der Vorlage)
+    private static let markeBreite: CGFloat = 100
+    private static let markeHoehe: CGFloat = 100 * Startbildschirm.hoehe / Startbildschirm.breite
 
     var body: some View {
         GeometryReader { geo in
@@ -166,10 +166,11 @@ struct Datenaktualisierung: View {
                     .foregroundStyle(Color(red: 0x8E / 255, green: 0x8E / 255, blue: 0x93 / 255))
                     .position(x: mitteX, y: h * Self.lageText)
                 Ladeuhr()
-                    .frame(width: 76, height: 76)
+                    .frame(width: 101, height: 101)
                     .position(x: mitteX, y: h * Self.lageUhr)
                 ProgressView()
                     .progressViewStyle(.circular)
+                    .controlSize(.large)
                     .tint(Color(uiColor: .systemGray))
                     .position(x: mitteX, y: h * Self.lageLadekreis)
             }
@@ -201,7 +202,7 @@ struct Ladeuhr: View {
                         .stroke(Color.primary, lineWidth: kontur)
                     Uhrzeiger()
                         .fill(Color.primary)
-                        .frame(width: d * 0.2, height: d * 0.72)
+                        .frame(width: d * 0.075, height: d * 0.94)
                         .rotationEffect(.degrees(winkel))
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
@@ -219,8 +220,8 @@ struct Uhrzeiger: Shape {
         let spitze = CGPoint(x: mx, y: rect.minY)
         let laenge = wurzel.y - spitze.y
         let halbeBreite = rect.width / 2
-        // Breiteste Stelle bei etwa 40 % der Länge, zur Spitze schlank auslaufend
-        let hoeheBauch = wurzel.y - laenge * 0.4
+        // Breiteste Stelle bei etwa 60 % der Länge, zur Spitze schlank auslaufend
+        let hoeheBauch = wurzel.y - laenge * 0.6
         var p = Path()
         p.move(to: wurzel)
         p.addCurve(to: spitze,
