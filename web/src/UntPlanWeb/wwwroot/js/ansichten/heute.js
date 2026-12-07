@@ -97,7 +97,7 @@ export async function zeigen(seite, kontext) {
   const zeile = (s, i) => {
     const entfall = istEntfall(s);
     const info = [s.text && s.fach ? `Vertretungstext: ${s.text}` : '', s.notizLehrer ? `Notizen für Lehrkräfte: ${s.notizLehrer}` : '', s.notizSchueler ? `Notizen für Schüler*innen: ${s.notizSchueler}` : ''].filter(Boolean).join('\n');
-    const mitKb = ich.kollegium && s.unterricht && !entfall && s.status !== 'abwesend';
+    const mitKb = ich.kollegium && (s.unterricht || s.klassenbuchSchluessel) && !entfall && s.status !== 'abwesend';
     const fach = s.fachAlt && !entfall ? lehrkraftLabel({ k: s.fach, alt: s.fachAlt }, undefined, '→') : e(s.fach || s.text || s.art || '–');
     const kb = [
       mitKb ? (s.geprueft ? '<span class="nl-chip gruen" data-hover="Abwesenheiten kontrolliert" data-hover-art="dunkel"><i class="bi bi-check2" aria-hidden="true"></i>Anwesenheit</span>'
@@ -106,7 +106,7 @@ export async function zeigen(seite, kontext) {
       s.hausaufgabeFaellig ? '<span class="nl-chip lila" data-hover="Zu dieser Stunde ist eine Hausaufgabe fällig" data-hover-art="dunkel">HA fällig</span>' : '',
     ].filter(Boolean).join('');
     // Lehrstoff in eigener Spalte (Kollegium): Text der Stunde bzw. „Kein Lehrstoff“
-    const stoff = s.unterricht && !entfall && s.status !== 'abwesend' && s.lehrstoff
+    const stoff = (s.unterricht || s.klassenbuchSchluessel) && !entfall && s.status !== 'abwesend' && s.lehrstoff
       ? `<span class="hu-stoff" data-hover="${e(s.lehrstoff)}" data-hover-art="dunkel">${e(s.lehrstoff)}</span>`
       : mitKb ? '<span class="nl-chip gelb">Kein Lehrstoff</span>' : '';
     return `<tr class="${entfall ? 'entfall' : ''}" data-i="${i}" tabindex="0">
@@ -151,7 +151,7 @@ export async function zeigen(seite, kontext) {
   // Klick auf eine Stunde öffnet die Stundendetails (Klassenbuch)
   const karten = stunden.map(s => ({
     datum: d.tag ?? d.datum, von: s.von, bis: s.bis, beginn: s.beginn, ende: s.ende, status: s.status, fach: s.fach, fachName: s.fachName, fachAlt: s.fachAlt, farbe: s.farbe,
-    klassen: s.klassen, lehrer: s.lehrer, raeume: s.raeume, art: s.art, text: s.text, unterricht: s.unterricht, gruppe: s.gruppe, zusaetzlich: s.zusaetzlich,
+    klassen: s.klassen, lehrer: s.lehrer, raeume: s.raeume, art: s.art, text: s.text, unterricht: s.unterricht, klassenbuchSchluessel: s.klassenbuchSchluessel, gruppe: s.gruppe, zusaetzlich: s.zusaetzlich,
     notizSchueler: s.notizSchueler, notizLehrer: s.notizLehrer, lehrerAbwesend: s.lehrerAbwesend, vertretungOffen: s.vertretungOffen, klasseAbwesend: s.klasseAbwesend, abwesendeKlassen: s.abwesendeKlassen,
   }));
   const oeffnen = tr => {

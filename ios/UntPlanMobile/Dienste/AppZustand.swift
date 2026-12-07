@@ -226,7 +226,7 @@ final class AppZustand: ObservableObject {
 
     /// Notiz einer Stunde gespeichert (nil = unverändert): Karte im Plan sofort anpassen und den Plan neu laden.
     func notizGespeichert(_ karte: Karte, schueler: String?, lehrer: String?) {
-        guard let u = karte.unterricht else { return }
+        guard let u = karte.klassenbuchUnterricht else { return }
         notizAenderung = NotizAenderung(datum: karte.datum, unterricht: u, von: karte.von, bis: karte.bis,
                                         schueler: schueler, lehrer: lehrer)
     }

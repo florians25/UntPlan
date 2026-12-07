@@ -115,7 +115,9 @@ export async function zeigen(seite, kontext, [bereichParam, artParam, lehrerPara
 
   // Stundendetails: Liste = sichtbare Zeilen (Pfeile blättern durch die offenen Stunden)
   const karte = z => ({ datum: z.datum, von: z.von, bis: z.bis, beginn: z.beginn, ende: z.ende, status: z.status === 'klausur' ? 'regulaer' : z.status, fach: z.fach, fachName: z.fachName,
-    farbe: z.farbe, klassen: z.klassen.map(k => ({ k })), lehrer: [{ k: z.lehrer }], raeume: z.raeume.map(k => ({ k })), art: z.art, text: '', unterricht: z.unterricht });
+    farbe: z.farbe, klassen: z.klassen.map(k => ({ k })), lehrer: [{ k: z.lehrer }], raeume: z.raeume.map(k => ({ k })), art: z.art, text: '',
+    // zusätzliche Unterrichtsstunde bzw. Veranstaltung ohne Unterricht: negativer Klassenbuch-Schlüssel des Servers
+    unterricht: z.unterricht > 0 ? z.unterricht : null, klassenbuchSchluessel: z.unterricht < 0 ? z.unterricht : null });
 
   const binden = liste => {
     const karten = liste.map(karte);

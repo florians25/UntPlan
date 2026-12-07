@@ -134,6 +134,21 @@ public sealed partial class Klassenbuchdienst
                 if (schueler.TryAdd(x.Id, x)) unterricht[x.Id] = g.Key;
             gaeste.UnionWith(Klassenzugehoerigkeit.Gaeste(s, g.Key, d));
         }
+        // zusätzliche Stunde aus dem Buchungsmodul mit Schülergruppe bzw. zu einem Unterricht aus UntPlan: nur diese Teilnehmer*innen
+        if (karte.KlassenbuchSchluessel.HasValue && Buchungsdienst.Schuelergruppe(_db, d, karte.Von, jeKlasse.Keys) is var (auswahl, planUnterricht))
+        {
+            if (planUnterricht is int pu)
+            {
+                schueler.Clear();
+                foreach (var x in Klassenzugehoerigkeit.DerStunde(s, pu, jeKlasse.Keys, d)) schueler.TryAdd(x.Id, x);
+                gaeste.UnionWith(Klassenzugehoerigkeit.Gaeste(s, pu, d));
+            }
+            if (auswahl.Count > 0)
+            {
+                var ids = auswahl.ToHashSet();
+                foreach (var id in schueler.Keys.Where(id => !ids.Contains(id)).ToList()) schueler.Remove(id);
+            }
+        }
         var de = StringComparer.Create(new System.Globalization.CultureInfo("de-DE"), true);
         var liste = schueler.Values.OrderBy(x => x.Klasse, de).ThenBy(x => x.Name, de).ThenBy(x => x.Vorname, de).ToList();
         return (liste, unterricht, gaeste);

@@ -213,6 +213,12 @@ struct Karte: Decodable, Identifiable, Sendable {
     var ohneLehrkraft: Bool = false
     var vertretung: Int?
     var unterricht: Int?
+    /// Klassenbuch einer Stunde ohne Unterricht (zusätzliche Unterrichtsstunde, zusätzlicher Unterricht bzw. Aktivität aus dem
+    /// Buchungsmodul, Veranstaltung mit Klassen und Lehrkraft): negativer Schlüssel des Servers anstelle des Unterrichts, sonst nil.
+    var klassenbuchSchluessel: Int? = nil
+    /// Unterricht, unter dem das Klassenbuch geführt wird (Lehrstoff, Anwesenheitskontrolle, Hausaufgaben, Notizen): der Unterricht
+    /// der Stunde bzw. der Klassenbuch-Schlüssel einer Stunde ohne Unterricht. nil = Stunde ohne Klassenbuch.
+    var klassenbuchUnterricht: Int? { unterricht ?? klassenbuchSchluessel }
     /// Schülergruppe der Stunde aus UntPlan (Desktop legt sie automatisch als „Fach_Klassen_Lehrkraft“ an, z. B. „FU1_FIS4A_LN“;
     /// Vertretung bzw. Sondereinsatz mit eigener Gruppe vor Unterricht). Steht im Kopf der Stundendetails: „Klasse | Schülergruppe“.
     var gruppe: String
@@ -244,7 +250,7 @@ struct Karte: Decodable, Identifiable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case datum, von, bis, beginn, ende, status, fach, fachAlt, fachName, farbe, klassen, lehrer, raeume, art, text, pruefung, pruefungDetails, pruefungBeschreibung
-        case vertretung, unterricht, gruppe, notizSchueler, notizLehrer, hausaufgabeFaellig, zusaetzlich, abwesendeKlassen, abwesendText, online
+        case vertretung, unterricht, klassenbuchSchluessel, gruppe, notizSchueler, notizLehrer, hausaufgabeFaellig, zusaetzlich, abwesendeKlassen, abwesendText, online
         case lehrerAbwesend, bereitschaft, bereitschaftAbwesend, standbyAbsent, mitklassen, vertretungOffen, klasseAbwesend, ohneLehrkraft
         case onlineLink, onlineUrl, onlinelink
         case verlegung, moved, verlegungVon, verlegungNach, marker
@@ -325,6 +331,7 @@ struct Karte: Decodable, Identifiable, Sendable {
         pruefungBeschreibung = c.text(.pruefungBeschreibung)
         vertretung = c.zahl(.vertretung)
         unterricht = c.zahl(.unterricht)
+        klassenbuchSchluessel = c.zahl(.klassenbuchSchluessel)
         gruppe = c.text(.gruppe)
         notizSchueler = c.text(.notizSchueler)
         notizLehrer = c.text(.notizLehrer)

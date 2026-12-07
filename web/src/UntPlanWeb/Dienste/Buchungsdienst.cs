@@ -943,6 +943,21 @@ public sealed class Buchungsdienst
         }
     }
 
+    /// <summary>
+    /// Schülergruppe einer Stunde aus dem Buchungsmodul (zusätzlicher Unterricht, Aktivität) für das Klassenbuch: aktive Buchung am Tag d,
+    /// die die Stunde umfasst und genau diese Klassen hat (auch nach der Übernahme in UntPlan, dann als Sondereinsatz im Plan). Liefert die
+    /// gewählten Schüler*innen und den Unterricht aus UntPlan, zu dem die Stunde gebucht wurde; null ohne passende Buchung.
+    /// </summary>
+    public static (List<int> Schueler, int? PlanUnterricht)? Schuelergruppe(Db db, DateOnly d, int stunde, IEnumerable<string> klassen)
+    {
+        var k = klassen.Where(x => x.Length > 0).ToHashSet(Ci);
+        if (k.Count == 0) return null;
+        var b = db.Liste("SELECT * FROM buchungen WHERE datum = @d AND status = 'aktiv' AND art IN (@a, @u) AND stunde_von <= @s AND stunde_bis >= @s ORDER BY id", Lesen,
+                Db.P("@d", Plandienst.Iso(d)), Db.P("@a", Buchungsarten.Aktivitaet), Db.P("@u", Buchungsarten.Unterricht), Db.P("@s", stunde))
+            .FirstOrDefault(x => x.Klassen.ToHashSet(Ci).SetEquals(k) && (x.Schueler.Count > 0 || x.PlanUnterricht.HasValue));
+        return b is null ? null : (b.Schueler, b.PlanUnterricht);
+    }
+
     // ------------------------------------------------------------------------------------------ Schnittstelle zu UntPlan
 
     /// <summary>

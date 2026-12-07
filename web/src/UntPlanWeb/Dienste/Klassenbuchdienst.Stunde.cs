@@ -42,8 +42,8 @@ public sealed partial class Klassenbuchdienst
     /// <summary>Hausaufgaben genau zur Karte: Block (Stunden von–bis) bzw. nur die Einzelstunde.</summary>
     private List<Hausaufgabe> HausaufgabenDerKarte(DateOnly d, Karte k) => k.Einzelstunde is int n
         ? _db.Liste("SELECT * FROM hausaufgaben_eintraege WHERE datum = @d AND unterricht = @u AND stunde = @s ORDER BY id", LesenHausaufgabe,
-            Db.P("@d", d), Db.P("@u", k.Unterricht ?? 0), Db.P("@s", -n))
-        : HausaufgabenDerStunde(d, k.Von, k.Bis, k.Unterricht ?? 0);
+            Db.P("@d", d), Db.P("@u", k.KlassenbuchUnterricht ?? 0), Db.P("@s", -n))
+        : HausaufgabenDerStunde(d, k.Von, k.Bis, k.KlassenbuchUnterricht ?? 0);
 
     /// <summary>
     /// Hausaufgaben für die Stundendetails: die des Blocks (gelten für alle Stunden) und die der Einzelstunden – ohne
@@ -198,7 +198,7 @@ public sealed partial class Klassenbuchdienst
     {
         // Abwesenheitsgrund einer Klasse nur fürs Kollegium
         if (!kollegium) karten = karten.Select(k => k.AbwesendText.Length > 0 ? k with { AbwesendText = k.Status == "entfall" ? "Klasse abwesend" : "abwesend" } : k).ToList();
-        var mitUnterricht = karten.Where(k => k.Unterricht.HasValue).ToList();
+        var mitUnterricht = karten.Where(k => k.KlassenbuchUnterricht.HasValue).ToList();
         if (mitUnterricht.Count == 0) return karten;
         var von = DateOnly.Parse(mitUnterricht.Min(k => k.Datum)!);
         var bis = DateOnly.Parse(mitUnterricht.Max(k => k.Datum)!);
@@ -206,7 +206,7 @@ public sealed partial class Klassenbuchdienst
         var faellig = _db.Liste("SELECT * FROM hausaufgaben_eintraege WHERE faellig >= @v AND faellig <= @b", LesenHausaufgabe, Db.P("@v", von), Db.P("@b", bis));
         return karten.Select(k =>
         {
-            if (k.Unterricht is not int u) return k;
+            if (k.KlassenbuchUnterricht is not int u) return k;
             // gekoppelte Karten mit unterschiedlichen Fächern teilen sich den Unterricht: nur Einträge der Lehrkräfte dieser Karte
             var lehrer = k.Lehrer.SelectMany(w => new[] { w.K, w.Alt ?? "" }).Where(x => x.Length > 0).ToHashSet(Ci);
             var e = eintraege.Where(x => x.Datum == k.Datum && x.Unterricht == u && x.Stunde >= k.Von && x.Stunde <= k.Bis

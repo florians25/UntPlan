@@ -201,6 +201,18 @@ public sealed record Karte(
     /// durchgestrichen zu zeigen (siehe <see cref="Plandienst.TeilentfallInKopplung"/>); allein erscheint sie nie.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore] public bool NurKopplung { get; init; }
+
+    /// <summary>
+    /// Klassenbuch einer Stunde ohne Unterricht aus UntPlan: zusätzliche Unterrichtsstunde (Sondereinsatz bzw. zusätzliche Stunde vom
+    /// Desktop, zusätzlicher Unterricht bzw. Aktivität aus dem Buchungsmodul) oder Veranstaltung, jeweils mit Klassen und mindestens einer
+    /// Lehrkraft. Ersatz für <see cref="Unterricht"/> in allen Klassenbuch-Abfragen (Lehrstoff, Anwesenheitskontrolle, Hausaufgaben,
+    /// Notizen): immer negativ, damit sich die Einträge nie mit regulärem Unterricht derselben Stunde mischen (siehe
+    /// <see cref="Plandienst.KlassenbuchSchluesselSetzen"/>). Sonst null.
+    /// </summary>
+    public int? KlassenbuchSchluessel { get; init; }
+
+    /// <summary>Unterricht, unter dem das Klassenbuch dieser Karte geführt wird: der Unterricht aus UntPlan bzw. <see cref="KlassenbuchSchluessel"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public int? KlassenbuchUnterricht => Unterricht ?? KlassenbuchSchluessel;
 }
 
 /// <summary>
@@ -793,8 +805,52 @@ public sealed class Plandienst
         var gekoppelt = Kopplungen(TeilentfallInKopplung(einzel)).Where(k => !k.NurKopplung).Select(k => k.Zusaetzlich && k.Status == "geaendert" && k.Verlegung is null
             && k.Lehrer.Any(w => w.K.Length > 0 && !string.IsNullOrEmpty(w.Alt)) ? k with { Lehrer = ZusatzLehrer(k.Lehrer) } : k).ToList();
         // erst nach ZusatzPruefen steht fest, welche Karten Zusatzstunden sind – deren Räume gelten dann als hinzugefügt („+B003“)
-        return ZusatzRaeume(ZusatzPruefen(Zusammenfassen(KlassenAbwesenheit(s, d, KlassenVeranstaltung(s, d, gekoppelt), typ, kurz), zeiten))).Select(LabelVorne).ToList();
+        return ZusatzRaeume(ZusatzPruefen(Zusammenfassen(KlassenAbwesenheit(s, d, KlassenVeranstaltung(s, d, gekoppelt), typ, kurz), zeiten))).Select(LabelVorne)
+            .Select(KlassenbuchSchluesselSetzen).ToList();
     }
+
+    /// <summary>
+    /// Stunde ohne Unterricht aus UntPlan, die trotzdem ein Klassenbuch (Lehrstoff, Anwesenheitskontrolle) bekommt: zusätzliche
+    /// Unterrichtsstunde (Status „geaendert“, z. B. Sondereinsatz), zusätzlicher Unterricht aus dem Buchungsmodul (Status „buchung“, Art
+    /// „… Zusätzlicher Unterricht“) bzw. Veranstaltung oder Aktivität (Status „veranstaltung“) – jeweils nur mit mindestens einer Klasse und
+    /// mindestens einer Lehrkraft in dieser Stunde. Veranstaltungen ohne Klassen bzw. ohne Lehrkraft, Raumbuchungen, Prüfungen, Entfall und
+    /// Vormerkungen nie.
+    /// </summary>
+    public static bool ZusatzMitKlassenbuch(Karte k)
+    {
+        if (k.Unterricht.HasValue || k.Klausur.HasValue || k.Bereitschaft) return false;
+        if (!k.Klassen.Any(w => w.K.Length > 0) || !k.Lehrer.Any(w => w.K.Length > 0 && !IstPlatzhalter(w.K))) return false;
+        return k.Status switch
+        {
+            "geaendert" => true,
+            "buchung" => k.Art.Contains("Zusätzlicher Unterricht", StringComparison.OrdinalIgnoreCase),
+            "veranstaltung" => true,
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Schlüssel im Klassenbuch für eine Stunde ohne Unterricht (siehe <see cref="ZusatzMitKlassenbuch"/>): aus Fach und Klassen der Stunde
+    /// abgeleitet, damit er in jedem Plan (Klassen-, Lehrer-, Raumplan, Apps) gleich ist und auch nach der Übernahme einer Buchung in UntPlan
+    /// (dann als Sondereinsatz im Paket) erhalten bleibt. Zusammen mit Datum, Blockbeginn und Lehrkraft ist der Eintrag eindeutig.
+    /// Immer negativ (−1 … −1 073 741 824): Unterrichte aus UntPlan sind positiv, reguläre Stunden derselben Zeit mischen sich nie mit ihm.
+    /// </summary>
+    public static int KlassenbuchSchluesselVon(string fach, IEnumerable<string> klassen)
+    {
+        var text = (fach ?? "").Trim().ToLowerInvariant() + "|" + string.Join(",", klassen.Select(x => x.Trim().ToLowerInvariant()).Where(x => x.Length > 0)
+            .Distinct().OrderBy(x => x, StringComparer.Ordinal));
+        // FNV-1a (32 Bit): stabil über Programmstarts und Plattformen (string.GetHashCode ist zufällig je Prozess)
+        uint h = 2166136261;
+        foreach (var b in System.Text.Encoding.UTF8.GetBytes(text)) { h ^= b; h *= 16777619; }
+        return -(int)(h & 0x3FFFFFFF) - 1;
+    }
+
+    /// <summary>Setzt <see cref="Karte.KlassenbuchSchluessel"/> an Stunden ohne Unterricht mit Klassenbuch (siehe <see cref="ZusatzMitKlassenbuch"/>).</summary>
+    public static Karte KlassenbuchSchluesselSetzen(Karte k) => !ZusatzMitKlassenbuch(k) ? k.KlassenbuchSchluessel is null ? k : k with { KlassenbuchSchluessel = null }
+        : k with { KlassenbuchSchluessel = KlassenbuchSchluesselVon(k.Fach, k.Klassen.Select(w => w.K)) };
+
+    /// <summary>Ist der Unterricht ein Schlüssel einer Stunde ohne Unterricht (siehe <see cref="Karte.KlassenbuchSchluessel"/>)?</summary>
+    public static bool IstKlassenbuchSchluessel(int unterricht) => unterricht < 0;
 
     /// <summary>Räume mit Label (geändert, hinzugekommen, entfernt) stehen vorne – wie in der Vorlage („[A103], C103“); sonst bleibt die Reihenfolge.</summary>
     internal static Karte LabelVorne(Karte k)

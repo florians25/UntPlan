@@ -157,15 +157,16 @@ public static partial class OberflaecheApi
                 if (!Rechtedienst.PlanSichtbar(b, d, uhr.Heute)) continue;
                 var iso = Plandienst.Iso(d);
                 // Karten aus den Klassen (bzw. Lehrkräften), doppelte (gleicher Unterricht, gleiche Stunde) nur einmal
+                // auch zusätzliche Unterrichtsstunden und Veranstaltungen mit Klassenbuch (Stunden ohne Unterricht, Karte.KlassenbuchSchluessel)
                 var quelle = klassen.Count > 0
-                    ? klassen.SelectMany(k => plan.Karten(s, d, Elementtyp.Klasse, k))
-                    : lehrerListe.SelectMany(l => plan.Karten(s, d, Elementtyp.Lehrer, l));
+                    ? klassen.SelectMany(k => kb.KartenMitZusatz(s, d, Elementtyp.Klasse, k))
+                    : lehrerListe.SelectMany(l => kb.KartenMitZusatz(s, d, Elementtyp.Lehrer, l));
                 var karten = quelle
-                    .Where(z => z.Unterricht.HasValue && z.Klassen.Count > 0 && z.Status is not ("vorgemerkt" or "buchung" or "veranstaltung"))
+                    .Where(z => z.KlassenbuchUnterricht.HasValue && z.Klassen.Count > 0 && (z.KlassenbuchSchluessel.HasValue || z.Status is not ("vorgemerkt" or "buchung" or "veranstaltung")))
                     .Where(z => klassen.Count == 0 || lehrerListe.Count == 0 || Hat(z.Lehrer, lehrerListe))
                     .Where(z => faecher.Count == 0 || faecher.Contains(z.Fach, StringComparer.OrdinalIgnoreCase))
-                    .Where(z => unterricht is null || z.Unterricht == unterricht)
-                    .GroupBy(z => (z.Unterricht, z.Von, z.Bis, z.Fach)).Select(g => g.First())
+                    .Where(z => unterricht is null || z.KlassenbuchUnterricht == unterricht)
+                    .GroupBy(z => (z.KlassenbuchUnterricht, z.Von, z.Bis, z.Fach)).Select(g => g.First())
                     .OrderBy(z => z.Von).ThenBy(z => z.Fach, StringComparer.OrdinalIgnoreCase).ToList();
                 if (karten.Count == 0) continue;
                 var tagVermerke = karten.SelectMany(z => z.Klassen.Select(w => w.K)).Where(w => w.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)
@@ -177,18 +178,18 @@ public static partial class OberflaecheApi
                     kw = System.Globalization.ISOWeek.GetWeekOfYear(d.ToDateTime(TimeOnly.MinValue)),
                     stunden = karten.Select(z =>
                     {
-                        var e = eintraege.FirstOrDefault(y => y.Datum == iso && y.Unterricht == z.Unterricht && y.Stunde >= z.Von && y.Stunde <= z.Bis);
+                        var e = eintraege.FirstOrDefault(y => y.Datum == iso && y.Unterricht == z.KlassenbuchUnterricht && y.Stunde >= z.Von && y.Stunde <= z.Bis);
                         // Fehlzeiten der Teilnehmer*innen dieser Stunde (wie die Schülerkarten der Stundendetails): gespeichert sind sie unter dem Unterricht der
                         // Schülerin bzw. des Schülers (Kurs, Gruppe einer Kopplung, Unterricht laut Klassenplan bei ganztägigen Abwesenheiten), nicht immer unter dem der Karte
                         var teilnehmer = kb.SchuelerDerStunde(s, z, d).Select(x => x.Id).ToHashSet();
-                        var inStunde = fehl.Where(y => y.Datum == iso && y.Stunde >= z.Von && y.Stunde <= z.Bis && (teilnehmer.Contains(y.SchuelerId) || (teilnehmer.Count == 0 && y.Unterricht == z.Unterricht))).ToList();
+                        var inStunde = fehl.Where(y => y.Datum == iso && y.Stunde >= z.Von && y.Stunde <= z.Bis && (teilnehmer.Contains(y.SchuelerId) || (teilnehmer.Count == 0 && y.Unterricht == z.KlassenbuchUnterricht))).ToList();
                         var f = inStunde.Where(y => y.Art == "fehlt").GroupBy(y => y.SchuelerId).Select(g => g.First()).ToList();
-                        var hw = kb.HausaufgabenDerStunde(DateOnly.Parse(iso), z.Von, z.Bis, z.Unterricht!.Value).ToList();
+                        var hw = kb.HausaufgabenDerStunde(DateOnly.Parse(iso), z.Von, z.Bis, z.KlassenbuchUnterricht!.Value).ToList();
                         return new
                         {
                             von = z.Von, bis = z.Bis, beginn = z.Beginn, ende = z.Ende, fach = z.Fach, fachName = z.FachName, farbe = z.Farbe, art = z.Art, klassen = z.Klassen.Select(w => w.K).Where(w => w.Length > 0),
                             lehrer = z.Lehrer.Select(w => w.K).Where(w => w.Length > 0), raeume = z.Raeume.Select(w => w.K).Where(w => w.Length > 0),
-                            status = z.Status, unterricht = z.Unterricht, lehrstoff = e?.Thema ?? "", geprueft = e?.Anwesenheit != null,
+                            status = z.Status, unterricht = z.KlassenbuchUnterricht, lehrstoff = e?.Thema ?? "", geprueft = e?.Anwesenheit != null,
                             abwesend = f.Count, entschuldigt = f.Count(y => y.Status == "entschuldigt"), unentschuldigt = f.Count(y => y.Status == "unentschuldigt"),
                             hausaufgaben = string.Join("; ", hw.Select(h => h.Text)),
                             verspaetet = inStunde.Where(y => y.Art != "fehlt" && f.All(x => x.SchuelerId != y.SchuelerId)).Select(y => y.SchuelerId).Distinct().Count(),
