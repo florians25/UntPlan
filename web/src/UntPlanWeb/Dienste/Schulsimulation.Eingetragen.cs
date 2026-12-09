@@ -16,6 +16,8 @@ public sealed partial class Schulsimulation
     /// <summary>Eingetragene Abwesenheit: Schultage, Stunden (Teil = nur ein Teil eines einzelnen Tages), Grund und Art der Meldung.</summary>
     public sealed record EingetrageneAbsenz(string Lehrer, List<DateOnly> Tage, int StundeVon, int StundeBis, bool Teil, string Grund, string Typ)
     {
+        /// <summary>Aus einer Abwesenheitsmeldung der simulierten Lehrkraft übernommen (UntPlanWeb, „Absenzen*“), nicht von der Vertretungsplanung selbst eingetragen.</summary>
+        public bool AusMeldung { get; init; }
         public DateOnly Von => Tage[0];
         public DateOnly Bis => Tage[^1];
     }
@@ -40,6 +42,20 @@ public sealed partial class Schulsimulation
         if (Hat("operation", " op", "op ", "krankenhaus", "klinik") || g == "op") return "op";
         if (Hat("krank", "au", "erkält", "erkaelt", "unfall", "infekt", "dienstunf")) return "krank";
         return "";
+    }
+
+    /// <summary>Lehrkraft und Zeitraum der Abwesenheitsmeldungen der simulierten Konten (offen bzw. schon übernommen).</summary>
+    private Dictionary<string, List<(DateOnly Von, DateOnly Bis)>> SimulierteAbwesenheitsmeldungen()
+    {
+        var res = new Dictionary<string, List<(DateOnly, DateOnly)>>(Ci);
+        foreach (var (l, v, b) in _db.Liste($"SELECT lehrer, von, bis FROM rueckmeldungen WHERE typ = 'absenz' AND benutzer_id IN {SimKonten}",
+                     r => (r.TextOderNull("lehrer") ?? "", r.TextOderNull("von") ?? "", r.TextOderNull("bis") ?? "")))
+            if (l.Length > 0 && DateOnly.TryParse(v, CultureInfo.InvariantCulture, out var von) && DateOnly.TryParse(b.Length > 0 ? b : v, CultureInfo.InvariantCulture, out var bis))
+            {
+                if (!res.TryGetValue(l, out var liste)) res[l] = liste = new();
+                liste.Add((von, bis));
+            }
+        return res;
     }
 
     /// <summary>Lehrer-Absenzen aus UntPlan als eingetragene Abwesenheiten (nur Schultage, ohne ausgenommene Lehrkräfte).</summary>
@@ -70,7 +86,8 @@ public sealed partial class Schulsimulation
         eigene = new();
         if (eingetragen.Count == 0) return simuliert;
         bool Ueberlappt(Ausfall x, EingetrageneAbsenz e) => Ci.Equals(x.Lehrer, e.Lehrer) && x.Tage.Any(e.Tage.Contains);
-        var res = simuliert.Where(x => !eingetragen.Any(e => Ueberlappt(x, e) && x.Von > e.Von)).ToList();
+        // aus der eigenen Abwesenheitsmeldung übernommen: simulierte Ausfälle bleiben (Rückfall, obwohl die Absenz wegen einer zu langen Meldung noch läuft)
+        var res = simuliert.Where(x => !eingetragen.Any(e => !e.AusMeldung && Ueberlappt(x, e) && x.Von > e.Von)).ToList();
         foreach (var e in eingetragen.OrderBy(x => x.Von).ThenBy(x => x.Lehrer, StringComparer.Ordinal))
         {
             if (res.Any(x => Ueberlappt(x, e)) || eigene.Any(x => Ci.Equals(x.Lehrer, e.Lehrer) && x.Tage.Any(e.Tage.Contains))) continue;
