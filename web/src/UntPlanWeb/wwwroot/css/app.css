@@ -5,6 +5,16 @@
 
 /* ------------------------------------------------------------------ Farben & Maße */
 
+/* Apple-Geräte (iPad, iPhone, Mac) haben Avenir Next als Systemschrift. Die Vorlage setzt dort sichtbar kräftigere Schnitte als
+   „Regular“ (am iPad nachgemessen: Strichstärke normaler Texte wie Medium, Seitenleiste und Tageszeile wie Demi). Darum wird die
+   installierte Systemschrift unter eigenem Namen mit einem Schnitt kräftiger zugeordnet. Auf Geräten ohne Avenir Next greift diese
+   Familie nicht (local() findet nichts), dann gilt wie bisher Lato. Es wird keine Schriftdatei ausgeliefert. */
+@font-face { font-family: "UP Avenir"; font-weight: 100 300; src: local("Avenir Next Regular"), local("AvenirNext-Regular"); }
+@font-face { font-family: "UP Avenir"; font-weight: 400; src: local("Avenir Next Medium"), local("AvenirNext-Medium"); }
+@font-face { font-family: "UP Avenir"; font-weight: 500 600; src: local("Avenir Next Demi Bold"), local("AvenirNext-DemiBold"); }
+@font-face { font-family: "UP Avenir"; font-weight: 700 800; src: local("Avenir Next Bold"), local("AvenirNext-Bold"); }
+@font-face { font-family: "UP Avenir"; font-weight: 900; src: local("Avenir Next Heavy"), local("AvenirNext-Heavy"); }
+
 :root {
   --bs-body-font-weight: 400;
 
@@ -57,7 +67,7 @@
   --u-leiste-zu: 76px;
   --u-kopf: 56px;
   --u-zeile: 80px;
-  --u-schrift: "AvenirNextPro", "Avenir Next", "Lato", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --u-schrift: "AvenirNextPro", "UP Avenir", "Avenir Next", "Lato", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
 
   /* Bootstrap auf die eigenen Farben stellen */
   --bs-primary: var(--u-akzent);
