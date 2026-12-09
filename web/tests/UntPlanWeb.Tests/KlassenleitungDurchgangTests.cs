@@ -37,7 +37,10 @@ public class KlassenleitungDurchgangTests
         // Schultage zurück: Index in der Tagesliste
         var alt = w.Tagesliste.Where(d => d <= heute).OrderByDescending(d => d).Skip(3).First();
         // Klassen mit Klassenleitung (ohne eingetragene Klassenleitung darf niemand die ganze Abwesenheit entschuldigen)
-        var mitLeitung = s.Dienst<Paketdienst>().Aktuell!.Klassen.Values.Where(k => k.Klassenleitung.Count > 0).Select(k => k.Kurz).ToHashSet();
+        // ohne Klassen, deren einzige Klassenleitung im Zeitraum länger ausfällt (Operation, Reha …): dort bleibt bis zur Rückkehr offen
+        bool LangKrank(string l) => w.Ausfaelle.Any(a => a.Lehrer == l && a.Tage.Count >= 6 && a.Von <= heute && a.Bis >= DateOnly.FromDateTime(start));
+        var mitLeitung = s.Dienst<Paketdienst>().Aktuell!.Klassen.Values.Where(k => k.Klassenleitung.Count > 0 && !(k.Klassenleitung.Count == 1 && LangKrank(k.Klassenleitung[0])))
+            .Select(k => k.Kurz).ToHashSet();
         var fz = db.Liste("SELECT datum, status, klasse FROM fehlzeiten WHERE benutzer_id IN (SELECT id FROM benutzer WHERE login LIKE 'sim~%')",
             r => (D: DateOnly.Parse(r.Text("datum")), S: r.Text("status"), K: r.Text("klasse"))).Where(x => mitLeitung.Contains(x.K)).ToList();
         var aelter = fz.Where(x => x.D <= alt).ToList();

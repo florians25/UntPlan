@@ -64,8 +64,9 @@ public sealed record Simulationslauf(int Ausgefuehrt, int Uebersprungen, string 
 ///   (keine zufälligen Einzelstunden), Arzttermine betreffen einzelne Stunden, Verspätungen gibt es nur in der 1. bis 3. Stunde.</item>
 /// <item>Entschuldigungen: Die Klassenleitung entschuldigt unregelmäßig mit einigen Tagen Verzug, mit Begründung und Nachweis; manches bleibt offen bzw. unentschuldigt.</item>
 /// <item>Krankmeldungen: Lehrkräfte melden sich bei der Verteilerliste „Vertretung“ krank (Erkältung bis längerer Ausfall, Verlängerungen, Gesundmeldungen),
-///   je Schultag einige neue Meldungen (gleichmäßig, mit der Größe des Kollegiums), meist nachmittags oder abends, manchmal nachts bzw. früh morgens. Die Absenz trägt die Schulleitung selbst
-///   ein; kranke Lehrkräfte tragen aber nichts ein.</item>
+///   je Schultag einige neue Meldungen (gleichmäßig, mit der Größe des Kollegiums), meist nachmittags oder abends, manchmal nachts bzw. früh morgens. Ein Teil meldet sich zusätzlich
+///   über „Abwesenheit melden“ (teils unsauber: doppelt, überlappend, über freie Tage, nachträglich, früher zurück), was UntPlan als Absenz übernimmt;
+///   sonst trägt die Schulleitung die Absenz selbst ein. Krankheitsneigung schief verteilt mit Ausreißern, Ansteckung unter engen Kontakten.</item>
 /// <item>Prüfungen: je Klasse und Fach genau eine Klassenarbeit bzw. Klausur im Halbjahr (nicht in Sport, Religion, Kunst, Musik …), höchstens zwei je Woche
 ///   und eine je Tag, einige Wochen im Voraus eingetragen.</item>
 /// <item>Sprechtag: Einladungen der Lehrkräfte und Buchungen der Erziehungsberechtigten in den Anmeldephasen.</item>
@@ -237,6 +238,7 @@ public sealed partial class Schulsimulation : BackgroundService
                 pruefungen = Zahl($"SELECT COUNT(*) FROM rueckmeldungen WHERE typ = 'klausur' AND benutzer_id IN {Konten}"),
                 sprechtag = Zahl($"SELECT COUNT(*) FROM st_termine WHERE benutzer_id IN {Konten} OR erstellt_von LIKE 'sim~%'"),
                 raumaenderungen = Zahl($"SELECT COUNT(*) FROM rueckmeldungen WHERE typ = 'raumbuchung' AND benutzer_id IN {Konten}"),
+                abwesenheitsmeldungen = Zahl($"SELECT COUNT(*) FROM rueckmeldungen WHERE typ IN ('absenz', 'anwesend') AND benutzer_id IN {Konten}"),
                 entschuldigt = Zahl($"SELECT COUNT(*) FROM fehlzeit_entschuldigungen WHERE benutzer_id IN {Konten}"),
             },
         };
@@ -347,7 +349,7 @@ public sealed partial class Schulsimulation : BackgroundService
             // Klassenleitungen bearbeiten offene Abwesenheiten in ihrem Rhythmus
             if (e.Entschuldigungen && e.Abwesenheiten) res.AddRange(Klassenleitungsdurchgaenge(s, e, w, d));
         }
-        if (e.Krankmeldungen) res.AddRange(w.Ausfaelle.SelectMany(a => Meldungen(s, e, w, a)));
+        if (e.Krankmeldungen) res.AddRange(w.Ausfaelle.SelectMany(a => Meldungen(s, e, w, a).Concat(Abwesenheitsereignisse(s, e, w, a))));
         if (e.Anfragen) res.AddRange(Anfrageereignisse(s, e, w, start, bis));
         if (e.Entschuldigungen && e.Abwesenheiten)
         {
@@ -459,8 +461,11 @@ public sealed partial class Schulsimulation : BackgroundService
             }
         var schultage = tage.ToHashSet();
         var einsatz = EinsatzFuer(s);
-        var ausfaelle = Einarbeiten(e.Seed, AusfaelleBerechnen(s, e.Seed, startTag, bisTag, tage, ausgenommen, klassenDerLehrkraft, e.I, einsatz),
-            EingetrageneAbsenzen(s, schultage, ausgenommen), out var eingetragen);
+        var gemeldet = SimulierteAbwesenheitsmeldungen();
+        var bekannt = EingetrageneAbsenzen(s, schultage, ausgenommen)
+            .Select(x => gemeldet.TryGetValue(x.Lehrer, out var l) && l.Any(m => m.Von <= x.Bis && m.Bis >= x.Von) ? x with { AusMeldung = true } : x).ToList();
+        var ausfaelle = Einarbeiten(e.Seed, AusfaelleBerechnen(s, e.Seed, startTag, bisTag, tage, ausgenommen, klassenDerLehrkraft, e.I, einsatz, bekannt),
+            bekannt, out var eingetragen);
         w = new Weltstand
         {
             Seed = e.Seed, Klassentermine = e.Klassentermine, Start = startTag, Bis = bisTag, Schultage = schultage, Tagesliste = tage, Ausgenommen = ausgenommen, Eingetragen = eingetragen, Einsatz = einsatz,
@@ -475,11 +480,20 @@ public sealed partial class Schulsimulation : BackgroundService
 
     /// <summary>
     /// Ausfälle der Lehrkräfte ab dem Tag nach dem Start: je Schultag eine Zahl neuer Ausfälle um die Erwartung (Größe des Kollegiums, Wochentag,
-    /// Jahreszeit, Intensität), gestreut ohne lange Pausen und ohne Ausreißer; betroffen sind zufällige gesunde Lehrkräfte.
+    /// Jahreszeit, Ferien, Intensität), gestreut ohne lange Pausen. Wer erkrankt, hängt von der festen Krankheitsneigung der Lehrkraft ab
+    /// (<see cref="Krankheitsneigung"/>: viele selten, wenige sehr oft, Ausreißer auch lange) und von Ansteckung: Nach einem ansteckenden Ausfall
+    /// erkranken Lehrkräfte mit gemeinsamen Klassen bzw. aus demselben Fachbereich in den folgenden Schultagen häufiger, oft am selben Infekt.
+    /// Wer im Lauf des Vormittags nach Hause geht, bleibt oft auch am nächsten Tag krank; kurz nach der Rückkehr gibt es Rückfälle.
     /// </summary>
     public static List<Ausfall> AusfaelleBerechnen(Stand s, long seed, DateOnly start, DateOnly bis, List<DateOnly> tage, HashSet<string> ausgenommen,
-        Dictionary<string, List<string>> klassenDerLehrkraft, Simulationsintensitaet? intensitaet = null, Func<DateOnly, Dictionary<string, List<int>>>? einsatz = null)
+        Dictionary<string, List<string>> klassenDerLehrkraft, Simulationsintensitaet? intensitaet = null, Func<DateOnly, Dictionary<string, List<int>>>? einsatz = null,
+        List<EingetrageneAbsenz>? eingetragen = null)
     {
+        // von der Vertretungsplanung eingetragene Abwesenheiten (nicht aus Meldungen der Simulation): Während einer solchen Abwesenheit und in den
+        // drei Schultagen davor erkrankt die Lehrkraft nicht zusätzlich simuliert, ein simulierter Ausfall endet vor ihrem Beginn
+        var belegt = (eingetragen ?? new()).Where(x => !x.AusMeldung).GroupBy(x => x.Lehrer, Ci).ToDictionary(g => g.Key, g => g.ToList(), Ci);
+        bool Belegt(string l, int i) => belegt.TryGetValue(l, out var es)
+            && es.Any(x => x.Von <= tage[i] && x.Bis >= tage[i] || x.Von > tage[i] && x.Von <= tage[Math.Min(i + 3, tage.Count - 1)]);
         // nur Lehrkräfte, die am Tag laut Stundenplan Unterricht bzw. eine Aufsicht haben (Teilzeitkräfte haben freie Tage)
         bool Im(string l, DateOnly d) => einsatz is null || einsatz(d).ContainsKey(l);
         // Unterrichtsstunden der Lehrkraft am Tag (Teilausfälle treffen eine davon); ohne Angabe: alle
@@ -492,6 +506,26 @@ public sealed partial class Schulsimulation : BackgroundService
             .Order(StringComparer.Ordinal).ToList();
         var res = new List<Ausfall>();
         if (lehrer.Count == 0) return res;
+        var neigung = Krankheitsneigung(seed, lehrer, it);
+        // Ausreißer fallen auch länger aus: Infekt, Rücken, Unfall deutlich häufiger, Operation und Reha etwas häufiger (bleiben selten)
+        double GewichtFuer(string l, Ausfallart a) => Gewicht(a) * (!neigung[l].Ausreisser || a.Max < 6 ? 1 : a.Max >= 15 ? 1.5 : 3);
+        var ansteckung = Simulationsintensitaet.F(it.Ansteckung);
+        var kontakte = EngeKontakte(s, lehrer, klassenDerLehrkraft);
+        // ansteckende Ausfälle der letzten Schultage: Lehrkraft, Index des Beginns, Art
+        var ansteckend = new List<(string Lehrer, int Index, Ausfallart Art)>();
+        (double Faktor, Ausfallart? Art) Ansteckend(string l, int i)
+        {
+            var f = 1.0;
+            Ausfallart? art = null;
+            foreach (var x in ansteckend)
+                if (i - x.Index is >= 1 and <= 6 && !Ci.Equals(x.Lehrer, l) && kontakte[x.Lehrer].Contains(l))
+                {
+                    f += 3 * ansteckung * (tage[i].Month is 11 or 12 or 1 or 2 or 3 ? 1.5 : 1.0);
+                    art ??= x.Art;
+                }
+            return (Math.Min(f, 12), art);
+        }
+        var folgeArten = Ausfallarten.Where(a => a.Id is "erkaeltung" or "fieber" or "magen" or "infekt" or "migraene").ToList();
         var krankBis = new Dictionary<string, DateOnly>(Ci);
         // neue Krankmeldungen je Schultag: Erwartung mit der Größe des Kollegiums (22 Lehrkräfte rund 1, 60 rund 2, 130 rund 4), Wochentag, Jahreszeit
         // und erstem Tag nach Ferien; gestreut, aber ohne lange Pausen und ohne extreme Ausreißer (siehe Krankmeldungszahl)
@@ -510,19 +544,23 @@ public sealed partial class Schulsimulation : BackgroundService
             var d = tage[i];
             if (d <= start || d > bis) continue;
             var nachFerien = i > 0 && d.DayNumber - tage[i - 1].DayNumber > 3;
+            var vorFerien = i + 1 < tage.Count && tage[i + 1].DayNumber - d.DayNumber > 4;
             var z = Zufall.Fuer(seed, "lkt", d);
-            var anzahl = Krankmeldungszahl(basis * Krankmeldungsfaktor(d, nachFerien), z, gesternNull);
+            var anzahl = Krankmeldungszahl(basis * Krankmeldungsfaktor(d, nachFerien, vorFerien), z, gesternNull);
+            ansteckend.RemoveAll(x => i - x.Index > 6);
             gesternNull = anzahl == 0;
             for (var n = 0; n < anzahl; n++)
             {
-                var gesund = lehrer.Where(l => !(krankBis.TryGetValue(l, out var kb) && kb >= d) && Im(l, d)).ToList();
+                var gesund = lehrer.Where(l => !(krankBis.TryGetValue(l, out var kb) && kb >= d) && Im(l, d) && !Belegt(l, i)).ToList();
                 if (gesund.Count == 0) break;
                 var zl = Zufall.Fuer(seed, "lk", d, n);
                 var frei = gesund.Where(l => !Kuerzlich(l, i)).ToList();
-                var kuerzlich = gesund.Where(l => Kuerzlich(l, i)).ToList();
-                if (kuerzlich.Count > 0 && (frei.Count == 0 || zl.Chance(0.06)))
+                // Rückfall frühestens nach einem Tag wieder im Dienst (sonst wäre es eine Verlängerung)
+                var kuerzlich = gesund.Where(l => Kuerzlich(l, i) && i - ende[l].Index >= 2).ToList();
+                // Rückfall bzw. erneuter Ausfall kurz nach der Rückkehr: häufiger bei Lehrkräften mit hoher Krankheitsneigung
+                if (kuerzlich.Count > 0 && (frei.Count == 0 || zl.Chance(0.08)))
                 {
-                    var l = zl.Wahl(kuerzlich);
+                    var l = zl.Gewichtet(kuerzlich, x => neigung[x].Faktor);
                     var vorher = ende[l];
                     var w = zl.Wert();
                     var (art, bezug) = vorher.Laenge >= 6 && w < 0.5 ? (zl.Wahl(termine), "folgetermin")
@@ -531,7 +569,16 @@ public sealed partial class Schulsimulation : BackgroundService
                     res.Add(Neu(l, art, zl, i) with { Bezug = bezug });
                     continue;
                 }
-                res.Add(Neu(zl.Wahl(frei), zl.Gewichtet(Ausfallarten, Gewicht), zl, i));
+                if (frei.Count == 0) continue;
+                var wer = zl.Gewichtet(frei, x => neigung[x].Faktor * Ansteckend(x, i).Faktor);
+                var (_, quelle) = Ansteckend(wer, i);
+                // angesteckt: oft derselbe Infekt wie bei der Kollegin bzw. dem Kollegen
+                var neuArt = quelle is not null && zl.Chance(0.5) ? quelle : zl.Gewichtet(Ausfallarten, x => GewichtFuer(wer, x));
+                var a = Neu(wer, neuArt, zl, i);
+                res.Add(a);
+                // im Lauf des Vormittags nach Hause gegangen: oft auch am nächsten Unterrichtstag krank
+                if (a.Art.Id == "unwohl" && zl.Chance(0.5) && i + 1 < tage.Count && tage[i + 1] <= bis && tage[i + 1].DayNumber - d.DayNumber <= 4 && Im(wer, tage[i + 1]) && !Belegt(wer, i + 1))
+                    res.Add(Neu(wer, zl.Gewichtet(folgeArten, Gewicht), zl, i + 1) with { Bezug = "heimgegangen" });
             }
         }
         return res;
@@ -539,11 +586,15 @@ public sealed partial class Schulsimulation : BackgroundService
         Ausfall Neu(string l, Ausfallart art, Zufall z, int i)
         {
             var dauer = z.Zahl(art.Min, art.Max);
+            // Ausreißer erholen sich langsamer: die längere von zwei Dauern
+            if (neigung[l].Ausreisser) dauer = Math.Max(dauer, z.Zahl(art.Min, art.Max));
             var t = tage.Skip(i).Take(dauer).ToList();
             // kurze Erkrankungen enden vor Ferien (keine Erkältung über zwei Wochen Herbstferien); nur Operation und Reha laufen weiter
             if (art.Id is not ("op" or "reha"))
                 for (var j = 1; j < t.Count; j++)
                     if (t[j].DayNumber - t[j - 1].DayNumber > 4) { t.RemoveRange(j, t.Count - j); break; }
+            // vor einer später beginnenden eingetragenen Abwesenheit enden
+            if (belegt.TryGetValue(l, out var bekannt) && t.FindIndex(1, x => bekannt.Any(b => b.Tage.Contains(x))) is var k and > 0) t.RemoveRange(k, t.Count - k);
             // Ende am letzten Tag mit Unterricht (freie Tage in der Mitte bleiben)
             while (t.Count > 1 && !Im(l, t[^1])) t.RemoveAt(t.Count - 1);
             // Teilausfall: Termin in einzelnen Stunden, später kommen (fehlt ab der 1. Stunde) bzw. früher gehen (fehlt bis Tagesende)
@@ -551,7 +602,8 @@ public sealed partial class Schulsimulation : BackgroundService
             {
                 "termin" => z.Zahl(1, 5) is var v ? (v, Math.Min(10, v + z.Zahl(1, 3))) : default,
                 "spaeter" => (1, z.Zahl(1, 3)),
-                "frueher" => (z.Zahl(4, 6), 99),
+                // im Lauf des Tages erkrankt: ab der 3. bis 6. Stunde nach Hause
+                "frueher" => (art.Id == "unwohl" ? z.Zahl(3, 6) : z.Zahl(4, 6), 99),
                 _ => (1, 99),
             };
             // Teilausfall: so legen, dass mindestens eine Unterrichtsstunde der Lehrkraft betroffen ist
@@ -574,6 +626,7 @@ public sealed partial class Schulsimulation : BackgroundService
             var a = new Ausfall(l, art, t, von, bisStunde);
             krankBis[l] = t[^1];
             ende[l] = (i + t.Count - 1, art, t.Count);
+            if (art.Id is "erkaeltung" or "fieber" or "infekt" or "magen" or "corona" or "unwohl") ansteckend.Add((l, i, art));
             return a;
         }
     }
@@ -581,10 +634,57 @@ public sealed partial class Schulsimulation : BackgroundService
     /// <summary>Erwartete neue Krankmeldungen je Schultag nach Größe des Kollegiums (22 Lehrkräfte: 1,5; 60: 2,3; 130: 3,9).</summary>
     public static double Krankmeldungsbasis(int lehrkraefte) => lehrkraefte <= 0 ? 0 : 1.0 + 0.022 * lehrkraefte;
 
-    /// <summary>Wochentag und Jahreszeit: Montag und erster Tag nach Ferien mehr, Freitag weniger, Winter mehr, Spätsommer weniger.</summary>
-    public static double Krankmeldungsfaktor(DateOnly d, bool nachFerien) =>
-        (nachFerien ? 1.3 : d.DayOfWeek switch { DayOfWeek.Monday => 1.25, DayOfWeek.Friday => 0.8, _ => 1.0 })
+    /// <summary>
+    /// Wochentag, Ferien und Jahreszeit: Montag und erster Tag nach Ferien am meisten, Freitag und letzter Tag vor Ferien ebenfalls mehr als
+    /// Dienstag bis Donnerstag, Winter mehr, Spätsommer weniger.
+    /// </summary>
+    public static double Krankmeldungsfaktor(DateOnly d, bool nachFerien, bool vorFerien = false) =>
+        (nachFerien ? 1.35 : vorFerien ? 1.2 : d.DayOfWeek switch { DayOfWeek.Monday => 1.3, DayOfWeek.Friday => 1.1, _ => 0.95 })
         * (d.Month switch { 11 or 12 or 1 or 2 => 1.25, 3 => 1.1, 6 or 7 or 8 or 9 => 0.85, _ => 1.0 });
+
+    /// <summary>
+    /// Krankheitsneigung je Lehrkraft: Faktor auf die Wahrscheinlichkeit, als Nächste zu erkranken, und ob sie ein Ausreißer ist. Schief verteilt
+    /// (log-normal mit Median 1, Faktor 0,15 bis 5): viele fallen selten aus, einige deutlich häufiger. Ausreißer (Anteil
+    /// <see cref="Simulationsintensitaet.Ausreisser"/>, ab zehn Lehrkräften mindestens eine) haben mindestens das Neun- bis Fünfzehnfache, dazu häufiger lange Ausfälle. Fest je Startwert und Kürzel.
+    /// </summary>
+    public static Dictionary<string, (double Faktor, bool Ausreisser)> Krankheitsneigung(long seed, IReadOnlyCollection<string> lehrer, Simulationsintensitaet? intensitaet = null)
+    {
+        var anteil = (intensitaet ?? new()).Ausreisser / 100.0;
+        var anzahl = anteil <= 0 ? 0 : Math.Max(lehrer.Count >= 10 ? 1 : 0, (int)Math.Round(lehrer.Count * anteil));
+        var ausreisser = lehrer.OrderBy(l => Zufall.Fuer(seed, "ausreisser", l).Wert()).ThenBy(l => l, StringComparer.Ordinal).Take(anzahl).ToHashSet(Ci);
+        var res = new Dictionary<string, (double, bool)>(Ci);
+        foreach (var l in lehrer)
+        {
+            var z = Zufall.Fuer(seed, "krankneigung", l);
+            var normal = Math.Sqrt(-2 * Math.Log(1 - z.Wert())) * Math.Cos(2 * Math.PI * z.Wert());
+            var f = Math.Clamp(Math.Exp(1.0 * normal), 0.15, 5.0);
+            res[l] = ausreisser.Contains(l) ? (Math.Max(1.5, f) * (6 + 4 * z.Wert()), true) : (f, false);
+        }
+        return res;
+    }
+
+    /// <summary>
+    /// Enge Kontakte je Lehrkraft (Ansteckung): bis zu fünf Kolleginnen und Kollegen mit den meisten gemeinsamen Klassen, wobei derselbe
+    /// Hauptfachbereich (Fachbereich mit den meisten Unterrichten) wie zwei gemeinsame Klassen zählt.
+    /// </summary>
+    public static Dictionary<string, HashSet<string>> EngeKontakte(Stand s, List<string> lehrer, Dictionary<string, List<string>> klassenDerLehrkraft)
+    {
+        var zaehler = new Dictionary<string, Dictionary<string, int>>(Ci);
+        foreach (var u in s.Unterricht.Values)
+            foreach (var z in u.Zeilen.Where(z => z.Lehrer.Length > 0 && z.Fach.Length > 0))
+            {
+                var b = Fachbereich(Zuordnung(z.Fach, s.Faecher.TryGetValue(z.Fach, out var f) ? f.Name : null)?.Id);
+                if (b is "Ohne Unterricht" or "Weitere Fächer") continue;
+                if (!zaehler.TryGetValue(z.Lehrer, out var m)) zaehler[z.Lehrer] = m = new();
+                m[b] = m.GetValueOrDefault(b) + 1;
+            }
+        var bereich = zaehler.ToDictionary(x => x.Key, x => x.Value.OrderByDescending(y => y.Value).ThenBy(y => y.Key, StringComparer.Ordinal).First().Key, Ci);
+        var klassen = lehrer.ToDictionary(l => l, l => (klassenDerLehrkraft.GetValueOrDefault(l) ?? new()).ToHashSet(Ci), Ci);
+        int Naehe(string a, string b) => klassen[a].Count(klassen[b].Contains)
+            + (bereich.TryGetValue(a, out var ba) && bereich.TryGetValue(b, out var bb) && ba == bb ? 2 : 0);
+        return lehrer.ToDictionary(l => l, l => lehrer.Where(x => !Ci.Equals(x, l)).Select(x => (x, n: Naehe(l, x))).Where(x => x.n > 0)
+            .OrderByDescending(x => x.n).ThenBy(x => x.x, StringComparer.Ordinal).Take(5).Select(x => x.x).ToHashSet(Ci), Ci);
+    }
 
     /// <summary>
     /// Zahl neuer Krankmeldungen eines Tages um die Erwartung: gleichmäßiger als zufällige Einzelfälle (Spanne rund ±35 %, selten ruhige bzw.

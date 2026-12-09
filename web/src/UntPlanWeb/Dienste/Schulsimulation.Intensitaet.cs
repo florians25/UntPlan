@@ -21,6 +21,28 @@ public sealed record Simulationsintensitaet
     public int Lehrerausfaelle { get; init; } = 100;
     /// <summary>Längere Ausfälle der Lehrkräfte (Unfall, Operation, Reha; Faktor auf ihren Anteil).</summary>
     public int LangeAusfaelle { get; init; } = 100;
+    /// <summary>
+    /// Ausreißer: Anteil der Lehrkräfte (Prozent des Kollegiums, 0 bis 20), die sehr oft und auch lange ausfallen. Zufällig, aber je Simulation
+    /// (Startwert) fest gewählt; ab zehn Lehrkräften mindestens eine, solange der Wert über 0 liegt. Alle übrigen haben eine schiefe
+    /// Krankheitsneigung (viele selten, einige häufiger krank), siehe <see cref="Schulsimulation.Krankheitsneigung"/>.
+    /// </summary>
+    public int Ausreisser { get; init; } = 5;
+    /// <summary>
+    /// Ansteckung (Faktor): Nach einem ansteckenden Ausfall (Erkältung, Fieber, Infekt, Magen-Darm, Corona) erkranken Kolleginnen und Kollegen mit
+    /// gemeinsamen Klassen bzw. aus demselben Fachbereich in den folgenden Schultagen häufiger, im Winter stärker.
+    /// </summary>
+    public int Ansteckung { get; init; } = 100;
+    /// <summary>
+    /// Anteil der Ausfälle (Prozent), die die Lehrkraft zusätzlich zur Mitteilung an die Verteilerliste über „Abwesenheit melden“ in UntPlanWeb meldet
+    /// (Rückmeldung, die UntPlan mit „Absenzen*“ als Absenz übernimmt).
+    /// </summary>
+    public int Abwesenheitsmeldungen { get; init; } = 60;
+    /// <summary>
+    /// Anteil dieser Meldungen (Prozent) mit Unsauberkeiten wie im echten Leben: doppelt abgeschickt, Verlängerung über den ganzen Zeitraum,
+    /// Zeitraum bis Sonntag bzw. über freie Tage, nachträglich gemeldet, Meldung trotz schon eingetragener Absenz, früher wieder da als gemeldet,
+    /// zunächst zu kurz gemeldet und korrigiert.
+    /// </summary>
+    public int UnsaubereMeldungen { get; init; } = 35;
     /// <summary>Weitere Anliegen an die Vertretungsplanung (Exkursion, Fortbildung, Stundentausch …).</summary>
     public int Anfragen { get; init; } = 100;
     /// <summary>Abwesenheitskontrolle zu Stundenbeginn (Anteil der Stunden).</summary>
@@ -59,6 +81,10 @@ public sealed record Simulationsintensitaet
         ("entschuldigungsverzug", "Verzug der Entschuldigungen", "Schüler*innen", 100, 300, "faktor"),
         ("lehrerausfaelle", "Krankmeldungen der Lehrkräfte", "Lehrkräfte", 100, 300, "faktor"),
         ("langeAusfaelle", "Anteil längerer Ausfälle", "Lehrkräfte", 100, 300, "faktor"),
+        ("ausreisser", "Lehrkräfte mit sehr vielen Ausfällen", "Lehrkräfte", 5, 20, "anteil"),
+        ("ansteckung", "Ansteckung im Kollegium", "Lehrkräfte", 100, 300, "faktor"),
+        ("abwesenheitsmeldungen", "Zusätzlich über „Abwesenheit melden“", "Lehrkräfte", 60, 100, "anteil"),
+        ("unsaubereMeldungen", "Unsaubere Abwesenheitsmeldungen", "Lehrkräfte", 35, 100, "anteil"),
         ("anfragen", "Anfragen an die Vertretungsplanung", "Lehrkräfte", 100, 300, "faktor"),
         ("kontrolleZuBeginn", "Abwesenheitskontrolle zu Stundenbeginn", "Klassenbuch", 80, 100, "anteil"),
         ("lehrstoffZuBeginn", "Lehrstoff zu Stundenbeginn", "Klassenbuch", 70, 100, "anteil"),
@@ -80,7 +106,8 @@ public sealed record Simulationsintensitaet
         {
             Fehlquote = B(Fehlquote, 300), Verspaetungen = B(Verspaetungen, 300), GemeldeteKrankheiten = B(GemeldeteKrankheiten, 220),
             Entschuldigungen = B(Entschuldigungen, 300), Entschuldigungsverzug = B(Entschuldigungsverzug, 300), Lehrerausfaelle = B(Lehrerausfaelle, 300),
-            LangeAusfaelle = B(LangeAusfaelle, 300), Anfragen = B(Anfragen, 300), KontrolleZuBeginn = B(KontrolleZuBeginn, 100), LehrstoffZuBeginn = B(LehrstoffZuBeginn, 100),
+            LangeAusfaelle = B(LangeAusfaelle, 300), Ausreisser = B(Ausreisser, 20), Ansteckung = B(Ansteckung, 300),
+            Abwesenheitsmeldungen = B(Abwesenheitsmeldungen, 100), UnsaubereMeldungen = B(UnsaubereMeldungen, 100), Anfragen = B(Anfragen, 300), KontrolleZuBeginn = B(KontrolleZuBeginn, 100), LehrstoffZuBeginn = B(LehrstoffZuBeginn, 100),
             LehrstoffVorab = B(LehrstoffVorab, 100 - B(LehrstoffZuBeginn, 100)), FehlendeEintraege = B(FehlendeEintraege, 300), Hausaufgaben = B(Hausaufgaben, 300),
             Klassenbucheintraege = B(Klassenbucheintraege, 300), Raumaenderungen = B(Raumaenderungen, 300), Tests = B(Tests, 300),
             Sprechtagbuchungen = B(Sprechtagbuchungen, 300), Ausfuehrlichkeit = B(Ausfuehrlichkeit, 300),

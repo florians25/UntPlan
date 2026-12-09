@@ -280,4 +280,69 @@ public static class AbsenzVerwaltung
     }
 
     public static void Loeschen(Schuldatei d, IReadOnlyList<Abwesenheit> liste) => Speichern(d, Array.Empty<Abwesenheit>(), liste);
+
+    /// <summary>Ergebnis von <see cref="MeldungEinarbeiten"/>.</summary>
+    public enum Meldungsergebnis { Neu, Verlaengert, Gedeckt }
+
+    /// <summary>
+    /// Abwesenheitsmeldung einer Lehrkraft (Krankmeldung aus UntPlanWeb bzw. dem Portal) so einarbeiten, wie Meldungen im Schulalltag eingehen:
+    /// <list type="bullet">
+    /// <item>Zeitraum schon vollständig durch eine Absenz derselben Lehrkraft gedeckt (doppelte Meldung, Meldung mit kürzerem Zeitraum): keine Änderung.</item>
+    /// <item>Zeitraum überlappt eine vorhandene Absenz oder schließt lückenlos an (auch über Wochenende, Feiertage und Ferien hinweg): Die Absenz wird
+    ///   verlängert bzw. mit der Meldung und weiteren berührten Absenzen zu einer zusammengeführt, statt eine zweite Absenz anzulegen.</item>
+    /// <item>Sonst: neue Absenz.</item>
+    /// </list>
+    /// Absenzen mit Begleitlehrkräften oder einem anderen Grund werden nicht verlängert (sie decken aber eine doppelte Meldung). Die Vertretungen des
+    /// Zeitraums werden neu berechnet; Tage ohne Unterricht der Lehrkraft ergeben dabei keine offenen Vertretungen.
+    /// </summary>
+    public static Meldungsergebnis MeldungEinarbeiten(Schuldatei d, Abwesenheit neu)
+    {
+        if (neu.ElementId == 0) throw new InvalidOperationException("Für eine Absenz muss ein Element gewählt sein.");
+        Normalisieren(neu, d.Zeitraster.StundenProTag);
+        var eigene = d.Abwesenheiten.Where(x => x.Art == neu.Art && x.ElementId == neu.ElementId).ToList();
+        if (eigene.Any(x => Beginn(x).CompareTo(Beginn(neu)) <= 0 && Ende(neu).CompareTo(Ende(x)) <= 0)) return Meldungsergebnis.Gedeckt;
+        var passend = eigene.Where(x => x.BegleitLehrerIds.Count == 0 && (x.GrundId is null || neu.GrundId is null || x.GrundId == neu.GrundId)).ToList();
+        var (von, bis) = (Beginn(neu), Ende(neu));
+        var gruppe = new List<Abwesenheit>();
+        for (var weiter = true; weiter;)
+        {
+            weiter = false;
+            foreach (var x in passend.Where(x => !gruppe.Contains(x)).ToList())
+            {
+                if (!Beruehrt(d, (Beginn(x), Ende(x)), (von, bis))) continue;
+                gruppe.Add(x);
+                if (Beginn(x).CompareTo(von) < 0) von = Beginn(x);
+                if (Ende(x).CompareTo(bis) > 0) bis = Ende(x);
+                weiter = true;
+            }
+        }
+        if (gruppe.Count == 0)
+        {
+            Speichern(d, new[] { neu }, Array.Empty<Abwesenheit>());
+            return Meldungsergebnis.Neu;
+        }
+        var basis = gruppe.OrderBy(x => x.Von).ThenBy(x => x.Id).First().Kopie();
+        (basis.Von, basis.StundeVon, basis.Bis, basis.StundeBis) = (von.Tag, von.Stunde, bis.Tag, bis.Stunde);
+        basis.GrundId ??= neu.GrundId;
+        Speichern(d, new[] { basis }, gruppe);
+        return Meldungsergebnis.Verlaengert;
+    }
+
+    private static (DateOnly Tag, int Stunde) Beginn(Abwesenheit a) => (a.Von, a.StundeVon);
+    private static (DateOnly Tag, int Stunde) Ende(Abwesenheit a) => (a.Bis, a.StundeBis >= 99 ? 99 : a.StundeBis);
+
+    /// <summary>Überlappen sich zwei Zeiträume oder schließt einer lückenlos an den anderen an (dazwischen nur Tage ohne Unterricht)?</summary>
+    private static bool Beruehrt(Schuldatei d, ((DateOnly Tag, int Stunde) Von, (DateOnly Tag, int Stunde) Bis) a, ((DateOnly Tag, int Stunde) Von, (DateOnly Tag, int Stunde) Bis) b)
+    {
+        if (a.Von.CompareTo(b.Bis) <= 0 && b.Von.CompareTo(a.Bis) <= 0) return true;
+        bool Folgt((DateOnly Tag, int Stunde) ende, (DateOnly Tag, int Stunde) beginn)
+        {
+            if (ende.Stunde < 99) return beginn.Tag == ende.Tag && beginn.Stunde == ende.Stunde + 1;
+            if (beginn.Stunde != 1 || beginn.Tag <= ende.Tag || beginn.Tag.DayNumber - ende.Tag.DayNumber > 21) return false;
+            for (var t = ende.Tag.AddDays(1); t < beginn.Tag; t = t.AddDays(1))
+                if (Kalender.IstUnterrichtstag(d, t)) return false;
+            return true;
+        }
+        return Folgt(a.Bis, b.Von) || Folgt(b.Bis, a.Von);
+    }
 }
