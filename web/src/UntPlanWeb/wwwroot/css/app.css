@@ -34,6 +34,10 @@
   --u-icon-farbe: var(--u-graustufe-3);
 
   --u-verlauf: linear-gradient(165deg, #f6f7f9 0%, #eef0f3 45%, #e2e5e9 100%);
+  /* Verlauf fest am Fenster, aber ohne eigene Compositing-Ebene: Chrome lagert eine Hintergrundebene mit „fixed“ als einzige
+     Ebene in eine eigene, nicht deckende Ebene aus (FixedAttachmentBackground) – alle darüberliegenden Texte verlieren dann die
+     Subpixel-Kantenglättung (ClearType) und wirken dünner. Eine zweite, durchsichtige Ebene verhindert diese Auslagerung. */
+  --u-verlauf-fest: linear-gradient(transparent, transparent), var(--u-verlauf) fixed;
   --u-akzent: #f56b2a;
   --u-akzent-dunkel: #dd5718;
   --u-akzent-hell: #fff1ea;
@@ -108,9 +112,11 @@
    und 600 (Medium; 500 ebenfalls Medium), keine Demi-/Bold-Schnitte und keine künstlichen Fettschnitte. 700+ fällt in schrift.css ebenfalls auf Medium. Alle Gewichte 100–900 sind in schrift.css fest belegt.
    Bewusst kein -webkit-font-smoothing/-moz-osx-font-smoothing: „antialiased“ macht Schrift unter macOS deutlich dünner – die
    Standard-Kantenglättung des Systems ergibt überall dieselbe Strichstärke. */
-html { -webkit-text-size-adjust: 100%; font-synthesis: none; font-synthesis-weight: none; font-synthesis-style: none; }
+/* Deckende Farbe am Wurzelelement: Der Seitenverlauf gehört so zu body statt zum Fenster und wird in die scrollende Ebene
+   gemalt. Diese bleibt deckend, damit Chrome dort Subpixel-Text (ClearType) zeichnet – sonst wird der ganze Stundenplan in Graustufen geglättet. */
+html { -webkit-text-size-adjust: 100%; font-synthesis: none; font-synthesis-weight: none; font-synthesis-style: none; background: #e2e5e9; }
 body {
-  background: var(--u-verlauf) fixed; color: var(--u-text); font-family: var(--u-schrift); font-weight: 400;
+  background: var(--u-verlauf-fest); color: var(--u-text); font-family: var(--u-schrift); font-weight: 400;
   min-height: 100vh;
 }
 b, strong, dt, th, legend, optgroup { font-weight: 600; }
@@ -618,7 +624,7 @@ button.u-statuspille:hover { border-color: var(--u-grau); color: var(--u-titel);
 .std .zt.o { top: 8px; }
 .std .zt.u { bottom: 8px; }
 .std .z1 { font-size: 14px; font-weight: 600; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #414d55; }
-.std .z2 { font-size: 12px; font-weight: 600; -webkit-text-stroke: .2px currentColor; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #414d55; }
+.std .z2 { font-size: 12px; font-weight: 600; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #414d55; }
 .std .z3 { font-size: 11.5px; line-height: 15px; color: var(--u-grau); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .std .lbl { display: inline-block; padding: 0 3px; background: var(--u-gruen-label); color: #fff; font-weight: 500; line-height: 16px; font-size: 12px; border-radius: 1px; }
 .z1 .lbl { font-size: 14px; line-height: 16px; } /* wie Vorlage: Label in Zeile 1 genauso hoch wie die übrigen (16 px), nur größere Schrift */
@@ -925,7 +931,7 @@ html:not(.is-mac) .std.entfall :is(.z1, .z2, .zt) {
 /* ------------------------------------------------------------------ Druck */
 
 @media print {
-  body { background: #fff; }
+  html, body { background: #fff; }
   .u-leiste, .u-kopfleiste, .u-schleier, .nicht-drucken, .tt-tagwahl, .u-toasts, .u-aktionen, .u-filter .btn, .u-legende-leiste, .u-hilfe-rund, .u-werkzeug { display: none !important; }
   .u-haupt, .u-app.zu .u-haupt { margin-left: 0 !important; }
   .u-inhalt { padding: 0 !important; max-width: none; }
@@ -1329,7 +1335,7 @@ button, input, select, textarea, .modal, .tooltip, .dropdown-menu, .u-hover-labe
 [data-ansicht="plan"] .planleiste { position: sticky; top: var(--plan-oben); z-index: 20; margin-top: -28px; padding-top: 14px; padding-bottom: 4px; }
 /* Hintergrund von Leiste und Tageskopf: derselbe fixierte Farbverlauf wie die Seite, durchgehend bis an die Ränder (auch über die Lücken) */
 [data-ansicht="plan"] .planleiste::before, [data-ansicht="plan"] .tt > .tt-tag::before, [data-ansicht="plan"] .tt > .tt-ecke:first-child::before {
-  content: ""; position: absolute; z-index: -1; inset: 0 calc(var(--tt-spalt) / -2); background: var(--u-verlauf) fixed; pointer-events: none;
+  content: ""; position: absolute; z-index: -1; inset: 0 calc(var(--tt-spalt) / -2); background: var(--u-verlauf-fest); pointer-events: none;
 }
 [data-ansicht="plan"] .planleiste::before { inset: -20px -40px 0; }
 [data-ansicht="plan"] .tt > .tt-ecke:first-child::before { left: -40px; }
