@@ -269,6 +269,7 @@ struct Glasknopf<Inhalt: View>: View {
 /// mit durchgehend gleicher Strichstärke, die Pfeile (ab, auf) unten rechts neben der Schulter.
 struct KontoSymbol: View {
     var groesse: CGFloat = 26
+    var farbe: Color = Farben.gedaempft
 
     var body: some View {
         Image("ProfilWechsel")
@@ -276,7 +277,7 @@ struct KontoSymbol: View {
             .resizable()
             .scaledToFit()
             .frame(width: groesse, height: groesse)
-            .foregroundStyle(Farben.gedaempft)
+            .foregroundStyle(farbe)
             .offset(x: 1)
             .accessibilityHidden(true)
     }

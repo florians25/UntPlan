@@ -337,6 +337,10 @@ jobs:
           foto 28_Schueler_Abwesend -uiLogin bec -uiPasswort Lehrer1234!x -uiDatum $MO -uiStunde 2 -uiAnsicht details -uiSeite schueler
           # Ladebildschirm „Daten aktualisieren“ (bleibt mit -uiAnsicht laden stehen)
           foto 29_Daten_aktualisieren $L -uiAnsicht laden
+          # Hellmodus: Mitteilungen (Posteingang des Schülerkontos) im hellen Erscheinungsbild
+          xcrun simctl ui $U appearance light
+          foto 30_Mitteilungen_hell $SL -uiAnsicht mitteilungen
+          xcrun simctl ui $U appearance dark
           ls -la fotos
 
       # Volle Auflösung (1206 × 2622, PNG wie aufgenommen) – für den Abgleich mit den Vorlagen im Maßstab 3 px/pt
