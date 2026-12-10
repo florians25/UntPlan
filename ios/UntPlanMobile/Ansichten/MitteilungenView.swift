@@ -71,6 +71,31 @@ struct MitteilungenView: View {
     static let reiterAktiv = Color(hell: 0x253746, dunkel: 0xFFFFFF)
     static let reiterInaktiv = Color(hell: 0x6B7A85, dunkel: 0xC0C7CE)
     static let platzhalterFarbe = Color(hell: 0x8A949C, dunkel: 0x6C6C6C)
+    /// Hellmodus nach Vorlage (3 px/pt): Titel und nicht gewählte Reiter #627280, gewählter Reiter und „+“ orange #EC6B43,
+    /// Lupe schwarz, Platzhalter neutralgrau #909193, Kontosymbol #7D8995; dunkel unverändert.
+    static let titelFarbeListe = Color(hell: 0x627280, dunkel: 0xC0C7CE)
+    static let reiterAktivListe = Color(hell: 0xEC6B43, dunkel: 0xFFFFFF)
+    static let reiterInaktivListe = Color(hell: 0x627280, dunkel: 0xC0C7CE)
+    static let plusFarbe = Color(hell: 0xEC6B43, dunkel: 0xF2F4F6)
+    static let lupenFarbe = Color(hell: 0x000000, dunkel: 0xF2F4F6)
+    static let platzhalterListe = Color(hell: 0x909193, dunkel: 0x6C6C6C)
+    static let kontoFarbe = Color(hell: 0x7D8995, dunkel: 0x8D949C)
+    /// Hellmodus: senkrechter Verlauf hinter der ganzen Seite (oben #F3F4F6, unten #DCDEE4)
+    static let verlaufOben = Color(hexWert: 0xF3F4F6)
+    static let verlaufUnten = Color(hexWert: 0xDCDEE4)
+
+    @Environment(\.colorScheme) private var schema
+    private var hell: Bool { schema == .light }
+
+    /// Seitenhintergrund: dunkel schwarz wie bisher, hell der graue Verlauf der Vorlage
+    @ViewBuilder
+    private var seitengrund: some View {
+        if hell {
+            LinearGradient(colors: [Self.verlaufOben, Self.verlaufUnten], startPoint: .top, endPoint: .bottom)
+        } else {
+            Farben.leiste
+        }
+    }
 
     var body: some View {
         NavigationStack(path: $pfad) {
@@ -78,7 +103,7 @@ struct MitteilungenView: View {
                 kopf
                 inhalt
             }
-            .background(Farben.leiste.ignoresSafeArea())
+            .background(seitengrund.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .task(id: ordner) { await laden() }
             .task {
@@ -125,12 +150,16 @@ struct MitteilungenView: View {
             ZStack {
                 Text("Mitteilungen")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Self.titelFarbe)
+                    .foregroundStyle(Self.titelFarbeListe)
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
                 HStack(spacing: 12) {
                     KontoMenue {
-                        Glasrund { KontoSymbol() }
+                        Glasrund {
+                            // Hell (Vorlage): Symbol 29,5 pt, Mitte 38 pt vom Rand
+                            KontoSymbol(groesse: hell ? 29.5 : 26, farbe: Self.kontoFarbe)
+                                .offset(x: hell ? -1.2 : 0, y: hell ? -0.33 : 0)
+                        }
                     }
                     Spacer(minLength: 8)
                     neuKnopf
@@ -145,7 +174,7 @@ struct MitteilungenView: View {
         .padding(.horizontal, rand)
         .padding(.top, 0)
         .padding(.bottom, 24)
-        .background(Farben.leiste)
+        .background(hell ? Color.clear : Farben.leiste)
         .overlay(alignment: .bottom) {
             Ladebalken(aktiv: laedt || !geladen)
         }
@@ -153,7 +182,9 @@ struct MitteilungenView: View {
 
     /// Suchfeld immer sichtbar (Vorlage): gläserne Kapsel 44 pt über die ganze Breite (116,7 bis 159,3 pt), filtert beim Tippen.
     private var suchfeld: some View {
-        GlasSuchfeld(text: $suche, platzhalter: "Inhalt oder Person suchen")
+        GlasSuchfeld(text: $suche, platzhalter: "Inhalt oder Person suchen", lupenFarbe: Self.lupenFarbe,
+                     platzhalterFarbe: Self.platzhalterListe, schrift: hell ? 17.4 : 17,
+                     lupeLinks: hell ? 13.33 : 14, lupeAbstand: hell ? 8.3 : 9.3)
     }
 
     /// „Neu“: Menü „An wen soll die Mitteilung gesendet werden?“ – Kolleg*innen bzw. Individuell. Schüler*innen und
@@ -169,7 +200,7 @@ struct MitteilungenView: View {
             } label: {
                 Glasrund {
                     Tablersymbol(name: "TablerPlus")
-                        .foregroundStyle(Farben.tinte)
+                        .foregroundStyle(Self.plusFarbe)
                 }
             }
             .tint(Color.primary)
@@ -180,7 +211,7 @@ struct MitteilungenView: View {
             } label: {
                 Glasrund {
                     Tablersymbol(name: "TablerPlus")
-                        .foregroundStyle(Farben.tinte)
+                        .foregroundStyle(Self.plusFarbe)
                 }
             }
             .buttonStyle(.plain)
@@ -190,7 +221,8 @@ struct MitteilungenView: View {
 
     /// Reiter „Posteingang  Gesendet  Entwürfe“ nebeneinander (17 pt halbfett, 26,7 pt Abstand); der gewählte weiß.
     private var ordnerReiter: some View {
-        HStack(spacing: 26.7) {
+        // Hell (Vorlage): 24 pt Abstand
+        HStack(spacing: hell ? 24 : 26.7) {
             ForEach(Ordner.allCases) { o in
                 Button {
                     guard ordner != o else { return }
@@ -198,7 +230,7 @@ struct MitteilungenView: View {
                 } label: {
                     Text(o.titel)
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(ordner == o ? Self.reiterAktiv : Self.reiterInaktiv)
+                        .foregroundStyle(ordner == o ? Self.reiterAktivListe : Self.reiterInaktivListe)
                         .lineLimit(1)
                         .fixedSize()
                         .contentShape(Rectangle())
@@ -282,7 +314,7 @@ struct MitteilungenView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Farben.leiste)
+        .background(hell ? Color.clear : Farben.leiste)
         .environment(\.defaultMinListRowHeight, 0)
         // Vorlage: Oberkante der Karte 234 pt (Bildschirm), unten Luft über der Tab-Leiste
         .contentMargins(.top, 5, for: .scrollContent)
@@ -422,7 +454,7 @@ struct Mitteilungszeile: View {
     static let rechts: CGFloat = 17.7
     static let linieRechts: CGFloat = 20.3
     static let hoehe: CGFloat = 84.33
-    static let textFarbe = Color(hell: 0x253746, dunkel: 0xE4E5EA)
+    static let textFarbe = Color(hell: 0x43515E, dunkel: 0xE4E5EA)
     static let klammerFarbe = Color(hell: 0x6B7A85, dunkel: 0xC8C9D0)
     static let linienFarbe = Color(hell: 0xE4E7EA, dunkel: 0x383D42)
     static let avatarFarbe = Color(hexWert: 0x838E9A)
@@ -510,8 +542,16 @@ struct Kartenstueck: View {
     let oben: Bool
     let unten: Bool
     var farbe: Color = Farben.flaeche
+    /// Hell (Vorlage): weicher Schatten nach unten (Schwarz 11,5 %, Unschärfe 6,6 pt, 9 pt versetzt), dunkel keiner
+    var schatten: Bool = true
+    @Environment(\.colorScheme) private var schema
 
     var body: some View {
+        form
+            .shadow(color: .black.opacity(schatten && schema == .light ? 0.115 : 0), radius: 6.6, y: 9)
+    }
+
+    private var form: some View {
         UnevenRoundedRectangle(topLeadingRadius: oben ? Mitteilungszeile.ecken : 0,
                                bottomLeadingRadius: unten ? Mitteilungszeile.ecken : 0,
                                bottomTrailingRadius: unten ? Mitteilungszeile.ecken : 0,
@@ -529,7 +569,7 @@ struct MitteilungskartenStil: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background {
-                Kartenstueck(oben: oben, unten: unten, farbe: Color.white.opacity(configuration.isPressed ? 0.06 : 0))
+                Kartenstueck(oben: oben, unten: unten, farbe: Color.white.opacity(configuration.isPressed ? 0.06 : 0), schatten: false)
             }
     }
 }
@@ -1001,18 +1041,23 @@ struct GlasSuchfeld: View {
     let platzhalter: String
     /// Fläche im Glas: auf Schwarz #1F1F1F (Vorlage Mitteilungen), auf einem Blatt wie die Kopfknöpfe #3A3A3D
     var fuellung: Color = Glasrund<EmptyView>.fuellung
+    var lupenFarbe: Color = Farben.tinte
+    var platzhalterFarbe: Color = MitteilungenView.platzhalterFarbe
+    var schrift: CGFloat = 17
+    var lupeLinks: CGFloat = 14
+    var lupeAbstand: CGFloat = 9.3
     @FocusState private var fokus: Bool
 
     var body: some View {
         HStack(spacing: 0) {
             // Tabler „search“, 16,67 pt
             Tablersymbol(name: "TablerSuche")
-                .foregroundStyle(Farben.tinte)
+                .foregroundStyle(lupenFarbe)
                 .frame(width: 18)
-                .padding(.trailing, 9.3)
+                .padding(.trailing, lupeAbstand)
                 .accessibilityHidden(true)
-            TextField("", text: $text, prompt: Text(platzhalter).foregroundStyle(MitteilungenView.platzhalterFarbe))
-                .font(.system(size: 17))
+            TextField("", text: $text, prompt: Text(platzhalter).foregroundStyle(platzhalterFarbe))
+                .font(.system(size: schrift))
                 .foregroundStyle(Farben.tinte)
                 .tint(Farben.akzent)
                 .focused($fokus)
@@ -1026,7 +1071,7 @@ struct GlasSuchfeld: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 17))
-                        .foregroundStyle(MitteilungenView.platzhalterFarbe)
+                        .foregroundStyle(platzhalterFarbe)
                         .frame(width: 30, height: Detailmass.knopf)
                         .contentShape(Rectangle())
                 }
@@ -1034,7 +1079,7 @@ struct GlasSuchfeld: View {
                 .accessibilityLabel("Suche leeren")
             }
         }
-        .padding(.leading, 14)
+        .padding(.leading, lupeLinks)
         .padding(.trailing, text.isEmpty ? 14 : 6)
         .frame(maxWidth: .infinity, minHeight: Detailmass.knopf, maxHeight: Detailmass.knopf)
         .liquidGlas(Capsule(), fuellung: fuellung)

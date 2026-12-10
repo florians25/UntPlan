@@ -184,7 +184,9 @@ public sealed class VertretungTests : IClassFixture<StudioFabrik>
         // „Alle Klassen“ nur, wenn am Starttag (heute bzw. nächster Unterrichtstag) wirklich jede Klasse Unterricht hat, der entfällt;
         // sonst nennt die Sammelzeile die betroffenen Klassen (z. B. ohne EF an einem Tag ohne Oberstufenkurse)
         var alleKlassen = (await c.GetJsonAsync(basis.Replace("/vertretung", "/elemente?typen=klasse")))["klasse"]!.AsArray().Select(k => S(k!["k"])).ToHashSet();
-        var betroffen = einzeln.Where(z => S(z["Art"]) == S(sammel[0]["Art"]).Split(" (")[0]).Select(z => S(z["AKlassen"])).ToHashSet();
+        // gekoppelter Unterricht nennt mehrere Klassen in einer Zeile („5a, 5b“): einzeln zählen
+        var betroffen = einzeln.Where(z => S(z["Art"]) == S(sammel[0]["Art"]).Split(" (")[0])
+            .SelectMany(z => S(z["AKlassen"]).Split(", ", StringSplitOptions.RemoveEmptyEntries)).ToHashSet();
         if (alleKlassen.SetEquals(betroffen)) Assert.StartsWith("Alle Klassen", S(sammel[0]["AKlassen"]));
         else Assert.Equal(betroffen.OrderBy(x => x), S(sammel[0]["AKlassen"]).Split(", ").OrderBy(x => x));
         Assert.True(einzeln.Count > gesammelt.Count, $"{einzeln.Count} einzeln, {gesammelt.Count} gesammelt");
