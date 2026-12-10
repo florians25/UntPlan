@@ -697,6 +697,8 @@ public sealed partial class HauptFenster : Form
 
     public bool Speichern(bool unter = false)
     {
+        // noch nicht verarbeitete Eingabezeilen der Absenzen zuerst übernehmen, damit sie mitgespeichert werden
+        foreach (var abw in MdiChildren.OfType<Fenster.AbwesenheitenFenster>()) abw.EingabeAbschliessen();
         if (MultiUser.MultiUserSitzung.Aktiv)
         {
             if (unter) MultiUser.MultiUserMenue.AlsDateiExportieren(this);

@@ -2149,6 +2149,10 @@ public sealed partial class HauptFenster
                     ?? lehrer.Kurzname;
                 List<Abwesenheit> Absenzen() => AppZustand.D.Abwesenheiten.Where(a => a.Art == AbwesenheitsArt.Lehrer && a.ElementId == lehrer.Id).ToList();
                 Pruefen(f.SelbsttestTippen("E", anfang.ToLowerInvariant()), $"Direktsuche „{anfang.ToLowerInvariant()}“ nicht übernommen");
+                Warten(300);
+                // erst beim Verlassen der Zeile verarbeitet
+                Pruefen(f.SelbsttestEntwurfOffen && Absenzen().Count == 0, "Absenz schon vor dem Verlassen der Zeile angelegt");
+                f.SelbsttestZeileVerlassen();
                 Warten(500);
                 var abs = Absenzen();
                 Pruefen(abs.Count == 1 && abs[0].Von == datum && abs[0].Bis == datum && abs[0].StundeVon == 1 && abs[0].StundeBis >= dd.Zeitraster.StundenProTag,
@@ -2166,8 +2170,11 @@ public sealed partial class HauptFenster
                 Pruefen(!f.SelbsttestRot && Absenzen().Single().StundeVon == 1, "Esc hat die ungültige Eingabe nicht verworfen");
                 // ab 4. Stunde gültig, bis 2. Stunde am selben Tag ungültig; Bis vor Von ungültig; Datum außerhalb des Schuljahres ungültig
                 Pruefen(f.SelbsttestTippen("SV", "4", id), "ab St. 4 abgelehnt");
+                Warten(300);
+                Pruefen(Absenzen().Single().StundeVon == 1, "ab St. 4 schon vor dem Verlassen der Zeile gespeichert");
+                f.SelbsttestZeileVerlassen();
                 Warten(400);
-                Pruefen(Absenzen().Single().StundeVon == 4, "ab St. 4 nicht gespeichert");
+                Pruefen(Absenzen().Single().StundeVon == 4, "ab St. 4 nach dem Verlassen der Zeile nicht gespeichert");
                 Pruefen(!f.SelbsttestTippen("SB", "2", id), "bis St. 2 vor ab St. 4 angenommen");
                 log.Add($"INFO  V12: bis St. 2 abgelehnt: {f.SelbsttestFehlertext}");
                 f.SelbsttestTaste(Keys.Escape);
@@ -2183,6 +2190,9 @@ public sealed partial class HauptFenster
                 // zweite Absenz derselben Lehrkraft (ganzer Tag) überschneidet die vorhandene: Zusammenfassen statt Doppelung
                 antwort = 0;
                 Pruefen(f.SelbsttestTippen("E", lehrer.Kurzname), "Lehrkraft in der Eingabezeile abgelehnt");
+                Warten(300);
+                Pruefen(auswahlFragen.Count == 0, "Rückfrage zur Überschneidung schon vor dem Verlassen der Zeile");
+                f.SelbsttestZeileVerlassen();
                 Warten(500);
                 abs = Absenzen();
                 Pruefen(auswahlFragen.Count == 1 && auswahlFragen[0].Contains("Zusammenfassen"), "keine Frage zur Überschneidung: " + string.Join(" / ", auswahlFragen));
@@ -2190,17 +2200,18 @@ public sealed partial class HauptFenster
                 id = abs[0].Id;
                 // nochmals derselbe Tag: liegt ganz in der vorhandenen Absenz, keine zweite Absenz
                 Pruefen(f.SelbsttestTippen("E", lehrer.Kurzname), "Lehrkraft in der Eingabezeile abgelehnt (2)");
+                f.SelbsttestZeileVerlassen();
                 Warten(500);
                 Pruefen(auswahlFragen.Count == 2 && auswahlFragen[1].Contains("bereits abwesend") && Absenzen().Count == 1, "doppelte Absenz angelegt bzw. ohne Hinweis");
                 log.Add($"INFO  V12: Überschneidung zusammengefasst, Doppelung verhindert ({auswahlFragen.Count} Rückfragen)");
-                // bis St. eingeben (Enter springt in derselben Zeile weiter) und mit Esc die Eingaben dieser Zeile zurücknehmen
+                // bis St. eingeben (Enter springt in derselben Zeile weiter): noch nicht verarbeitet; Esc verwirft die Eingaben der Zeile
                 var bisSt = Math.Max(1, dd.Zeitraster.StundenProTag - 1);
                 Pruefen(f.SelbsttestTippen("SB", bisSt.ToString(), id), "bis St. abgelehnt");
                 Warten(400);
-                Pruefen(Absenzen().Single().StundeBis == bisSt, "bis St. nicht gespeichert");
+                Pruefen(f.SelbsttestEntwurfOffen && Absenzen().Single().StundeBis >= dd.Zeitraster.StundenProTag, "bis St. schon vor dem Verlassen der Zeile gespeichert");
                 f.SelbsttestTaste(Keys.Escape);
                 Warten(400);
-                Pruefen(Absenzen().Single().StundeBis >= dd.Zeitraster.StundenProTag, "Esc hat die Eingabe der Zeile nicht zurückgenommen");
+                Pruefen(!f.SelbsttestEntwurfOffen && Absenzen().Single().StundeBis >= dd.Zeitraster.StundenProTag, "Esc hat die Eingabe der Zeile nicht verworfen");
                 // Entf auf dem Element löscht nach einer Rückfrage, Strg+Z stellt wieder her
                 var fragenVorher = fragen.Count;
                 f.SelbsttestWaehlen("E", id);
@@ -2237,8 +2248,10 @@ public sealed partial class HauptFenster
                 var (lA, lB) = (frei[0], frei[1]);
                 int IdVon(Lehrer l) => AppZustand.D.Abwesenheiten.Single(a => a.Art == AbwesenheitsArt.Lehrer && a.ElementId == l.Id).Id;
                 Pruefen(f.SelbsttestTippen("E", lB.Kurzname), $"{lB.Kurzname} in der Eingabezeile abgelehnt");
+                f.SelbsttestZeileVerlassen();
                 Warten(500);
                 Pruefen(f.SelbsttestTippen("E", lA.Kurzname), $"{lA.Kurzname} in der Eingabezeile abgelehnt");
+                f.SelbsttestZeileVerlassen();
                 Warten(500);
                 var (idA, idB) = (IdVon(lA), IdVon(lB));
                 string Liste() => string.Join(", ", f.SelbsttestReihenfolge().Select(x => $"{x.Id} {x.Name}"));
@@ -2246,21 +2259,23 @@ public sealed partial class HauptFenster
                 Pruefen(Unten(), $"neue Absenzen nicht unten in Eingabereihenfolge: {Liste()}");
                 // zur ersten neuen Zeile zurück und Text nachtragen: beide bleiben unten, die Zeile bleibt aktuell
                 Pruefen(f.SelbsttestTippen("T", "Nachtrag", idB), "Text abgelehnt");
+                f.SelbsttestZeileVerlassen();
                 Warten(500);
                 Pruefen(AppZustand.D.Abwesenheiten.Any(a => a.Id == idB && a.Text == "Nachtrag"), "Text nicht gespeichert");
                 Pruefen(Unten(), $"nach dem Nachtragen einsortiert: {Liste()}");
                 // bis St. nachtragen (Enter springt in derselben Zeile weiter – nach dem Text, der letzten Spalte, ginge es in die
-                // nächste Zeile): die Zeile bleibt aktuell und unten
+                // nächste Zeile): die Zeile bleibt aktuell und unten, die Eingabe ist noch nicht verarbeitet
                 var bisSt = Math.Max(1, dd.Zeitraster.StundenProTag - 1);
                 Pruefen(f.SelbsttestTippen("SB", bisSt.ToString(), idB), "bis St. abgelehnt");
                 Warten(500);
-                Pruefen(AppZustand.D.Abwesenheiten.Any(a => a.Id == idB && a.StundeBis == bisSt), "bis St. nicht gespeichert");
+                Pruefen(f.SelbsttestEntwurfOffen && AppZustand.D.Abwesenheiten.Any(a => a.Id == idB && a.StundeBis != bisSt), "bis St. schon vor dem Verlassen der Zeile gespeichert");
                 Pruefen(Unten(), $"nach dem Nachtragen von bis St. einsortiert: {Liste()}");
                 Pruefen(f.SelbsttestAktuelleId == idB, $"aktuelle Zeile gesprungen: {f.SelbsttestAktuelleId} statt {idB}");
                 AbsenzFoto("V12b_Absenzen_unten", f);
-                // Fenster verliert den Fokus: jetzt einsortiert, die gewählte Absenz bleibt aktuell
+                // Fenster verliert den Fokus: Eingabe verarbeitet und einsortiert, die gewählte Absenz bleibt aktuell
                 f.SelbsttestFokusVerloren();
                 Warten(500);
+                Pruefen(AppZustand.D.Abwesenheiten.Any(a => a.Id == idB && a.StundeBis == bisSt), "bis St. beim Fensterwechsel nicht gespeichert");
                 var namen = f.SelbsttestReihenfolge().Select(x => x.Name).ToList();
                 Pruefen(namen.SequenceEqual(namen.OrderBy(x => x, vergleich)), $"nach dem Fensterwechsel nicht einsortiert: {Liste()}");
                 Pruefen(f.SelbsttestAktuelleId == idB, $"aktuelle Zeile nach dem Einsortieren: {f.SelbsttestAktuelleId}");
@@ -2271,6 +2286,87 @@ public sealed partial class HauptFenster
                 Ui.AuswahlAntwort = null;
                 AlleSchliessen();
                 AppZustand.Setzen(new Dokument(Dokument.Klonen(sicherung)), false);
+            }
+        }, -1);
+        Schritt("V12c_Absenz_erst_beim_Verlassen", () =>
+        {
+            // Absenz einzelner Stunden: nach dem Lehrer-Kürzel bleiben ab St./bis St. ein Entwurf – verarbeitet (Absenz gespeichert,
+            // Vertretungen erzeugt) wird erst beim Verlassen der Zeile bzw. beim Wechsel in ein anderes Fenster, und zwar nur für die
+            // eingegebenen Stunden (keine vorübergehenden Vertretungen für den ganzen Tag)
+            var sicherung = Dokument.Klonen(AppZustand.D);
+            var datumVorher = AppZustand.Datum;
+            Ui.AuswahlAntwort = (_, _) => 0;
+            try
+            {
+                var dd = AppZustand.D;
+                // Unterrichtstag mit mindestens zwei Lehrkräften ohne Absenzen und Vertretungen, die an drei verschiedenen Stunden unterrichten
+                List<Lehrer> Kandidaten(DateOnly t)
+                {
+                    var tp = Core.Vertretungsplanung.Tagesplan.Berechnen(dd, t);
+                    return dd.Lehrer.Where(l => !dd.Abwesenheiten.Any(a => a.Art == AbwesenheitsArt.Lehrer && a.ElementId == l.Id) &&
+                                                !dd.Vertretungen.Any(v => v.Datum == t && v.LehrerId == l.Id) &&
+                                                tp.Regel.Where(r => r.LehrerId == l.Id).Select(r => r.Stunde).Distinct().Count() >= 3)
+                        .Take(2).ToList();
+                }
+                var tag = Enumerable.Range(0, 21).Select(i => datumVorher.AddDays(i)).FirstOrDefault(t => Kandidaten(t).Count == 2);
+                Pruefen(tag != default, "kein Unterrichtstag mit zwei geeigneten Lehrkräften gefunden");
+                AppZustand.DatumSetzen(tag);
+                var kandidaten = Kandidaten(tag);
+                var plan = Core.Vertretungsplanung.Tagesplan.Berechnen(dd, tag);
+                var f = Max(FensterOeffnen("abw")!) as AbwesenheitenFenster ?? throw new InvalidOperationException("Absenzfenster fehlt");
+                f.SelbsttestReiter(0);
+                Warten(400);
+                List<Abwesenheit> Absenzen(Lehrer l) => AppZustand.D.Abwesenheiten.Where(a => a.Art == AbwesenheitsArt.Lehrer && a.ElementId == l.Id).ToList();
+                List<Vertretung> Zeilen(Lehrer l) => AppZustand.D.Vertretungen.Where(v => v.Datum == tag && v.LehrerId == l.Id && v.Art != VertretungsArt.Pausenaufsicht).ToList();
+                // Kürzel, ab St. und bis St. eintippen (die zweite Unterrichtsstunde der Lehrkraft); bis dahin nichts verarbeitet
+                (int Von, int Bis, int Soll) Eintippen(Lehrer l, string variante)
+                {
+                    var stunden = plan.Regel.Where(r => r.LehrerId == l.Id).Select(r => r.Stunde).Distinct().OrderBy(x => x).ToList();
+                    var (sv, sb) = (stunden[1], stunden[1]);
+                    var soll = plan.Regel.Count(r => r.LehrerId == l.Id && r.Stunde >= sv && r.Stunde <= sb);
+                    Pruefen(f.SelbsttestTippen("E", l.Kurzname), $"{variante}: {l.Kurzname} in der Eingabezeile abgelehnt");
+                    Warten(300);
+                    Pruefen(f.SelbsttestEntwurfOffen && Absenzen(l).Count == 0 && Zeilen(l).Count == 0,
+                        $"{variante}: nach dem Kürzel schon verarbeitet ({Absenzen(l).Count} Absenzen, {Zeilen(l).Count} Vertretungszeilen)");
+                    Pruefen(f.SelbsttestTippen("SV", sv.ToString()), $"{variante}: ab St. {sv} abgelehnt");
+                    Pruefen(f.SelbsttestTippen("SB", sb.ToString()), $"{variante}: bis St. {sb} abgelehnt");
+                    Warten(300);
+                    Pruefen(f.SelbsttestEntwurfOffen && Absenzen(l).Count == 0 && Zeilen(l).Count == 0,
+                        $"{variante}: nach ab St./bis St. schon verarbeitet ({Absenzen(l).Count} Absenzen, {Zeilen(l).Count} Vertretungszeilen)");
+                    return (sv, sb, soll);
+                }
+                void Verarbeitet(Lehrer l, (int Von, int Bis, int Soll) e, string variante)
+                {
+                    var abs = Absenzen(l);
+                    Pruefen(abs.Count == 1 && abs[0].Von == tag && abs[0].Bis == tag && abs[0].StundeVon == e.Von && abs[0].StundeBis == e.Bis,
+                        $"{variante}: Absenzen {string.Join("; ", abs.Select(a => $"{a.Von:dd.MM.} {a.StundeVon}-{a.StundeBis}"))} statt {tag:dd.MM.} {e.Von}-{e.Bis}");
+                    var zeilen = Zeilen(l);
+                    Pruefen(zeilen.Count == e.Soll && zeilen.All(v => v.Stunde >= e.Von && v.Stunde <= e.Bis),
+                        $"{variante}: Vertretungszeilen in den Stunden {string.Join(", ", zeilen.Select(v => v.Stunde))} statt {e.Soll} in {e.Von}.–{e.Bis}. Std.");
+                    log.Add($"INFO  V12c: {variante}: {l.Kurzname} am {tag:dd.MM.} {e.Von}.–{e.Bis}. Std. absent, {zeilen.Count} Vertretungszeile(n)");
+                }
+                // 1. Zeile verlassen
+                var (l1, l2) = (kandidaten[0], kandidaten[1]);
+                var e1 = Eintippen(l1, "Zeile verlassen");
+                AbsenzFoto("V12c_Absenz_Entwurf", f);
+                f.SelbsttestZeileVerlassen();
+                Warten(500);
+                Pruefen(!f.SelbsttestEntwurfOffen, "Zeile verlassen: Entwurf noch offen");
+                Verarbeitet(l1, e1, "Zeile verlassen");
+                // 2. Wechsel in ein anderes Fenster (Vertretungen), ohne die Zeile zu verlassen
+                var e2 = Eintippen(l2, "Fensterwechsel");
+                var vertr = FensterOeffnen("vertr") ?? throw new InvalidOperationException("Vertretungsfenster fehlt");
+                vertr.Activate();
+                Warten(500);
+                Pruefen(!f.SelbsttestEntwurfOffen, "Fensterwechsel: Entwurf noch offen");
+                Verarbeitet(l2, e2, "Fensterwechsel");
+            }
+            finally
+            {
+                Ui.AuswahlAntwort = null;
+                AlleSchliessen();
+                AppZustand.Setzen(new Dokument(Dokument.Klonen(sicherung)), false);
+                AppZustand.DatumSetzen(datumVorher);
             }
         }, -1);
         Schritt("V13_Absenzen_mehrere_Elemente", () =>
@@ -5267,6 +5363,7 @@ public sealed partial class HauptFenster
                 var lehrer = dd.Lehrer.Where(l => !dd.Abwesenheiten.Any(a => a.Art == AbwesenheitsArt.Lehrer && a.ElementId == l.Id && tag >= a.Von && tag <= a.Bis))
                     .OrderByDescending(l => Core.Vertretungsplanung.Tagesplan.Berechnen(dd, tag).VonLehrer(l.Id).Count(e => e.Findetstatt)).First();
                 Pruefen(abw.SelbsttestTippen("E", lehrer.Kurzname), $"Absenz {lehrer.Kurzname}: Eingabe abgelehnt");
+                abw.SelbsttestZeileVerlassen();
                 Warten(400);
                 var absenz = AppZustand.D.Abwesenheiten.FirstOrDefault(a => a.Art == AbwesenheitsArt.Lehrer && a.ElementId == lehrer.Id && a.Von == tag)
                              ?? throw new InvalidOperationException($"Absenz {lehrer.Kurzname} nicht angelegt");
