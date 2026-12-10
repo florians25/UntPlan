@@ -17,6 +17,8 @@ final class SprechtagModell: ObservableObject {
     @Published var geladen = false
     /// Laufende Aktion (Kennung), z. B. „a12“ für eine Terminanfrage
     @Published var arbeitet: String? = nil
+    /// Keine Verbindung zum Server (zuletzt gescheiterte Anfrage): Hinweis oben im Blatt, damit Änderungen nicht unbemerkt verloren gehen
+    @Published var offline = false
     weak var zustand: AppZustand?
 
     init(id: Int) {
@@ -31,6 +33,7 @@ final class SprechtagModell: ObservableObject {
         do {
             ansicht = try await api.sprechtag(id)
             fehler = nil
+            offline = false
         } catch is CancellationError {
             // Ansicht geschlossen bzw. neu geladen
         } catch {
@@ -39,8 +42,19 @@ final class SprechtagModell: ObservableObject {
         geladen = true
     }
 
-    /// Fehlertext wie in der übrigen App (nil = abgemeldet).
+    /// Fehlertext wie in der übrigen App (nil = abgemeldet); ohne Verbindung bzw. bei Fehlercodes ein verständlicher Hinweis.
     func fehlertext(_ error: Error) -> String? {
+        if let f = error as? ApiFehler {
+            switch f {
+            case .nichtErreichbar:
+                offline = true
+                return "Keine Verbindung zum Server. Ihre Änderung wurde nicht gespeichert. Bitte prüfen Sie die Internetverbindung und versuchen Sie es erneut."
+            case .server(let meldung) where meldung.hasPrefix("Fehler "):
+                return "Die Aktion konnte gerade nicht ausgeführt werden. Bitte versuchen Sie es in einigen Minuten erneut."
+            default:
+                break
+            }
+        }
         if let zustand { return zustand.fehlertext(error) }
         return error.localizedDescription
     }
@@ -57,6 +71,7 @@ final class SprechtagModell: ObservableObject {
             let text = try await aktion(api)
             meldung = text.isEmpty ? nil : text
             fehler = nil
+            offline = false
             await laden()
             return nil
         } catch is CancellationError {
@@ -107,8 +122,11 @@ struct SprechtagView: View {
         (zustand.benutzer?.rolle.lowercased() ?? "") == "schueler"
     }
 
+    /// Datum und aktueller Status (Phase) des Sprechtags, z. B. „30.10.2026, 2. Anmeldephase“.
     private var untertitel: String? {
-        let text = modell.sprechtag?.datumText ?? karte?.datumText ?? ""
+        let datum = modell.sprechtag?.datumText ?? karte?.datumText ?? ""
+        let phase = modell.sprechtag?.phaseText ?? karte?.phaseText ?? ""
+        let text = [datum, phase].filter { !$0.isEmpty }.joined(separator: ", ")
         return text.isEmpty ? nil : text
     }
 
@@ -166,6 +184,18 @@ struct SprechtagView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     SprechtagMeldungen(modell: modell)
+                    if modell.fehler != nil {
+                        // Ladefehler: verständlicher Hinweis mit „Erneut versuchen“ und „Zurück zur Übersicht“
+                        HStack(spacing: 10) {
+                            SprechtagKnopf(titel: "Erneut versuchen", laedt: modell.laedt) {
+                                Task { await modell.laden() }
+                            }
+                            .disabled(modell.laedt)
+                            SprechtagKnopf(titel: "Zurück zur Übersicht", stil: .zweit) {
+                                schliessen()
+                            }
+                        }
+                    }
                     if modell.fehler != nil, let karte {
                         kartenUebersicht(karte)
                     }
@@ -1116,16 +1146,22 @@ struct SprechtagLehrkraftInhalt: View {
                 ForEach(gebaeude(a.raumListe)) { g in
                     Section(g.id) {
                         ForEach(g.raeume) { r in
+                            let gewaehlt = r.kurz.caseInsensitiveCompare(aktuell) == .orderedSame
+                            // laut Stundenplan durch Unterricht belegt: nicht wählbar; sonst Hinweis auf weitere Lehrkräfte im Raum
+                            let unterricht = gewaehlt ? nil : a.unterricht(abschnitt: ab.index, raum: r.kurz)
+                            let weitere = a.weitereLehrkraefte(abschnitt: ab.index, raum: r.kurz, ausser: l.kurz)
                             Button {
                                 Task { await raumSetzen(l, ab.index, r.kurz) }
                             } label: {
-                                let text = r.name.isEmpty || r.name == r.kurz ? r.kurz : "\(r.kurz) (\(r.name))"
-                                if r.kurz == aktuell {
-                                    Label(text, systemImage: "checkmark")
+                                let basis = r.name.isEmpty || r.name == r.kurz ? r.kurz : "\(r.kurz) (\(r.name))"
+                                let zusatz = unterricht != nil ? ", Unterricht" : (weitere > 0 ? ", \(weitere) \(weitere == 1 ? "weitere Lehrkraft" : "weitere Lehrkräfte")" : "")
+                                if gewaehlt {
+                                    Label(basis + zusatz, systemImage: "checkmark")
                                 } else {
-                                    Text(text)
+                                    Text(basis + zusatz)
                                 }
                             }
+                            .disabled(unterricht != nil)
                         }
                     }
                 }
@@ -1171,7 +1207,7 @@ struct SprechtagLehrkraftInhalt: View {
     }
 
     private func raumSetzen(_ l: SprechtagLehrkraft, _ abschnitt: Int, _ raum: String) async {
-        guard raum != l.raum(abschnitt) else { return }
+        guard raum.caseInsensitiveCompare(l.raum(abschnitt)) != .orderedSame else { return }
         let sid = modell.id
         let lehrer = l.kurz
         await modell.ausfuehren("r\(lehrer)|\(abschnitt)") { api in
@@ -2171,8 +2207,11 @@ struct SprechtagMeldungen: View {
     @ObservedObject var modell: SprechtagModell
 
     var body: some View {
-        if modell.fehler != nil || modell.meldung != nil {
+        if modell.fehler != nil || modell.meldung != nil || modell.offline {
             VStack(spacing: 8) {
+                if modell.offline && modell.fehler == nil {
+                    Fehlerhinweis(text: "Keine Internetverbindung. Änderungen können gerade nicht gespeichert werden. Bitte warten Sie, bis die Verbindung wieder besteht.")
+                }
                 if let fehler = modell.fehler {
                     Fehlerhinweis(text: fehler)
                 }

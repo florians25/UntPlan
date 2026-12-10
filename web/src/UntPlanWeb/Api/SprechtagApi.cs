@@ -17,7 +17,8 @@ namespace UntPlanWeb.Api;
 /// <c>GET /{id}/schueler</c>, <c>POST /{id}/einladung</c>, <c>POST /{id}/termin</c>.</item>
 /// <item>Termine: <c>PUT /{id}/termin/{tid}</c> (ändern), <c>POST /{id}/termin/{tid}/absagen</c>, <c>/annehmen</c>, <c>/ablehnen</c>.</item>
 /// <item>Erziehungsberechtigte: <c>GET /{id}/frei</c>, <c>POST /{id}/buchen</c>, <c>GET /{id}/elternplan.pdf</c>.</item>
-/// <item>PDF: <c>GET /{id}/plan.pdf</c> (Lehrkraft bzw. Gesamtplan; <c>leer=true</c> mit freien Zeilen, <c>ausrichtung=hoch|quer</c>).</item>
+/// <item>PDF: <c>GET /{id}/plan.pdf</c> (Lehrkraft bzw. Gesamtplan; <c>leer=true</c> mit freien Zeilen, <c>ausrichtung=hoch|quer</c>); zu große Listen
+/// liefern 422 mit <c>druckansicht</c>. Druckansicht im Browser: <c>GET /{id}/plan.html</c> bzw. <c>/elternplan.html</c>.</item>
 /// </list>
 /// </summary>
 public static class SprechtagApi
@@ -63,13 +64,42 @@ public static class SprechtagApi
         Sprechtagdienst.IstVerwaltung(b) || (b.Kollegium ? t.IstVeroeffentlicht : b.Rolle == Rollen.Eltern && d.SichtbarFuerEltern(t, b));
 
     /// <summary>Lehrkraft, für die gehandelt wird (Administration: angegebene, sonst die eigene).</summary>
-    private static string Lehrkraft(Benutzer b, string? lehrer)
+    /// <summary>
+    /// Lehrkraft, für die gehandelt wird (Administration: angegebene, sonst die eigene), in der Schreibweise des Plans: ein Konto mit
+    /// abweichender Groß- und Kleinschreibung oder ein neu verknüpftes Konto derselben Lehrkraft arbeitet mit denselben Daten.
+    /// </summary>
+    private static string Lehrkraft(Benutzer b, string? lehrer, Stand? s = null)
     {
         if (!b.Kollegium && !Sprechtagdienst.IstVerwaltung(b)) throw new UnauthorizedAccessException("Nur für Lehrkräfte.");
         var l = string.IsNullOrWhiteSpace(lehrer) ? b.LehrerKuerzel : lehrer.Trim();
         if (string.IsNullOrEmpty(l)) throw new ArgumentException("Bitte eine Lehrkraft wählen.");
         if (!Sprechtagdienst.IstVerwaltung(b) && !Ci.Equals(l, b.LehrerKuerzel)) throw new UnauthorizedAccessException("Sie können nur Ihre eigenen Termine bearbeiten.");
-        return l;
+        return Sprechtagdienst.Kuerzel(s, l);
+    }
+
+    /// <summary>
+    /// Räume, die laut Stundenplan während des Abschnitts durch Unterricht belegt sind (Raum → Unterricht, z. B. „M 7a MÜL“): Stunden des
+    /// Zeitrasters, die den Abschnitt überschneiden. Raumsperren, Buchungen und Termine zählen hier nicht (der Sprechtag hat Vorrang vor der
+    /// Raumbuchung). Bei fehlerhaften Plandaten: keine Einschränkung.
+    /// </summary>
+    public static Dictionary<string, string> UnterrichtsRaeume(Buchungsdienst bu, Stand? s, Sprechtag t, int abschnitt)
+    {
+        var res = new Dictionary<string, string>(Ci);
+        if (s == null || t.K.Online || abschnitt < 0 || abschnitt >= t.K.Abschnitte.Count) return res;
+        try
+        {
+            var a = t.K.Abschnitte[abschnitt];
+            if (!DateOnly.TryParse(a.Datum, Inv, out var tag) || a.Von.Length != 5 || a.Bis.Length != 5) return res;
+            int von = Sprechtagdienst.Minuten(a.Von), bis = Sprechtagdienst.Minuten(a.Bis);
+            var stunden = s.Paket.Zeitraster.Stunden.Where(z => z.Nr > 0 && (z.Beginn ?? "").Length == 5 && (z.Ende ?? "").Length == 5
+                                                               && Sprechtagdienst.Minuten(z.Beginn!) < bis && von < Sprechtagdienst.Minuten(z.Ende!))
+                .Select(z => z.Nr).ToHashSet();
+            if (stunden.Count == 0) return res;
+            foreach (var x in bu.RaumBelegung(s, tag).Where(x => x.Art == "unterricht" && stunden.Contains(x.Stunde) && x.Raum.Length > 0))
+                res.TryAdd(x.Raum, x.Text);
+        }
+        catch (Exception) { /* Plandaten unvollständig: Räume nicht einschränken */ }
+        return res;
     }
 
     // ------------------------------------------------------------------------------------------ Schuljahre
@@ -97,7 +127,7 @@ public static class SprechtagApi
     private static string Datum(string iso) => DateOnly.TryParse(iso, Inv, out var d) ? d.ToString("dd.MM.yyyy", Inv) : "";
     private static string Wochentag(string iso) => DateOnly.TryParse(iso, Inv, out var d) ? Plandienst.Wochentage[Plandienst.TagIndex(d)] : "";
 
-    private static object SprechtagJson(Sprechtagdienst d, Sprechtag t)
+    private static object SprechtagJson(Sprechtagdienst d, Sprechtag t, IReadOnlyDictionary<int, int>? anzahlen = null)
     {
         var phase = d.Phase(t);
         return new
@@ -106,7 +136,7 @@ public static class SprechtagApi
             schuljahrText = $"{t.Schuljahr} | {Datum(t.SchuljahrVon)} – {Datum(t.SchuljahrBis)}",
             konfig = t.K, phase, phaseText = Sprechtagdienst.PhasenText[phase], veroeffentlicht = t.IstVeroeffentlicht,
             datumText = Sprechtagdienst.DatumText(t), anmeldungText = Sprechtagdienst.AnmeldungText(t),
-            bearbeitbar = d.Bearbeitbar(t), fehler = Sprechtagdienst.Pruefen(t),
+            bearbeitbar = anzahlen is null ? d.Bearbeitbar(t) : d.Bearbeitbar(t, anzahlen), fehler = Sprechtagdienst.Pruefen(t),
             abschnitte = t.K.Abschnitte.Select((a, i) => new
             {
                 index = i, a.Name, a.Datum, datumText = Datum(a.Datum), wochentag = Wochentag(a.Datum), a.Von, a.Bis,
@@ -115,8 +145,14 @@ public static class SprechtagApi
         };
     }
 
-    private static object SchuelerJson(Stand? s, int id) =>
-        s?.Schueler.FirstOrDefault(x => x.Id == id) is { } x ? new { x.Id, x.Vorname, x.Name, x.Klasse } : new { Id = id, Vorname = "", Name = "Unbekannt", Klasse = "" };
+    private static object SchuelerJson(IReadOnlyDictionary<int, WebSchueler> kinder, int id) =>
+        kinder.TryGetValue(id, out var x) ? new { x.Id, x.Vorname, x.Name, x.Klasse } : new { Id = id, Vorname = "", Name = "Unbekannt", Klasse = "" };
+
+    /// <summary>Schüler*innen nach Kennung (einmal je Anfrage statt einer Suche je Termin).</summary>
+    private static Dictionary<int, WebSchueler> Kinder(Stand? s) => (s?.Schueler ?? new()).GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First());
+
+    /// <summary>„Nachname Vorname“ (einheitlich in App, Terminlisten, Ausdrucken und Kalendereinträgen).</summary>
+    public static string NameVorname(WebSchueler? k) => k is null ? "Unbekannt" : $"{k.Name} {k.Vorname}".Trim();
 
     /// <summary>Anzeige des Terminstatus: Terminiert (Anfrage vor der 1. Anmeldephase), Versendet, Akzeptiert, Eingeladen, Abgelehnt, Abgesagt.</summary>
     public static string StatusText(string phase, StTermin x) => x.Status switch
@@ -128,29 +164,35 @@ public static class SprechtagApi
         _ => "Abgesagt",
     };
 
-    private static object TerminJson(Sprechtagdienst d, Sprechtag t, Stand? s, Dictionary<(string, int), string> raeume, string phase, StTermin x)
+    private static object TerminJson(Sprechtagdienst d, Sprechtag t, Stand? s, Dictionary<(string, int), string> raeume, string phase, StTermin x,
+        IReadOnlyDictionary<int, WebSchueler> kinder)
     {
         var a = x.HatZeit && x.Abschnitt < t.K.Abschnitte.Count ? t.K.Abschnitte[x.Abschnitt] : null;
         return new
         {
             x.Id, x.Lehrer, lehrerName = Sprechtagdienst.LehrerName(s, x.Lehrer), lehrerTitel = Sprechtagdienst.LehrerTitel(s, x.Lehrer),
             x.Abschnitt, abschnittName = a?.Name ?? "", datum = a?.Datum ?? "", datumText = a is null ? "" : Datum(a.Datum), wochentag = a is null ? "" : Wochentag(a.Datum),
-            x.Beginn, x.Ende, schueler = SchuelerJson(s, x.SchuelerId), x.Art, x.Status, statusText = StatusText(phase, x), x.Verpflichtend,
+            x.Beginn, x.Ende, schueler = SchuelerJson(kinder, x.SchuelerId), x.Art, x.Status, statusText = StatusText(phase, x), x.Verpflichtend,
             x.Link, x.Anmerkung, x.Grund, raum = t.K.Online || x.Abschnitt < 0 ? "" : d.Raum(raeume, x.Lehrer, x.Abschnitt), online = t.K.Online,
         };
     }
 
-    private static object LehrkraftJson(Sprechtagdienst d, Sprechtag t, Stand? s, string kurz, List<StTermin> termine, List<StAbwesenheit> abw,
-        Dictionary<(string, int), string> raeume, string phase)
+    private static object LehrkraftJson(Sprechtagdienst d, Sprechtag t, Stand? s, string kurz, List<StTermin> eigeneTermine, List<StAbwesenheit> abw,
+        Dictionary<(string, int), string> raeume, string phase, IReadOnlyDictionary<int, WebSchueler> kinder)
     {
-        var eigene = termine.Where(x => Ci.Equals(x.Lehrer, kurz) && x.Status is "einladung" or "angefragt" or "bestaetigt").ToList();
+        var eigene = eigeneTermine.Where(x => x.Status is "einladung" or "angefragt" or "bestaetigt").ToList();
         var raeumeListe = Enumerable.Range(0, t.K.Abschnitte.Count).Select(i => d.Raum(raeume, kurz, i)).ToList();
         return new
         {
             kurz, name = Sprechtagdienst.LehrerName(s, kurz), titel = Sprechtagdienst.LehrerTitel(s, kurz),
             raeume = raeumeListe, keinRaum = !t.K.Online && raeumeListe.Any(r => r.Length == 0), keineTermine = eigene.Count == 0,
-            termine = eigene.Select(x => TerminJson(d, t, s, raeume, phase, x)),
-            abwesenheiten = abw.Where(x => Ci.Equals(x.Lehrer, kurz)).Select(x => new { x.Id, x.Abschnitt, x.Beginn, x.Ende, x.Anmerkung }),
+            termine = eigene.Select(x => TerminJson(d, t, s, raeume, phase, x, kinder)),
+            abwesenheiten = abw.Select(x => new { x.Id, x.Abschnitt, x.Beginn, x.Ende, x.Anmerkung }),
+            // Abwesenheiten laut Planung (Krankmeldung, aus UntPlan übernommen): nur Anzeige, gesperrt für Buchungen
+            planAbwesenheiten = t.K.Abschnitte.SelectMany((a, i) => d.PlanAbwesend(s, kurz, a).Select(z => new
+            {
+                abschnitt = i, beginn = Sprechtagdienst.Text(z.Von), ende = Sprechtagdienst.Text(z.Bis), anmerkung = "Abwesend laut Planung",
+            })).ToList(),
         };
     }
 
@@ -204,7 +246,7 @@ public static class SprechtagApi
                 .Where(x => x.HatZeit).OrderBy(AbschnittDatum, StringComparer.Ordinal).ThenBy(x => x.Beginn, StringComparer.Ordinal).ToList();
             var eigene = eltern ? familie.Count(x => x.Status == "bestaetigt") : lehrkraft ? mein.Count(x => x.Aktiv) : relevant.Count;
             var einladungen = eltern ? familie.Count(x => x.Status is "einladung" or "angefragt") : mein.Count(x => x.Status == "einladung");
-            var frei = lehrkraft ? FreieBloecke(d, t, b.LehrerKuerzel!, mein) : (int?)null;
+            var frei = lehrkraft ? FreieBloecke(d, t, b.LehrerKuerzel!, mein, s) : (int?)null;
             var kommend = relevant.Where(x => string.CompareOrdinal(AbschnittDatum(x), heuteIso) > 0
                 || AbschnittDatum(x) == heuteIso && string.CompareOrdinal(x.Ende, uhrzeit) > 0).ToList();
             var heute = abschnitte.Any(x => x.A.Datum == heuteIso) && Sprechtagdienst.Rang(phase) >= Sprechtagdienst.Rang(Sprechtagdienst.Geschlossen);
@@ -218,7 +260,7 @@ public static class SprechtagApi
             {
                 teile.Add(naechster is null ? "Heute: keine weiteren Termine" : $"Heute: nächster Termin {naechster.Beginn}" + (eltern
                     ? $" bei {Sprechtagdienst.LehrerName(s, naechster.Lehrer)}"
-                    : s?.Schueler.FirstOrDefault(y => y.Id == naechster.SchuelerId) is { } nks && lehrkraft ? $" mit {nks.Vorname} {nks.Name}" : ""));
+                    : s?.Schueler.FirstOrDefault(y => y.Id == naechster.SchuelerId) is { } nks && lehrkraft ? $" mit {NameVorname(nks)}" : ""));
                 if (naechster is null && eigene > 0) teile.Add(Anzahl(eigene));
             }
             else if (phase == Sprechtagdienst.Verwaltung)
@@ -251,7 +293,7 @@ public static class SprechtagApi
                     x.Id, datum, tagText = TagKurz(datum), x.Beginn, x.Ende, x.Status, x.Lehrer,
                     lehrerName = Sprechtagdienst.LehrerName(s, x.Lehrer), lehrerTitel = Sprechtagdienst.LehrerTitel(s, x.Lehrer),
                     raum = t.K.Online ? "online" : d.Raum(raeume, x.Lehrer, x.Abschnitt),
-                    schueler = k is null ? "" : $"{k.Vorname} {k.Name}".Trim(), vorname = k?.Vorname ?? "", klasse = k?.Klasse ?? "",
+                    schueler = k is null ? "" : NameVorname(k), vorname = k?.Vorname ?? "", klasse = k?.Klasse ?? "",
                 };
             }).ToList();
 
@@ -275,7 +317,7 @@ public static class SprechtagApi
                 {
                     naechster.Beginn, naechster.Ende, lehrerName = Sprechtagdienst.LehrerName(s, naechster.Lehrer),
                     raum = t.K.Online ? "online" : d.Raum(raeume, naechster.Lehrer, naechster.Abschnitt),
-                    schueler = s?.Schueler.FirstOrDefault(y => y.Id == naechster.SchuelerId) is { } nk ? $"{nk.Vorname} {nk.Name}" : "",
+                    schueler = s?.Schueler.FirstOrDefault(y => y.Id == naechster.SchuelerId) is { } nk ? NameVorname(nk) : "",
                 },
                 eintraege, weitere = eltern || lehrkraft ? Math.Max(0, kommend.Count - eintraege.Count) : 0,
                 knopf = eltern ? (buchbar ? "Termine wählen" : "Termine ansehen") : "Termine verwalten",
@@ -285,7 +327,7 @@ public static class SprechtagApi
     }
 
     /// <summary>Freie Zeitblöcke der Lehrkraft (ohne aktive Termine und Abwesenheiten des Sprechtags).</summary>
-    private static int FreieBloecke(Sprechtagdienst d, Sprechtag t, string lehrer, List<StTermin> mein)
+    private static int FreieBloecke(Sprechtagdienst d, Sprechtag t, string lehrer, List<StTermin> mein, Stand? s = null)
     {
         var abw = d.Abwesenheiten(t.Id).Where(x => Ci.Equals(x.Lehrer, lehrer)).ToList();
         var frei = 0;
@@ -293,6 +335,7 @@ public static class SprechtagApi
         {
             var belegt = mein.Where(x => x.Aktiv && x.HatZeit && x.Abschnitt == i).Select(x => (x.Beginn, x.Ende))
                 .Concat(abw.Where(x => x.Abschnitt == i).Select(x => (x.Beginn, x.Ende)))
+                .Concat(d.PlanAbwesend(s, lehrer, t.K.Abschnitte[i]).Select(z => (Beginn: Sprechtagdienst.Text(z.Von), Ende: Sprechtagdienst.Text(z.Bis))))
                 .Where(x => x.Beginn.Length == 5 && x.Ende.Length == 5)
                 .Select(x => (Von: Sprechtagdienst.Minuten(x.Beginn), Bis: Sprechtagdienst.Minuten(x.Ende))).ToList();
             frei += Sprechtagdienst.Bloecke(t, t.K.Abschnitte[i]).Count(z =>
@@ -311,11 +354,205 @@ public static class SprechtagApi
     /// <summary>„Fr 04.12.2026“.</summary>
     private static string TagKurz(string iso) => DateOnly.TryParse(iso, Inv, out var d) ? $"{Plandienst.Wochentage[Plandienst.TagIndex(d)][..2]} {d:dd.MM.yyyy}" : "";
 
+    // ------------------------------------------------------------------------------------------ Kalender
+
+    /// <summary>Kalendereintrag eines Sprechtagstermins (Abonnement im Profil).</summary>
+    public sealed record Kalendereintrag(DateOnly Datum, string Beginn, string Ende, string Titel, string Ort, string Uid);
+
+    /// <summary>
+    /// Termine am Sprechtag für das Kalender-Abonnement: Lehrkraft ihre aktiven Termine („Sprechtag: Nachname Vorname (Klasse)“),
+    /// Erziehungsberechtigte die bestätigten Termine ihrer Kinder („Sprechtag: Nachname Vorname der Lehrkraft, Nachname Vorname des Kindes“).
+    /// Abgeschlossene Sprechtage nicht.
+    /// </summary>
+    public static List<Kalendereintrag> Kalendereintraege(Sprechtagdienst d, Stand? s, Benutzer b)
+    {
+        var res = new List<Kalendereintrag>();
+        var eltern = b.Rolle == Rollen.Eltern;
+        if (!eltern && string.IsNullOrEmpty(b.LehrerKuerzel)) return res;
+        var kinder = Kinder(s);
+        foreach (var t in d.Alle().Where(t => t.IstVeroeffentlicht))
+        {
+            var phase = d.Phase(t);
+            if (phase == Sprechtagdienst.Abgeschlossen || (eltern && !d.SichtbarFuerEltern(t, b))) continue;
+            var raeume = d.Raeume(t.Id);
+            foreach (var x in d.Termine(t.Id).Where(x => x.HatZeit && x.Abschnitt < t.K.Abschnitte.Count
+                         && (eltern ? x.Status == "bestaetigt" && b.SchuelerIds.Contains(x.SchuelerId) : x.Aktiv && Ci.Equals(x.Lehrer, b.LehrerKuerzel))))
+            {
+                if (!DateOnly.TryParse(t.K.Abschnitte[x.Abschnitt].Datum, Inv, out var tag)) continue;
+                kinder.TryGetValue(x.SchuelerId, out var k);
+                var titel = eltern
+                    ? $"Sprechtag: {Sprechtagdienst.LehrerName(s, x.Lehrer)}, {NameVorname(k)}"
+                    : $"Sprechtag: {NameVorname(k)}{(k is { Klasse.Length: > 0 } ? $" ({k.Klasse})" : "")}";
+                var ort = t.K.Online ? (x.Link.Length > 0 ? x.Link : "online") : d.Raum(raeume, x.Lehrer, x.Abschnitt);
+                res.Add(new Kalendereintrag(tag, x.Beginn, x.Ende, titel, ort, $"sprechtag-{t.Id}-{x.Id}"));
+            }
+        }
+        return res;
+    }
+
+    // ------------------------------------------------------------------------------------------ Fehler
+
+    public const string TechnischerFehlerText = "Die Angaben konnten nicht verarbeitet werden. Bitte prüfen Sie Abschnitt, Datum und Uhrzeit und versuchen Sie es erneut. "
+        + "Besteht das Problem weiter, laden Sie die Ansicht neu.";
+
+    /// <summary>Fehler ohne verständliche Meldung für Nutzer*innen (Programmfehler, unlesbare Angaben).</summary>
+    public static bool Technisch(Exception ex) => ex is ArgumentOutOfRangeException or ArgumentNullException or FormatException or InvalidOperationException
+        or KeyNotFoundException or IndexOutOfRangeException or OverflowException or NullReferenceException or InvalidCastException;
+
+    // ------------------------------------------------------------------------------------------ Terminlisten (PDF und Druckansicht)
+
+    /// <summary>Tabelle eines Ausdrucks: Titel, Spalten, Zeilen, Hinweis, Ausrichtung und Dateiname (ohne Endung).</summary>
+    public sealed record Liste(string Titel, string Untertitel, List<string> Spalten, List<IReadOnlyList<string>> Zeilen, string? Hinweis, bool Hoch, string Datei, string Html);
+
+    /// <summary>Höchstzahl an Zeilen für das PDF; größere Listen öffnen die Druckansicht im Browser.</summary>
+    public static int PdfHoechstzeilen { get; set; } = 3000;
+
+    /// <summary>
+    /// Terminplan der Lehrkraft bzw. Gesamtplan (Administration). Gebuchte Zeitblöcke zeigen Schüler*in (Nachname Vorname) und die
+    /// Erziehungsberechtigten: Diese Liste sehen nur die Lehrkraft selbst und die Administration.
+    /// </summary>
+    private static Liste Terminplan(Sprechtagdienst d, Paketdienst p, Benutzer b, int id, string? lehrer, bool leer, string? ausrichtung)
+    {
+        if (b.Rolle == Rollen.Eltern) throw new UnauthorizedAccessException("Nur für Lehrkräfte und Administration.");
+        var t = Sichtbar(d, b, id);
+        var s = p.Aktuell;
+        var alle = Sprechtagdienst.IstVerwaltung(b) && string.IsNullOrWhiteSpace(lehrer);
+        var phase = d.Phase(t);
+        var termine = d.Termine(t.Id).Where(x => x.Aktiv && x.HatZeit).ToList();
+        var abw = d.Abwesenheiten(t.Id);
+        var raeume = d.Raeume(t.Id);
+        var kinder = Kinder(s);
+        var eltern = d.ErziehungsberechtigteNamen();
+        var liste = alle
+            ? d.Lehrkraefte(s).Where(l => termine.Any(x => Ci.Equals(x.Lehrer, l)) || leer)
+                .OrderBy(l => Sprechtagdienst.LehrerName(s, l), De).ToList()
+            : new List<string> { Lehrkraft(b, lehrer, s) };
+        var termineJe = termine.GroupBy(x => x.Lehrer.ToUpperInvariant()).ToDictionary(g => g.Key, g => g.ToList());
+        var abwJe = abw.GroupBy(x => x.Lehrer.ToUpperInvariant()).ToDictionary(g => g.Key, g => g.ToList());
+        var zeilen = new List<IReadOnlyList<string>>();
+        foreach (var kurz in liste)
+            for (var i = 0; i < t.K.Abschnitte.Count; i++)
+            {
+                var a = t.K.Abschnitte[i];
+                var raum = t.K.Online ? "online" : d.Raum(raeume, kurz, i);
+                var eintraege = (termineJe.GetValueOrDefault(kurz.ToUpperInvariant()) ?? new()).Where(x => x.Abschnitt == i).Select(x =>
+                {
+                    kinder.TryGetValue(x.SchuelerId, out var k);
+                    return (Von: x.Beginn, Bis: x.Ende, Zeile: new List<string> { $"{x.Beginn}–{x.Ende}", NameVorname(k), k?.Klasse ?? "",
+                        string.Join(", ", eltern.GetValueOrDefault(x.SchuelerId) ?? new()),
+                        StatusText(phase, x), t.K.Online && x.Link.Length > 0 ? $"{x.Anmerkung} {x.Link}".Trim() : x.Anmerkung, raum });
+                }).ToList();
+                eintraege.AddRange((abwJe.GetValueOrDefault(kurz.ToUpperInvariant()) ?? new()).Where(x => x.Abschnitt == i).Select(x =>
+                    (Von: x.Beginn, Bis: x.Ende, Zeile: new List<string> { $"{x.Beginn}–{x.Ende}", "Abwesend", "", "", "Abwesend", x.Anmerkung, raum })));
+                eintraege.AddRange(d.PlanAbwesend(s, kurz, a).Select(z => (Von: Sprechtagdienst.Text(z.Von), Bis: Sprechtagdienst.Text(z.Bis),
+                    Zeile: new List<string> { $"{Sprechtagdienst.Text(z.Von)}–{Sprechtagdienst.Text(z.Bis)}", "Abwesend", "", "", "Abwesend", "Abwesend laut Planung", raum })));
+                if (leer)
+                    foreach (var z in Sprechtagdienst.Bloecke(t, a).Where(z => !eintraege.Any(x => Sprechtagdienst.Minuten(x.Von) <= Sprechtagdienst.Minuten(z.Von)
+                                 && Sprechtagdienst.Minuten(z.Von) < Sprechtagdienst.Minuten(x.Bis))))
+                        eintraege.Add((Von: z.Von, Bis: z.Bis, Zeile: new List<string> { $"{z.Von}–{z.Bis}", "", "", "", "", "", raum }));
+                foreach (var x in eintraege.OrderBy(x => x.Von, StringComparer.Ordinal))
+                {
+                    var zeile = x.Zeile;
+                    zeile.Insert(0, $"{Datum(a.Datum)} {a.Name}");
+                    if (alle) zeile.Insert(0, Sprechtagdienst.LehrerTitel(s, kurz));
+                    zeilen.Add(zeile);
+                }
+            }
+        var spalten = new List<string> { "Abschnitt", "Zeit", "Schüler*in", "Klasse", "Erziehungsberechtigte", "Status", "Anmerkung", "Raum" };
+        if (alle) spalten.Insert(0, "Lehrkraft");
+        var titel = alle ? $"Terminplan {t.K.Name}" : $"Terminplan {Sprechtagdienst.LehrerTitel(s, liste[0])}";
+        var abfrage = string.Join("&", new[] { alle ? "" : $"lehrer={Uri.EscapeDataString(liste[0])}", leer ? "leer=true" : "",
+            string.IsNullOrWhiteSpace(ausrichtung) ? "" : $"ausrichtung={Uri.EscapeDataString(ausrichtung)}" }.Where(x => x.Length > 0));
+        return new Liste(titel, $"{t.K.Name}, {Sprechtagdienst.DatumText(t)}", spalten, zeilen,
+            leer ? "Freie Zeilen: Erziehungsberechtigte ohne Termin können sich hier spontan eintragen." : null, PdfBericht.Hochformat(ausrichtung, !alle),
+            $"sprechtag-{t.Id}{(alle ? "" : "-" + liste[0].ToLowerInvariant())}", $"/api/app/sprechtag/{t.Id}/plan.html{(abfrage.Length > 0 ? "?" + abfrage : "")}");
+    }
+
+    /// <summary>Eigene bestätigte Termine der Erziehungsberechtigten.</summary>
+    private static Liste Elternplan(Sprechtagdienst d, Paketdienst p, Benutzer b, int id, string? ausrichtung)
+    {
+        if (b.Rolle != Rollen.Eltern) throw new UnauthorizedAccessException("Nur für Erziehungsberechtigte.");
+        var t = Sichtbar(d, b, id);
+        var s = p.Aktuell;
+        var raeume = d.Raeume(t.Id);
+        var kinder = Kinder(s);
+        var zeilen = d.Termine(t.Id).Where(x => x.Status == "bestaetigt" && x.HatZeit && x.Abschnitt < t.K.Abschnitte.Count && b.SchuelerIds.Contains(x.SchuelerId))
+            .OrderBy(x => t.K.Abschnitte[x.Abschnitt].Datum, StringComparer.Ordinal).ThenBy(x => x.Beginn, StringComparer.Ordinal).Select(x =>
+            {
+                kinder.TryGetValue(x.SchuelerId, out var k);
+                var ort = t.K.Online ? (x.Link.Length > 0 ? $"online: {x.Link}" : "online") : d.Raum(raeume, x.Lehrer, x.Abschnitt) is { Length: > 0 } r ? r : "Unbekannter Raum";
+                return (IReadOnlyList<string>)new List<string> { $"{Wochentag(t.K.Abschnitte[x.Abschnitt].Datum)}, {Datum(t.K.Abschnitte[x.Abschnitt].Datum)}", $"{x.Beginn}–{x.Ende}",
+                    Sprechtagdienst.LehrerTitel(s, x.Lehrer), ort, k is null ? "" : NameVorname(k), k?.Klasse ?? "" };
+            }).ToList();
+        return new Liste("Meine Termine am Sprechtag", $"{t.K.Name}, {Sprechtagdienst.DatumText(t)}", new() { "Datum", "Zeit", "Lehrkraft", "Raum", "Kind", "Klasse" },
+            zeilen, null, PdfBericht.Hochformat(ausrichtung, true), $"sprechtag-{t.Id}-termine", $"/api/app/sprechtag/{t.Id}/elternplan.html");
+    }
+
+    /// <summary>
+    /// PDF der Liste; ist sie zu groß bzw. scheitert das Erzeugen, Antwort 422 mit verständlichem Hinweis und der Adresse der Druckansicht
+    /// (<c>druckansicht</c>), die die Oberfläche dann anbietet.
+    /// </summary>
+    private static IResult PdfOderDruckansicht(HttpContext c, string schule, Benutzer b, Liste x)
+    {
+        var grund = $"Die Liste ist mit {x.Zeilen.Count} Zeilen zu groß für ein PDF.";
+        if (x.Zeilen.Count <= PdfHoechstzeilen)
+            try
+            {
+                var pdf = PdfBericht.Erzeugen(schule, x.Titel, x.Untertitel, x.Spalten, x.Zeilen, x.Hinweis, b.Anzeigename.Length > 0 ? b.Anzeigename : b.Login, false, x.Hoch);
+                return Results.File(pdf, "application/pdf", $"{x.Datei}.pdf");
+            }
+            catch (Exception ex) when (ex is not UnauthorizedAccessException)
+            {
+                c.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("Sprechtag").LogWarning(ex, "Sprechtag: PDF {Datei} konnte nicht erzeugt werden", x.Datei);
+                grund = "Das PDF konnte nicht erstellt werden.";
+            }
+        return Results.Json(new { fehler = $"{grund} Bitte nutzen Sie die Druckansicht im Browser.", druckansicht = x.Html }, statusCode: StatusCodes.Status422UnprocessableEntity);
+    }
+
+    /// <summary>Druckansicht im Browser: schlichte HTML-Tabelle, die sich beim Öffnen zum Drucken anbietet (auch für sehr große Listen).</summary>
+    private static IResult Druckansicht(string schule, Liste x)
+    {
+        static string H(string? t) => System.Net.WebUtility.HtmlEncode(t ?? "");
+        var sb = new System.Text.StringBuilder();
+        sb.Append("<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
+        sb.Append($"<title>{H(x.Titel)}</title><style>");
+        sb.Append($"@page {{ size: A4 {(x.Hoch ? "portrait" : "landscape")}; margin: 12mm; }}");
+        sb.Append("body { font: 12px/1.4 system-ui, sans-serif; color: #1c1c1e; margin: 16px; } h1 { font-size: 18px; font-weight: 500; margin: 0 0 4px; }");
+        sb.Append(".unter { color: #5f6368; margin: 0 0 12px; } table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #d9d9de; vertical-align: top; }");
+        sb.Append("th { font-weight: 500; background: #f2f2f5; } thead { display: table-header-group; } tr { break-inside: avoid; } .leiste { margin: 0 0 12px; }");
+        sb.Append("button { font: inherit; padding: 6px 14px; border-radius: 8px; border: 1px solid #c7c7cc; background: #fff; cursor: pointer; } @media print { .leiste { display: none; } body { margin: 0; } }");
+        sb.Append("</style><script src=\"/js/druckansicht.js\" defer></script></head><body>");
+        sb.Append($"<div class=\"leiste\"><button type=\"button\" data-drucken>Drucken</button></div><div class=\"unter\">{H(schule)}</div><h1>{H(x.Titel)}</h1><p class=\"unter\">{H(x.Untertitel)}</p>");
+        if (!string.IsNullOrEmpty(x.Hinweis)) sb.Append($"<p>{H(x.Hinweis)}</p>");
+        sb.Append("<table><thead><tr>");
+        foreach (var sp in x.Spalten) sb.Append($"<th>{H(sp)}</th>");
+        sb.Append("</tr></thead><tbody>");
+        foreach (var z in x.Zeilen)
+        {
+            sb.Append("<tr>");
+            foreach (var w in z) sb.Append($"<td>{H(w)}</td>");
+            sb.Append("</tr>");
+        }
+        if (x.Zeilen.Count == 0) sb.Append($"<tr><td colspan=\"{x.Spalten.Count}\">Keine Einträge.</td></tr>");
+        sb.Append("</tbody></table></body></html>");
+        return Results.Content(sb.ToString(), "text/html; charset=utf-8");
+    }
+
     // ------------------------------------------------------------------------------------------ Endpunkte
 
     public static void Abbilden(WebApplication app)
     {
         var api = app.MapGroup("/api/app/sprechtag");
+        // technische Fehlermeldungen (z. B. „Index was out of range“) nie anzeigen: verständlicher deutscher Hinweis statt Fehlercode
+        api.AddEndpointFilter(async (ctx, next) =>
+        {
+            try { return await next(ctx); }
+            catch (Exception ex) when (Technisch(ex))
+            {
+                ctx.HttpContext.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("Sprechtag").LogWarning(ex, "Sprechtag: technischer Fehler");
+                throw new ArgumentException(TechnischerFehlerText);
+            }
+        });
 
         api.MapGet("/start", (HttpContext c, Sprechtagdienst d, Paketdienst p) => Results.Json(StartKarten(d, c.Ich() ?? throw new NichtAngemeldetException(), p.Aktuell)));
 
@@ -323,6 +560,7 @@ public static class SprechtagApi
         {
             var b = Ich(c);
             var liste = d.Alle().Where(t => SiehtSprechtag(d, t, b)).ToList();
+            var anzahlen = d.TerminAnzahlen();
             return Results.Json(new
             {
                 admin = Sprechtagdienst.IstVerwaltung(b), ich = b.LehrerKuerzel ?? "", eltern = b.Rolle == Rollen.Eltern,
@@ -330,7 +568,7 @@ public static class SprechtagApi
                 phasen = Sprechtagdienst.PhasenText.Select(x => new { phase = x.Key, text = x.Value }),
                 sprechtage = liste.OrderByDescending(t => t.Schuljahr, StringComparer.Ordinal)
                     .ThenBy(t => t.K.Abschnitte.Select(a => a.Datum).Where(x => x.Length > 0).DefaultIfEmpty("9999").Min(), StringComparer.Ordinal)
-                    .Select(t => SprechtagJson(d, t)),
+                    .Select(t => SprechtagJson(d, t, anzahlen)),
             });
         });
 
@@ -386,6 +624,7 @@ public static class SprechtagApi
             var termine = d.Termine(t.Id);
             var raeume = d.Raeume(t.Id);
             var admin = Sprechtagdienst.IstVerwaltung(b);
+            var alleKinder = Kinder(s);
             if (b.Rolle == Rollen.Eltern)
             {
                 var kinder = (s?.Schueler ?? new()).Where(x => b.SchuelerIds.Contains(x.Id)).ToList();
@@ -400,16 +639,19 @@ public static class SprechtagApi
                         k.Id, k.Vorname, k.Name, k.Klasse,
                         lehrkraefte = Sprechtagdienst.LehrkraefteDesKindes(s, k).Select(l => new { l.Kurz, l.Name, l.Faecher, l.Klassenleitung }),
                     }),
-                    einladungen = familie.Where(x => x.Status == "einladung").Select(x => TerminJson(d, t, s, raeume, phase, x)),
-                    anfragen = familie.Where(x => x.Status == "angefragt").Select(x => TerminJson(d, t, s, raeume, phase, x)),
+                    einladungen = familie.Where(x => x.Status == "einladung").Select(x => TerminJson(d, t, s, raeume, phase, x, alleKinder)),
+                    anfragen = familie.Where(x => x.Status == "angefragt").Select(x => TerminJson(d, t, s, raeume, phase, x, alleKinder)),
                     termine = familie.Where(x => x.Status == "bestaetigt").OrderBy(x => x.Abschnitt < t.K.Abschnitte.Count ? t.K.Abschnitte[x.Abschnitt].Datum : "").ThenBy(x => x.Beginn)
-                        .Select(x => TerminJson(d, t, s, raeume, phase, x)),
+                        .Select(x => TerminJson(d, t, s, raeume, phase, x, alleKinder)),
                 });
             }
-            var abw = d.Abwesenheiten(t.Id);
+            // je Lehrkraft gruppiert (eine Abfrage, keine Suche je Termin bzw. Lehrkraft)
+            var abw = d.Abwesenheiten(t.Id).GroupBy(x => x.Lehrer.ToUpperInvariant()).ToDictionary(g => g.Key, g => g.ToList());
+            var termineJe = termine.GroupBy(x => x.Lehrer.ToUpperInvariant()).ToDictionary(g => g.Key, g => g.ToList());
             var lehrer = admin
                 ? d.Lehrkraefte(s).OrderBy(l => Sprechtagdienst.LehrerName(s, l), De).ToList()
-                : new List<string> { b.LehrerKuerzel ?? "" };
+                : new List<string> { Sprechtagdienst.Kuerzel(s, b.LehrerKuerzel ?? "") };
+            // alle Räume der Schule, auch die in der Raumbuchung nicht buchbaren (der Sprechtag ist keine Raumbuchung)
             var raumListe = s is null || t.K.Online ? new List<Raumdaten>() : bu.Raeume(s).Where(r => r.Kurz.Length > 0).ToList();
             return Results.Json(new
             {
@@ -419,16 +661,26 @@ public static class SprechtagApi
                     raeume = admin || t.K.Rechte.RaeumeWaehlen, abwesenheiten = admin || t.K.Rechte.AbwesenheitenEintragen,
                     bearbeiten = admin || t.K.Rechte.TermineBearbeiten, buchen = admin || t.K.Rechte.TermineBuchen, einladen = true,
                 },
-                lehrkraefte = lehrer.Where(l => l.Length > 0).Select(l => LehrkraftJson(d, t, s, l, termine, abw, raeume, phase)),
-                raumListe = raumListe.OrderBy(r => r.Gebaeude, De).ThenBy(r => r.Kurz, De).Select(r => new { r.Kurz, r.Name, r.Gebaeude }),
+                lehrkraefte = lehrer.Where(l => l.Length > 0).Select(l => LehrkraftJson(d, t, s, l, termineJe.GetValueOrDefault(l.ToUpperInvariant()) ?? new(),
+                    abw.GetValueOrDefault(l.ToUpperInvariant()) ?? new(), raeume, phase, alleKinder)),
+                raumListe = raumListe.OrderBy(r => r.Gebaeude, De).ThenBy(r => r.Kurz, De).Select(r => new { r.Kurz, r.Name, r.Gebaeude, r.Buchbar }),
+                // je Abschnitt: durch Unterricht belegte Räume (nicht wählbar) und die Lehrkräfte, denen ein Raum schon zugeordnet ist
+                raumBelegung = t.K.Online ? new List<object>() : t.K.Abschnitte.Select((_, i) => (object)new
+                {
+                    abschnitt = i,
+                    unterricht = UnterrichtsRaeume(bu, s, t, i).Select(x => new { raum = x.Key, text = x.Value }).ToList(),
+                    zuordnung = Sprechtagdienst.RaumZuordnung(raeume, i).Select(x => new { raum = x.Key, lehrer = x.Value }).ToList(),
+                }).ToList(),
             });
         });
 
-        api.MapPut("/{id:int}/raum", (int id, RaumDaten daten, HttpContext c, Sprechtagdienst d) =>
+        api.MapPut("/{id:int}/raum", (int id, RaumDaten daten, HttpContext c, Sprechtagdienst d, Paketdienst p, Buchungsdienst bu) =>
         {
             var b = Ich(c);
             var t = Sichtbar(d, b, id);
-            d.RaumSetzen(t, b, Lehrkraft(b, daten.Lehrer), daten.Abschnitt, daten.Raum);
+            var s = p.Aktuell;
+            var bekannte = s?.Paket.Elemente.Raeume.Select(r => r.Kurz).Where(r => r.Length > 0).ToList();
+            d.RaumSetzen(t, b, Lehrkraft(b, daten.Lehrer, s), daten.Abschnitt, daten.Raum, bekannte, UnterrichtsRaeume(bu, s, t, daten.Abschnitt));
             return Results.Json(new { ok = true });
         });
 
@@ -436,7 +688,7 @@ public static class SprechtagApi
         {
             var b = Ich(c);
             var t = Sichtbar(d, b, id);
-            var a = d.AbwesenheitSpeichern(p.Aktuell, t, b, daten.Id, Lehrkraft(b, daten.Lehrer), daten.Abschnitt, daten.Beginn ?? "", daten.Ende ?? "", daten.Anmerkung);
+            var a = d.AbwesenheitSpeichern(p.Aktuell, t, b, daten.Id, Lehrkraft(b, daten.Lehrer, p.Aktuell), daten.Abschnitt, daten.Beginn ?? "", daten.Ende ?? "", daten.Anmerkung);
             return Results.Json(new { a.Id, a.Abschnitt, a.Beginn, a.Ende, a.Anmerkung });
         });
 
@@ -451,7 +703,7 @@ public static class SprechtagApi
         {
             var b = Ich(c);
             var t = Sichtbar(d, b, id);
-            var l = Lehrkraft(b, lehrer);
+            var l = Lehrkraft(b, lehrer, p.Aktuell);
             var vorhanden = d.Termine(t.Id).Where(x => Ci.Equals(x.Lehrer, l) && (x.Aktiv || x.Status == "einladung")).Select(x => x.SchuelerId).ToHashSet();
             return Results.Json(Sprechtagdienst.SchuelerDerLehrkraft(p.Aktuell, l).Select(x => new { x.Id, x.Vorname, x.Name, x.Klasse, vorhanden = vorhanden.Contains(x.Id) }));
         });
@@ -461,7 +713,7 @@ public static class SprechtagApi
             var b = Ich(c);
             var t = Sichtbar(d, b, id);
             if (daten.SchuelerIds is not { Count: > 0 }) throw new ArgumentException("Bitte mindestens eine Schülerin bzw. einen Schüler auswählen.");
-            var n = d.Einladen(p.Aktuell, t, b, Lehrkraft(b, daten.Lehrer), daten.SchuelerIds, daten.Text, daten.Verpflichtend == true);
+            var n = d.Einladen(p.Aktuell, t, b, Lehrkraft(b, daten.Lehrer, p.Aktuell), daten.SchuelerIds, daten.Text, daten.Verpflichtend == true);
             return Results.Json(new { anzahl = n });
         });
 
@@ -469,7 +721,7 @@ public static class SprechtagApi
         {
             var b = Ich(c);
             var t = Sichtbar(d, b, id);
-            var x = d.TerminAnlegen(p.Aktuell, t, b, Lehrkraft(b, daten.Lehrer), daten.Abschnitt, daten.Beginn ?? "", daten.Ende ?? "", daten.SchuelerId,
+            var x = d.TerminAnlegen(p.Aktuell, t, b, Lehrkraft(b, daten.Lehrer, p.Aktuell), daten.Abschnitt, daten.Beginn ?? "", daten.Ende ?? "", daten.SchuelerId,
                 daten.Anmerkung, daten.Link, daten.Verpflichtend == true);
             return Results.Json(new { x.Id });
         });
@@ -521,82 +773,37 @@ public static class SprechtagApi
                 if (schuelerId is not int k || !b.SchuelerIds.Contains(k)) throw new UnauthorizedAccessException("Bitte ein eigenes Kind wählen.");
                 kind = k;
             }
-            else l = Lehrkraft(b, lehrer);
+            else l = Lehrkraft(b, lehrer, p.Aktuell);
             return Results.Json(d.Frei(p.Aktuell, t, l, abschnitt, kind, ausser).Select(z => new { z.Von, z.Bis }));
         });
 
-        // ---------------------------------------------------------------- PDF
+        // ---------------------------------------------------------------- PDF und Druckansicht
 
         // Terminplan: Lehrkraft (eigener; Administration mit lehrer=) bzw. Gesamtplan aller Lehrkräfte (Administration ohne lehrer);
         // leer=true listet alle Zeitblöcke (freie Zeilen zum Eintragen). Ausrichtung: Lehrkraft hoch, Gesamtplan quer (umschaltbar).
+        // Sehr große Listen bzw. ein Fehler beim Erzeugen: Hinweis auf die Druckansicht im Browser (plan.html) statt eines Fehlers.
         api.MapGet("/{id:int}/plan.pdf", (int id, string? lehrer, bool? leer, string? ausrichtung, HttpContext c, Sprechtagdienst d, Paketdienst p, Einstellungen e) =>
         {
             var b = Ich(c);
-            if (b.Rolle == Rollen.Eltern) throw new UnauthorizedAccessException("Nur für Lehrkräfte und Administration.");
-            var t = Sichtbar(d, b, id);
-            var s = p.Aktuell;
-            var alle = Sprechtagdienst.IstVerwaltung(b) && string.IsNullOrWhiteSpace(lehrer);
-            var termine = d.Termine(t.Id).Where(x => x.Aktiv && x.HatZeit).ToList();
-            var abw = d.Abwesenheiten(t.Id);
-            var raeume = d.Raeume(t.Id);
-            var liste = alle
-                ? d.Lehrkraefte(s).Where(l => termine.Any(x => Ci.Equals(x.Lehrer, l)) || leer == true)
-                    .OrderBy(l => Sprechtagdienst.LehrerName(s, l), De).ToList()
-                : new List<string> { Lehrkraft(b, lehrer) };
-            var zeilen = new List<IReadOnlyList<string>>();
-            foreach (var kurz in liste)
-                for (var i = 0; i < t.K.Abschnitte.Count; i++)
-                {
-                    var a = t.K.Abschnitte[i];
-                    var raum = t.K.Online ? "online" : d.Raum(raeume, kurz, i);
-                    var eintraege = termine.Where(x => Ci.Equals(x.Lehrer, kurz) && x.Abschnitt == i).Select(x =>
-                    {
-                        var k = s?.Schueler.FirstOrDefault(y => y.Id == x.SchuelerId);
-                        return (Von: x.Beginn, Zeile: new List<string> { $"{x.Beginn}–{x.Ende}", k is null ? "Unbekannt" : $"{k.Name}, {k.Vorname}", k?.Klasse ?? "",
-                            StatusText(d.Phase(t), x), t.K.Online && x.Link.Length > 0 ? $"{x.Anmerkung} {x.Link}".Trim() : x.Anmerkung, raum });
-                    }).ToList();
-                    eintraege.AddRange(abw.Where(x => Ci.Equals(x.Lehrer, kurz) && x.Abschnitt == i).Select(x =>
-                        (Von: x.Beginn, Zeile: new List<string> { $"{x.Beginn}–{x.Ende}", "– abwesend –", "", "Abwesend", x.Anmerkung, raum })));
-                    if (leer == true)
-                        foreach (var z in Sprechtagdienst.Bloecke(t, a).Where(z => !eintraege.Any(x => Sprechtagdienst.Minuten(x.Von) <= Sprechtagdienst.Minuten(z.Von)
-                                     && Sprechtagdienst.Minuten(z.Von) < Sprechtagdienst.Minuten(x.Zeile[0].Split('–')[1]))))
-                            eintraege.Add((Von: z.Von, Zeile: new List<string> { $"{z.Von}–{z.Bis}", "", "", "", "", raum }));
-                    foreach (var x in eintraege.OrderBy(x => x.Von, StringComparer.Ordinal))
-                    {
-                        var zeile = x.Zeile;
-                        zeile.Insert(0, $"{Datum(a.Datum)} {a.Name}");
-                        if (alle) zeile.Insert(0, Sprechtagdienst.LehrerTitel(s, kurz));
-                        zeilen.Add(zeile);
-                    }
-                }
-            var spalten = new List<string> { "Abschnitt", "Zeit", "Schüler*in", "Klasse", "Status", "Anmerkung", "Raum" };
-            if (alle) spalten.Insert(0, "Lehrkraft");
-            var titel = alle ? $"Terminplan {t.K.Name}" : $"Terminplan {Sprechtagdienst.LehrerTitel(s, liste[0])}";
-            var pdf = PdfBericht.Erzeugen(Schule(e, p), titel, $"{t.K.Name}, {Sprechtagdienst.DatumText(t)}", spalten, zeilen,
-                leer == true ? "Freie Zeilen: Erziehungsberechtigte ohne Termin können sich hier spontan eintragen." : null, b.Anzeigename.Length > 0 ? b.Anzeigename : b.Login, false,
-                PdfBericht.Hochformat(ausrichtung, !alle));
-            return Results.File(pdf, "application/pdf", $"sprechtag-{t.Id}{(alle ? "" : "-" + liste[0].ToLowerInvariant())}.pdf");
+            var x = Terminplan(d, p, b, id, lehrer, leer == true, ausrichtung);
+            return PdfOderDruckansicht(c, Schule(e, p), b, x);
+        });
+        api.MapGet("/{id:int}/plan.html", (int id, string? lehrer, bool? leer, string? ausrichtung, HttpContext c, Sprechtagdienst d, Paketdienst p, Einstellungen e) =>
+        {
+            var b = Ich(c);
+            return Druckansicht(Schule(e, p), Terminplan(d, p, b, id, lehrer, leer == true, ausrichtung));
         });
 
         // Eigene bestätigte Termine der Erziehungsberechtigten (hoch)
         api.MapGet("/{id:int}/elternplan.pdf", (int id, string? ausrichtung, HttpContext c, Sprechtagdienst d, Paketdienst p, Einstellungen e) =>
         {
             var b = Ich(c);
-            if (b.Rolle != Rollen.Eltern) throw new UnauthorizedAccessException("Nur für Erziehungsberechtigte.");
-            var t = Sichtbar(d, b, id);
-            var s = p.Aktuell;
-            var raeume = d.Raeume(t.Id);
-            var zeilen = d.Termine(t.Id).Where(x => x.Status == "bestaetigt" && x.HatZeit && b.SchuelerIds.Contains(x.SchuelerId))
-                .OrderBy(x => t.K.Abschnitte[x.Abschnitt].Datum, StringComparer.Ordinal).ThenBy(x => x.Beginn, StringComparer.Ordinal).Select(x =>
-                {
-                    var k = s?.Schueler.FirstOrDefault(y => y.Id == x.SchuelerId);
-                    var ort = t.K.Online ? (x.Link.Length > 0 ? $"online: {x.Link}" : "online") : d.Raum(raeume, x.Lehrer, x.Abschnitt) is { Length: > 0 } r ? r : "Unbekannter Raum";
-                    return (IReadOnlyList<string>)new List<string> { $"{Wochentag(t.K.Abschnitte[x.Abschnitt].Datum)}, {Datum(t.K.Abschnitte[x.Abschnitt].Datum)}", $"{x.Beginn}–{x.Ende}",
-                        Sprechtagdienst.LehrerTitel(s, x.Lehrer), ort, k is null ? "" : $"{k.Vorname} {k.Name}", k?.Klasse ?? "" };
-                }).ToList();
-            var pdf = PdfBericht.Erzeugen(Schule(e, p), "Meine Termine am Sprechtag", $"{t.K.Name}, {Sprechtagdienst.DatumText(t)}",
-                new[] { "Datum", "Zeit", "Lehrkraft", "Raum", "Kind", "Klasse" }, zeilen, null, b.Anzeigename.Length > 0 ? b.Anzeigename : b.Login, false, PdfBericht.Hochformat(ausrichtung, true));
-            return Results.File(pdf, "application/pdf", $"sprechtag-{t.Id}-termine.pdf");
+            return PdfOderDruckansicht(c, Schule(e, p), b, Elternplan(d, p, b, id, ausrichtung));
+        });
+        api.MapGet("/{id:int}/elternplan.html", (int id, string? ausrichtung, HttpContext c, Sprechtagdienst d, Paketdienst p, Einstellungen e) =>
+        {
+            var b = Ich(c);
+            return Druckansicht(Schule(e, p), Elternplan(d, p, b, id, ausrichtung));
         });
 
         api.MapPost("/{id:int}/buchen", (int id, BuchDaten daten, HttpContext c, Sprechtagdienst d, Paketdienst p) =>
@@ -604,7 +811,7 @@ public static class SprechtagApi
             var b = Ich(c);
             if (b.Rolle != Rollen.Eltern) throw new UnauthorizedAccessException("Die Buchung steht Erziehungsberechtigten zur Verfügung.");
             var t = Sichtbar(d, b, id);
-            var x = d.Buchen(p.Aktuell, t, b, (daten.Lehrer ?? "").Trim(), daten.Abschnitt, daten.Beginn ?? "", daten.SchuelerId, daten.EinladungId);
+            var x = d.Buchen(p.Aktuell, t, b, Sprechtagdienst.Kuerzel(p.Aktuell, daten.Lehrer ?? ""), daten.Abschnitt, daten.Beginn ?? "", daten.SchuelerId, daten.EinladungId);
             return Results.Json(new { x.Id });
         });
     }

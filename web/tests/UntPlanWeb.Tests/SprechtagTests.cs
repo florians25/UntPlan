@@ -10,7 +10,7 @@ namespace UntPlanWeb.Tests;
 /// Sichtbarkeit je Rolle, Räume je Abschnitt, Abwesenheiten (mit automatischer Absage), Einladungen und Terminanfragen, Buchung durch
 /// Erziehungsberechtigte (1. Phase nur mit Einladung, 2. Phase frei), Buchungsregeln, Rechte der Lehrkräfte, Startkarten und Benachrichtigungen.
 /// </summary>
-public class SprechtagTests
+public partial class SprechtagTests
 {
     // Testuhr: Mittwoch, 14.10.2026 10:00 (Phase „Verwaltung LK“ nach dem Veröffentlichen)
     private static object Konfig(string name = "Sprechtag Herbst", object? rechte = null, object? regeln = null, bool online = false) => new

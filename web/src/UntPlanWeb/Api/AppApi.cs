@@ -870,18 +870,21 @@ public static class AppApi
             });
         });
 
-        app.MapGet("/ical/{datei}", (string datei, Benutzerdienst bd, Paketdienst p, Plandienst plan, Einstellungen e, Uhr uhr) =>
+        app.MapGet("/ical/{datei}", (string datei, Benutzerdienst bd, Paketdienst p, Plandienst plan, Einstellungen e, Uhr uhr, Sprechtagdienst st) =>
         {
             var token = datei.EndsWith(".ics") ? datei[..^4] : datei;
             if (bd.NachIcal(token) is not { } b || p.Aktuell is not { } s) return Results.NotFound();
             var typ = b.KlassenKuerzel != null ? Elementtyp.Klasse : Elementtyp.Lehrer;
             var element = b.KlassenKuerzel ?? b.LehrerKuerzel;
-            return Results.Text(Kalender(s, plan, e.Schulname, typ, element, uhr.Heute, d => Rechtedienst.PlanSichtbar(b, d, uhr.Heute)), "text/calendar; charset=utf-8");
+            List<SprechtagApi.Kalendereintrag> sprechtag;
+            try { sprechtag = SprechtagApi.Kalendereintraege(st, s, b); } catch (Exception) { sprechtag = new(); }
+            return Results.Text(Kalender(s, plan, e.Schulname, typ, element, uhr.Heute, d => Rechtedienst.PlanSichtbar(b, d, uhr.Heute), sprechtag), "text/calendar; charset=utf-8");
         });
     }
 
     /// <summary>iCalendar mit den Stunden der nächsten vier Wochen (Entfälle als abgesagt), nur Tage im Planfenster der Rolle.</summary>
-    private static string Kalender(Stand s, Plandienst plan, string schule, string typ, string? element, DateOnly heute, Func<DateOnly, bool> sichtbar)
+    private static string Kalender(Stand s, Plandienst plan, string schule, string typ, string? element, DateOnly heute, Func<DateOnly, bool> sichtbar,
+        IReadOnlyList<SprechtagApi.Kalendereintrag>? sprechtag = null)
     {
         var sb = new StringBuilder();
         void Z(string zeile) => sb.Append(zeile).Append("\r\n");
@@ -908,6 +911,18 @@ public static class AppApi
                     if (k.Status == "entfall") Z("STATUS:CANCELLED");
                     Z("END:VEVENT");
                 }
+        // Termine am Sprechtag (Lehrkraft: eigene; Erziehungsberechtigte: bestätigte Termine ihrer Kinder), Namen als „Nachname Vorname“
+        foreach (var x in sprechtag ?? Array.Empty<SprechtagApi.Kalendereintrag>())
+        {
+            Z("BEGIN:VEVENT");
+            Z($"UID:{x.Uid}@untplanweb");
+            Z($"DTSTAMP:{DateTime.UtcNow:yyyyMMddTHHmmssZ}");
+            Z($"DTSTART:{x.Datum:yyyyMMdd}T{x.Beginn.Replace(":", "")}00");
+            Z($"DTEND:{x.Datum:yyyyMMdd}T{x.Ende.Replace(":", "")}00");
+            Z($"SUMMARY:{T(x.Titel)}");
+            if (x.Ort.Length > 0) Z($"LOCATION:{T(x.Ort)}");
+            Z("END:VEVENT");
+        }
         Z("END:VCALENDAR");
         return sb.ToString();
     }
