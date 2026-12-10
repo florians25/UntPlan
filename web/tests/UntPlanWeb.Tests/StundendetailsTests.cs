@@ -27,6 +27,83 @@ public class StundendetailsTests
         Assert.Equal("geaendert", Karten(klasse, "2026-10-12", 3).Single()["status"]!.GetValue<string>());
     }
 
+    /// <summary>
+    /// Abwesende Lehrkraft: in ihrer vertretenen Stunde trägt sie weiter Notizen ein und liest sie (im Eintrag der Vertretung);
+    /// Lehrstoff und Hausaufgaben bleiben der Vertretung vorbehalten, fremde Lehrkräfte schreiben keine Notizen.
+    /// </summary>
+    [Fact]
+    public async Task Abwesende_Lehrkraft_traegt_Notizen_in_der_vertretenen_Stunde_ein()
+    {
+        await using var s = await Testserver.StartenAsync();
+        var wag = await s.AlsAsync("wag", "lehrer", "WAG");
+        var plan = await Testserver.HolenAsync(wag, "/api/app/plan?typ=lehrer&element=WAG&datum=2026-10-14");
+        var karte = Karten(plan, "2026-10-14", 1).Single();
+        Assert.Equal("abwesend", karte["status"]!.GetValue<string>());
+        var u = karte["unterricht"]!.GetValue<int>();
+        var vertretung = karte["lehrer"]!.AsArray().Select(l => l!).First(l => l["alt"]?.GetValue<string>() == "WAG" && l["k"]!.GetValue<string>().Length > 0)["k"]!.GetValue<string>();
+        var abfrage = $"/api/app/klassenbuch/stunde?datum=2026-10-14&stunde=1&unterricht={u}";
+
+        // Lesen: kein Klassenbuch, aber Notizen
+        var vorher = await Testserver.HolenAsync(wag, abfrage + $"&lehrer={vertretung}");
+        Assert.False(vorher["darf"]!.GetValue<bool>());
+        Assert.True(vorher["darfNotizen"]!.GetValue<bool>());
+
+        // Speichern wie die Clients (alle Felder): nur die Notizen gelten, Lehrstoff und Hausaufgabe bleiben unverändert
+        var r = await wag.PutAsJsonAsync("/api/app/klassenbuch/stunde", new { datum = "2026-10-14", stunde = 1, unterricht = u, thema = "Nicht von mir", hausaufgabe = "", faellig = (string?)null,
+            notiz = "Arbeitsblätter liegen im Fach", notizSchueler = "Lektüre mitbringen", lehrer = vertretung });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var e = await Testserver.JsonAsync(r);
+        Assert.Equal("Arbeitsblätter liegen im Fach", e["notiz"]!.GetValue<string>());
+        Assert.Equal("", e["thema"]!.GetValue<string>());
+
+        // wieder lesen (mit und ohne Lehrkraft der Karte)
+        foreach (var pfad in new[] { abfrage + $"&lehrer={vertretung}", abfrage, abfrage + "&lehrer=WAG" })
+        {
+            var j = await Testserver.HolenAsync(wag, pfad);
+            Assert.Equal("Arbeitsblätter liegen im Fach", j["eintrag"]!["notiz"]!.GetValue<string>());
+            Assert.Equal("Lektüre mitbringen", j["eintrag"]!["notizSchueler"]!.GetValue<string>());
+        }
+        // die Notiz steht auch auf der Karte im eigenen Plan
+        plan = await Testserver.HolenAsync(wag, "/api/app/plan?typ=lehrer&element=WAG&datum=2026-10-14");
+        Assert.Equal("Arbeitsblätter liegen im Fach", Karten(plan, "2026-10-14", 1).Single()["notizLehrer"]!.GetValue<string>());
+
+        // die Vertretung sieht die Notiz, behält ihre Rechte und trägt Lehrstoff ein
+        var ver = await s.AlsAsync(vertretung.ToLowerInvariant(), "lehrer", vertretung);
+        var v = await Testserver.HolenAsync(ver, abfrage + $"&lehrer={vertretung}");
+        Assert.True(v["darf"]!.GetValue<bool>());
+        Assert.Equal("Arbeitsblätter liegen im Fach", v["eintrag"]!["notiz"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.OK, (await ver.PutAsJsonAsync("/api/app/klassenbuch/stunde", new { datum = "2026-10-14", stunde = 1, unterricht = u, thema = "Kapitel 4" })).StatusCode);
+
+        // die abwesende Lehrkraft ändert ihre Notiz, der Lehrstoff der Vertretung bleibt
+        var neu = await Testserver.JsonAsync(await wag.PutAsJsonAsync("/api/app/klassenbuch/stunde", new { datum = "2026-10-14", stunde = 1, unterricht = u, notiz = "Arbeitsblätter einsammeln" }));
+        Assert.Equal("Arbeitsblätter einsammeln", neu["notiz"]!.GetValue<string>());
+        Assert.Equal("Kapitel 4", neu["thema"]!.GetValue<string>());
+        Assert.Equal("Lektüre mitbringen", neu["notizSchueler"]!.GetValue<string>());
+
+        // fremde Lehrkraft (weder planmäßig noch Vertretung): keine Notizen
+        var fremd = await s.AlsAsync("sne", "lehrer", "SNE");
+        Assert.False((await Testserver.HolenAsync(fremd, abfrage))["darfNotizen"]!.GetValue<bool>());
+        Assert.Equal(HttpStatusCode.Forbidden, (await fremd.PutAsJsonAsync("/api/app/klassenbuch/stunde", new { datum = "2026-10-14", stunde = 1, unterricht = u, notiz = "x" })).StatusCode);
+    }
+
+    /// <summary>Auch in der eigenen entfallenen Stunde trägt die Lehrkraft Notizen ein.</summary>
+    [Fact]
+    public async Task Notizen_auch_in_der_eigenen_entfallenen_Stunde()
+    {
+        await using var s = await Testserver.StartenAsync();
+        var hof = await s.AlsAsync("hof", "lehrer", "HOF");
+        var plan = await Testserver.HolenAsync(hof, "/api/app/plan?typ=lehrer&element=HOF&datum=2026-10-12");
+        var karte = Karten(plan, "2026-10-13", 2).Single();
+        Assert.Equal("entfall", karte["status"]!.GetValue<string>());
+        var u = karte["unterricht"]!.GetValue<int>();
+        var j = await Testserver.HolenAsync(hof, $"/api/app/klassenbuch/stunde?datum=2026-10-13&stunde=2&unterricht={u}");
+        Assert.True(j["darfNotizen"]!.GetValue<bool>());
+        var r = await hof.PutAsJsonAsync("/api/app/klassenbuch/stunde", new { datum = "2026-10-13", stunde = 2, unterricht = u, notiz = "Nachholtermin klären" });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        j = await Testserver.HolenAsync(hof, $"/api/app/klassenbuch/stunde?datum=2026-10-13&stunde=2&unterricht={u}");
+        Assert.Equal("Nachholtermin klären", j["eintrag"]!["notiz"]!.GetValue<string>());
+    }
+
     [Fact]
     public async Task Notizen_stehen_auf_der_Karte_Lehrernotiz_nur_fuers_Kollegium()
     {

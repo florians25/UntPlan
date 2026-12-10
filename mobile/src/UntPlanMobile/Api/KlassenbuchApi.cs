@@ -77,6 +77,8 @@ public static class KlassenbuchApi
                     {
                         // canEdit: eigene Stunde (UntPlanWeb erlaubt das Klassenbuch), online: „Findet online statt“
                         ok = true, canEdit = darf && konto.Kollegium, online, onlineLink, data = inhalte, students = schueler, absentClasses = Array.Empty<string>(),
+                        // canEditNotes: Notizen bearbeiten, auch als abwesende Lehrkraft in der eigenen vertretenen bzw. entfallenen Stunde
+                        canEditNotes = konto.Kollegium && (darf || (roh?["darfNotizen"] is JsonValue dn && dn.GetValueKind() == JsonValueKind.True)),
                         dueHomework = await FaelligAsync(c, web, k), @checked = geprueft,
                         absent = schueler.Count(s => s["state"]?.GetValue<string>() == "absent"), reasons = konto.Kollegium ? await GruendeAsync(c, web) : new List<object>(),
                         // Ganzer Block / Einzelstunde (Vertrag Einzelstunde)

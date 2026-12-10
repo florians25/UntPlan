@@ -5941,6 +5941,9 @@ function renderDetail(){
   const onlineD = !!(c.online || cbOnline) && !off && !istVeranstaltung;
   const hatKb = !!(c.unterricht || c.entryId) && !istVeranstaltung;
   const eigen = !state.isStudent && hatKb && cbDarf(c);
+  /* Notizen auch als abwesende Lehrkraft in der eigenen vertretenen bzw.
+     entfallenen Stunde (Lehrstoff und Klassenbuch hat die Vertretung). */
+  const notizenEigen = eigen || (!state.isStudent && hatKb && cbNotizen === true);
   const voll = eigen && !off;
   const rows = [];
 
@@ -5995,10 +5998,10 @@ function renderDetail(){
   if (voll) rows.push({ ico:'classbook', title:'Klassenbucheinträge', key:'classbook', count:cbCount('classbook') });
   /* Notizen gehören auch zur eigenen ausgefallenen Stunde – dort steht oft
      erst recht etwas zu sagen. */
-  if (eigen || cbText('notes_students') || cbErbe('notes_students'))
+  if (notizenEigen || cbText('notes_students') || cbErbe('notes_students'))
     rows.push({ ico:'notes_students', title:'Notizen für Schüler*innen', key:'notes_students',
                 sub:cbText('notes_students') || cbErbe('notes_students') });
-  if (eigen && !state.isStudent)
+  if (notizenEigen && !state.isStudent)
     rows.push({ ico:'notes_teachers', title:'Notizen für Lehrkräfte', key:'notes_teachers',
                 sub:cbText('notes_teachers') || cbErbe('notes_teachers') });
 
@@ -6344,6 +6347,7 @@ let attWegKlassen = [];           /* Klassen mit Abwesenheit in dieser Stunde */
 let cbFaellig = [];               /* heute fällige Hausaufgaben */
 let cbCurrent = null;
 let cbEdit = null;                /* eigene Stunde? (null = noch nicht geladen) */
+let cbNotizen = null;             /* Notizen bearbeiten (auch als abwesende Lehrkraft)? */
 let cbOnline = false;             /* „Findet online statt“ */
 let cbOnlineLink = '';            /* Link zum Online-Unterricht */
 
@@ -6431,7 +6435,7 @@ function cbParams(c, extra){
 async function cbLoadAll(c){
   cbCache = {};
   cbTeil = null;
-  cbEdit = null; cbOnline = !!c.online; cbOnlineLink = c.onlineLink || '';
+  cbEdit = null; cbNotizen = null; cbOnline = !!c.online; cbOnlineLink = c.onlineLink || '';
   /* Zuerst der Gerätespeicher, damit sofort etwas dasteht. */
   Object.keys(CB).forEach(k => {
     const v = store.get(cbLocalKey(c, k), null);
@@ -6452,6 +6456,7 @@ async function cbLoadAll(c){
        eigene Einträge) und in der Einzelstunde der geerbte Blockeintrag. */
     cbTeil = data.lessonPart || null;
     if (typeof data.canEdit === 'boolean') cbEdit = data.canEdit;
+    if (typeof data.canEditNotes === 'boolean') cbNotizen = data.canEditNotes;
     cbOnline = !!data.online;
     cbOnlineLink = data.onlineLink || '';
     /* Der Gerätespeicher wird auf den Stand des Servers gebracht — sonst

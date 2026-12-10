@@ -122,6 +122,10 @@ final class Stundendaten: ObservableObject {
     /// Darf das Konto Lehrstoff, Notizen und Hausaufgaben dieser Stunde bearbeiten?
     var darf: Bool { klassenbuch?.darf == true || hausaufgaben?.darf == true }
 
+    /// Darf das Konto die Notizen dieser Stunde bearbeiten? Auch als abwesende Lehrkraft in der eigenen vertretenen bzw.
+    /// entfallenen Stunde (Lehrstoff und Hausaufgaben trägt dort die Vertretung ein).
+    var darfNotizen: Bool { darf || klassenbuch?.darfNotizen == true }
+
     /// Zuletzt gespeicherte Notizen (gelten sofort, auch wenn sie geleert wurden)
     @Published var notizSchuelerGespeichert: String? = nil
     @Published var notizLehrerGespeichert: String? = nil
@@ -611,7 +615,9 @@ struct NotizSeite: View {
     }
 
     /// Bearbeiten dürfen nur Lehrkräfte mit Schreibrecht; Schüler*innen sehen ihre Notizen nur lesend.
-    private var bearbeitbar: Bool { zustand.istKollegium && daten.darf && daten.karte.klassenbuchUnterricht != nil }
+    private var bearbeitbar: Bool {
+        zustand.istKollegium && (art == .lehrstoff ? daten.darf : daten.darfNotizen) && daten.karte.klassenbuchUnterricht != nil
+    }
 
     /// Notizen für Lehrkräfte sind für Schüler*innen und Eltern nie sichtbar.
     private var sichtbar: Bool { art != .lehrer || zustand.istKollegium }

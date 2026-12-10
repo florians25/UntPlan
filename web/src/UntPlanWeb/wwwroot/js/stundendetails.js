@@ -167,7 +167,7 @@ export function karteDialog(karte, kontext = {}) {
   const einzigeLehrkraft = () => { const l = kuerzel(k.lehrer); return l.length === 1 && !(k.lehrer[0].alt && !k.lehrer[0].k) ? `&lehrer=${encodeURIComponent(l[0])}` : ''; };
 
   async function laden() {
-    daten = { eintrag: null, blockEintrag: null, einzelstunden: [], einzelEintraege: [], darf: false, anwesenheit: null, vermerke: [], arten: [], befreit: new Set(), hausaufgaben: { liste: [], faellig: [], darf: false }, dienste: [], gruende: [] };
+    daten = { eintrag: null, blockEintrag: null, einzelstunden: [], einzelEintraege: [], darf: false, darfNotizen: false, anwesenheit: null, vermerke: [], arten: [], befreit: new Set(), hausaufgaben: { liste: [], faellig: [], darf: false }, dienste: [], gruende: [] };
     if (!zeiten.length) try { zeiten = (await kontext.elemente?.())?.stunden ?? []; } catch { /* ohne Zeiten */ }
     if (!imKlassenbuch()) return;
     const kl = klassenListe();
@@ -177,6 +177,8 @@ export function karteDialog(karte, kontext = {}) {
     ]);
     if (st) {
       daten.eintrag = st.eintrag; daten.darf = st.darf;
+      // Notizen auch in der eigenen vertretenen bzw. entfallenen Stunde (abwesende Lehrkraft)
+      daten.darfNotizen = !!(st.darf || st.darfNotizen);
       daten.blockEintrag = st.blockEintrag ?? (einzel ? null : st.eintrag);
       daten.einzelstunden = st.einzelstunden ?? []; daten.einzelEintraege = st.einzelEintraege ?? [];
     }
@@ -679,7 +681,7 @@ export function karteDialog(karte, kontext = {}) {
 
   function notizFeld(feld, titel, wert, hinweis = '') {
     const ic = maskeIcon('klassenbuch/common-file-text.svg');
-    if (!daten.darf) return wert || hinweis ? `<div class="sd-detail">${ic}<div><div class="sd-detail-titel">${titel}</div>${wert ? `<p class="sd-text">${e(wert)}</p>` : ''}${hinweis}</div></div>` : '';
+    if (!daten.darf && !daten.darfNotizen) return wert || hinweis ? `<div class="sd-detail">${ic}<div><div class="sd-detail-titel">${titel}</div>${wert ? `<p class="sd-text">${e(wert)}</p>` : ''}${hinweis}</div></div>` : '';
     return `<div class="sd-detail">${ic}<div class="flex-grow-1"><div class="sd-detail-titel">${titel}</div>${hinweis}
       <div class="sd-eingabe-huelle"><textarea class="form-control sd-notiz sd-eingabe" rows="2" data-notiz="${feld}" ${einzel ? `placeholder="Nur für die ${einzel}. Stunde"` : ''} aria-label="${titel}">${e(wert ?? '')}</textarea><div class="sd-eingabe-knoepfe d-none" data-knoepfe><button type="button" class="sd-pille klein" data-abbrechen-eingabe>Abbrechen</button><button type="button" class="sd-pille klein primaer" data-speichern-eingabe>Speichern</button></div></div></div></div>`;
   }

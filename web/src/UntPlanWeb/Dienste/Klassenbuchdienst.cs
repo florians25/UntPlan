@@ -208,6 +208,21 @@ public sealed partial class Klassenbuchdienst
                || AufsichtDerPruefung(s, d, stunde, unterricht, l);
     }
 
+    /// <summary>
+    /// Eigene Stunde der planmäßigen Lehrkraft, die sie nicht selbst hält (vertreten, offen oder entfallen): Kürzel, unter dem die Notizen
+    /// der Stunde stehen, also die Vertretung bzw. ohne Vertretung die Lehrkraft selbst. Sonst null (fremder Unterricht, kein Recht).
+    /// </summary>
+    public string? NotizEintragLehrer(Benutzer b, Stand s, DateOnly d, int stunde, int unterricht)
+    {
+        if (b.LehrerKuerzel is not string l || !Rechtedienst.Darf(b, Recht.KlassenbuchEigene)) return null;
+        // nur der eigene Unterricht laut Stundenplan
+        if (!s.Unterricht.TryGetValue(unterricht, out var u) || !u.Zeilen.Any(z => Ci.Equals(z.Lehrer, l))) return null;
+        var karte = PlanKarten(s, d, Elementtyp.Lehrer, l, unterricht).FirstOrDefault(k => k.KlassenbuchUnterricht == unterricht && stunde >= k.Von && stunde <= k.Bis
+            && k.Status is "entfall" or "abwesend" && !k.NurKopplung && k.Lehrer.Any(w => Ci.Equals(w.K, l) || Ci.Equals(w.Alt, l)));
+        if (karte is null) return null;
+        return karte.Lehrer.FirstOrDefault(w => Ci.Equals(w.Alt, l) && w.K.Length > 0 && !Ci.Equals(w.K, l) && w.K is not ("???" or "---" or "+" or "+++"))?.K ?? l;
+    }
+
     /// <summary>Führt die Lehrkraft in der Stunde Aufsicht bei einer Prüfung von Klassen dieses Unterrichts (Prüfungskarte im eigenen Plan)?</summary>
     private bool AufsichtDerPruefung(Stand s, DateOnly d, int stunde, int unterricht, string l)
     {
@@ -220,16 +235,26 @@ public sealed partial class Klassenbuchdienst
     public Klassenbucheintrag Speichern(Benutzer b, Stand s, DateOnly d, int stunde, int unterricht, string thema, string hausaufgabe, DateOnly? faellig, string notiz, string? notizSchueler = null,
         string? lehrform = null, string? anmerkung = null, string? lehrerHinweis = null, int? einzelstunde = null)
     {
-        if (!DarfSchreiben(b, s, d, stunde, unterricht)) throw new UnauthorizedAccessException("Diese Stunde gehört nicht zu Ihrem Unterricht.");
+        // planmäßige Lehrkraft einer vertretenen bzw. entfallenen eigenen Stunde: nur die Notizen, Lehrstoff und Hausaufgaben bleiben unverändert
+        var nurNotizen = DarfSchreiben(b, s, d, stunde, unterricht) ? null
+            : NotizEintragLehrer(b, s, d, stunde, unterricht) ?? throw new UnauthorizedAccessException("Diese Stunde gehört nicht zu Ihrem Unterricht.");
         // keine zeitliche Begrenzung: Lehrstoff, Notizen und „Findet online statt“ auch weit im Voraus (Stunde laut Plan vorausgesetzt)
-        if (faellig is DateOnly f && f < d) throw new ArgumentException("Die Hausaufgabe kann nicht vor der Stunde fällig sein.");
+        if (nurNotizen is null && faellig is DateOnly f && f < d) throw new ArgumentException("Die Hausaufgabe kann nicht vor der Stunde fällig sein.");
         var karte = KarteZu(b, s, d, stunde, unterricht, lehrerHinweis, einzelstunde);
         if (karte is null) throw new ArgumentException("Zu dieser Stunde gibt es keinen Unterricht.");
         var schluessel = Schluessel(karte);
         // Schulleitung/Administration trägt für die Lehrkraft der Karte ein (bei Kopplungen die gewählte)
-        var lehrer = b.LehrerKuerzel ?? (!string.IsNullOrEmpty(lehrerHinweis) && karte.Lehrer.Any(w => Ci.Equals(w.K, lehrerHinweis)) ? lehrerHinweis : karte.Lehrer.FirstOrDefault()?.K) ?? "";
+        var lehrer = nurNotizen ?? b.LehrerKuerzel ?? (!string.IsNullOrEmpty(lehrerHinweis) && karte.Lehrer.Any(w => Ci.Equals(w.K, lehrerHinweis)) ? lehrerHinweis : karte.Lehrer.FirstOrDefault()?.K) ?? "";
         var klassen = JsonSerializer.Serialize(karte.Klassen.Select(k => k.K).ToList());
         var vorher = Holen(d, schluessel, unterricht, lehrer);
+        if (nurNotizen is not null)
+        {
+            thema = vorher?.Thema ?? "";
+            hausaufgabe = vorher?.Hausaufgabe ?? "";
+            faellig = DateOnly.TryParse(vorher?.Faellig, out var vf) ? vf : null;
+            lehrform = null;
+            anmerkung = null;
+        }
         // Klassenbuch-Einstellungen: Eingabezeitraum, Lehrstoff (Tage zurück, Zukunft) – Standard unbegrenzt
         var einst = Einstellungen();
         einst.EingabePruefen(b, d, _uhr.Heute);
