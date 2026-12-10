@@ -320,12 +320,17 @@ struct KachelView: View {
         // klein nur die Frühaufsicht ohne Dauer im Zeitraster (11-pt-Pille); mit Dauer so groß wie die Aufsichten in den Pausen
         let klein = kachel.vorErsterStunde && kachel.art == .aufsicht && !kachel.fruehaufsichtMitZeit
         let mitFeld = kachel.art == .aufsicht && (kachel.aufsichtsstand == .vertretung || kachel.aufsichtsstand == .abgegeben)
+        // Mit farbigem Rahmen (z. B. übernommene Vertretung) bleiben Balken und „⋮“-Feld innerhalb des Rahmens:
+        // Abstand oben und unten = Rahmenbreite + 1 pt, das Feld wird bei niedrigen Pillen entsprechend kleiner.
+        let innen: CGFloat = (a.rand != nil && !a.ecken) ? a.randBreite + 1 : 1
+        let feldHoehe = max(6, min(klein ? 9 : 14, hoehe - 2 * innen))
+        let feldBreite = klein ? 11 : max(feldHoehe, 11)
         return HStack(spacing: klein ? 4.33 : 4.0) {
             RoundedRectangle(cornerRadius: 2, style: .continuous)
                 .fill(a.balken ?? Farben.aufsichtBalken)
                 .opacity(kachel.aufsichtsstand == .abgegeben ? 0.5 : a.balkenDeckkraft)
                 .frame(width: 4)
-                .padding(.vertical, 1)   // Balken 1 pt kürzer als die Pille (oben und unten)
+                .padding(.vertical, innen)   // ohne Rahmen 1 pt kürzer als die Pille (oben und unten), mit Rahmen innerhalb
             // Immer nur der Ortsname (keine Kürzel, keine Plaketten); entfallene Aufsicht durchgestrichen
             Text(kachel.titel)
                 // Aufsicht in Woche und Tag gleich (Tageskarten haben dieselbe Schrift wie die Woche, e23ea538)
@@ -344,14 +349,14 @@ struct KachelView: View {
             Spacer(minLength: 0)
             // Vertretung (übernommen oder abgegeben): unten rechts das grüne „⋮“ – Details beim Antippen
             if mitFeld {
-                Kuerzungszeichen(gruen: true, breite: klein ? 11 : 14, hoehe: klein ? 9 : 14)
+                Kuerzungszeichen(gruen: true, breite: feldBreite, hoehe: feldHoehe)
                     .frame(maxHeight: .infinity, alignment: .bottom)
-                    .padding(.bottom, klein ? 1 : 1)
+                    .padding(.bottom, innen)
                     .layoutPriority(1)
             }
         }
         .padding(.leading, 4)
-        .padding(.trailing, mitFeld ? 2.33 : 4)
+        .padding(.trailing, mitFeld ? max(2.33, innen + 1) : 4)
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .background(a.hintergrund, in: RoundedRectangle(cornerRadius: klein ? 3 : 3.33, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: klein ? 3 : 3.33, style: .continuous))
