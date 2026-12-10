@@ -135,13 +135,19 @@ public class KalenderOberflaecheTests
     // ------------------------------------------------------------------ Anmeldung, Navigation, Kopf des Stundenplans
 
     [Fact]
-    public void Anmeldeseite_ist_zweigeteilt_mit_Formularkarte()
+    public void Anmeldeseite_hat_Leiste_Verlauf_und_Formularflaeche()
     {
         var app = Datei("js", "app.js");
         var css = Datei("css", "anmeldung.css");
         Assert.Contains("<main class=\"anmeldung an-seite\">", app);
         Assert.Contains("<section class=\"an-buehne\"", app);
         Assert.Contains("<div class=\"an-karte\">", app);
+        // links die schmale Leiste mit Bildmarke und den Symbolen von Heute und Stundenplan, Datum als TT.MM.JJJJ
+        Assert.Contains("<div class=\"an-leiste\" aria-hidden=\"true\">${LOGO}", app);
+        Assert.Contains("<p class=\"an-datum\">Heute ${e(heute)}</p>", app);
+        Assert.True(app.IndexOf("<div class=\"an-leiste\"", StringComparison.Ordinal) < app.IndexOf("<section class=\"an-buehne\"", StringComparison.Ordinal));
+        // Beschriftung im Feld: Platzhalter für :placeholder-shown
+        Assert.Contains("app.querySelectorAll('.lg-feld input:not([placeholder])').forEach(i => i.setAttribute('placeholder', ' '));", app);
         // sachlich: keine Illustration, kein Werbe- oder Erklärtext, Formular rechts
         Assert.DoesNotContain("function anmeldeBild()", app);
         Assert.DoesNotContain("Stundenplan, Vertretungsplan und Klassenbuch</p>", app);
@@ -150,8 +156,10 @@ public class KalenderOberflaecheTests
         Assert.DoesNotContain("lg-leiste", app);
         Assert.DoesNotContain(".lg-leiste", Datei("css", "seiten.css"));
         Assert.Contains("<link rel=\"stylesheet\" href=\"css/anmeldung.css\">", Datei("index.html"));
-        Assert.Contains("grid-template-columns: minmax(0, 46fr) minmax(420px, 54fr)", css);
-        Assert.Contains(".an-seite .lg-login { height: 48px; margin-top: 8px; border-radius: 999px;", css);
+        Assert.Contains("grid-template-columns: 76px minmax(0, 1fr) clamp(420px, 31.5vw, 600px)", css);
+        Assert.Contains(".an-seite .btn.btn-primary.lg-login { height: 44px; min-height: 44px; margin-top: 16px; border-radius: 999px;", css);
+        Assert.Contains("background: linear-gradient(to top right, var(--u-graustufe-5, #bfc8cf) 0%, #e2e7eb 55%, #f3f5f7 100%);", css);
+        Assert.Contains(".an-seite .lg-feld:is(:has(input:focus), :has(input:not(:placeholder-shown))) span { top: 9px;", css);
         Assert.Contains("var(--u-akzent, #f56b2a)", css);
     }
 

@@ -164,29 +164,33 @@ async function start() {
 // ------------------------------------------------------------------ Anmeldung und Einrichtung
 
 /**
- * Anmeldeseite: zweigeteilt und sachlich. Links auf ruhigem Grau Bildmarke, heutiges Datum, Schulname und die öffentlichen
- * Hinweise der Schule; rechts eine weiße Fläche mit Überschrift, Feldern, Pill-Knopf und Verweisen. Keine Werbe- oder
- * Erklärtexte. Auf dem Telefon steht ein schmaler Kopf mit Bildmarke und Schulname über dem Formular.
+ * Anmeldeseite in drei Bereichen: links eine schmale weiße Leiste mit Bildmarke und den Symbolen von Heute und Stundenplan,
+ * in der Mitte auf dem grauen Verlauf das heutige Datum, der Schulname und die öffentlichen Hinweise der Schule, rechts eine
+ * weiße Fläche mit zentrierter Überschrift, gefüllten Feldern, Pill-Knopf und Verweisen. Keine Werbe- oder Erklärtexte.
+ * Auf dem Telefon bleibt nur die Formularfläche (mit Bildmarke darüber), die Hinweise folgen unter dem Formular.
  */
 function anmeldeRahmen(titel, inhalt, untertitel = '') {
-  const heute = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const heute = new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const schule = sitzung?.schule?.name || '';
   app.innerHTML = `<main class="anmeldung an-seite">
+    <div class="an-leiste" aria-hidden="true">${LOGO}<span class="an-sym an-sym-an">${icon('dashboard')}</span><span class="an-sym">${icon('stundenplan')}</span></div>
     <section class="an-buehne" aria-label="${e(schule || 'UntPlanWeb')}">
-      <div class="an-marke">${LOGO}<span>UntPlanWeb</span></div>
       <div class="an-text">
-        <p class="an-datum">Heute, ${e(heute)}</p>
+        <p class="an-datum">Heute ${e(heute)}</p>
         ${schule ? `<h2 class="an-schule">${e(schule)}</h2>` : ''}
       </div>
       <div class="an-hinweise" data-hinweise hidden></div>
     </section>
     <section class="an-bereich">
+      <div class="an-marke" aria-hidden="true">${LOGO}</div>
       <div class="an-karte">
         <div class="an-kopf"><h1 class="an-titel">${e(titel)}</h1>${untertitel ? `<p class="an-unter">${e(untertitel)}</p>` : ''}</div>
         <div class="lg-form">${inhalt}</div>
       </div>
       <footer class="an-fuss"><button type="button" class="lg-app d-none" data-pwa>${icon('herunterladen')}Als App installieren</button></footer>
     </section></main>`;
+  // Beschriftung steht im Feld und rückt bei Eingabe nach oben (:placeholder-shown braucht einen Platzhalter)
+  app.querySelectorAll('.lg-feld input:not([placeholder])').forEach(i => i.setAttribute('placeholder', ' '));
   // App installieren (PWA), sobald der Browser es anbietet
   const pwa = app.querySelector('[data-pwa]');
   const anbieten = () => { if (!window.__pwaAngebot) return; pwa.classList.remove('d-none'); };
@@ -239,11 +243,11 @@ const meldung = (form, text) => { form.querySelector('[data-meldung]').innerHTML
 
 function anmeldung() {
   document.title = 'UntPlanWeb';
-  const form = anmeldeRahmen('Anmelden', `<form autocomplete="on">
+  const form = anmeldeRahmen('Login', `<form autocomplete="on">
       <label class="lg-feld"><span>Benutzername</span><input id="login" name="login" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
       <label class="lg-feld"><span>Passwort</span><input id="passwort" name="passwort" type="password" autocomplete="current-password" required></label>
       <div data-meldung></div>
-      <button class="btn btn-primary lg-login" type="submit">Anmelden</button>
+      <button class="btn btn-primary lg-login" type="submit">Login</button>
       <button type="button" class="lg-vergessen" data-vergessen>Passwort vergessen?</button>
       <button type="button" class="lg-vergessen" data-registrieren>Registrieren (Eltern und Betriebe)</button>
     </form>`);
