@@ -203,8 +203,10 @@ public class ProfileUndPushTests
         karte = Assert.Single((await Umgebung.HolenAsync(eltern, "/api/app/sprechtag/start")).AsArray())!;
         Assert.Equal(1, karte["gebucht"]!.GetValue<int>());
         Assert.Equal("15:00", Assert.Single(karte["eintraege"]!.AsArray())!["beginn"]!.GetValue<string>());
-        // doppelt gebucht wird nicht
-        Assert.False((await eltern.PostAsync(Url("/buchen"), J(new { lehrer = "FIS", abschnitt = 0, beginn = "15:00", schuelerId = kind }))).IsSuccessStatusCode);
+        // doppelt gebucht wird nicht: dieselbe Buchung (z. B. Doppelklick) liefert den bestehenden Termin
+        var nochmal = (await Umgebung.JsonAsync(await eltern.PostAsync(Url("/buchen"), J(new { lehrer = "FIS", abschnitt = 0, beginn = "15:00", schuelerId = kind }))))["id"]!.GetValue<int>();
+        Assert.Equal(termin, nochmal);
+        Assert.Single((await Umgebung.HolenAsync(eltern, Url()))["termine"]!.AsArray());
 
         // Lehrkraft sieht den Termin; die Web-App von UntPlanMobile erhält dieselben Daten über /api/sprechtag/…
         Assert.Contains((await Umgebung.HolenAsync(lk, Url()))["lehrkraefte"]![0]!["termine"]!.AsArray(), x => x!["id"]!.GetValue<int>() == termin);
