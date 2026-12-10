@@ -7,18 +7,110 @@
 //   (Einladung senden, Termin buchen, Abwesenheit eintragen); „Meine Termine“ für Lehrkräfte.
 // - Erziehungsberechtigte: Hinweis zur Phase, Terminanfragen und Einladungen, „Meine Termine“ nach Datum, freie Buchung ab der 2. Anmeldephase.
 // - startkarte(): Hinweis „Sprechtag“ auf der Startseite.
-import { e, icon, holen, senden, api, toast, dialog, bestaetigen, fehler, herunterladen } from '../ui.js';
+// - Fehler erscheinen als verständliche Hinweise (nie als Fehlercode); Ladefehler mit „Erneut versuchen“ und „Zurück zur Übersicht“;
+//   ohne Internetverbindung ein Hinweis oben auf der Seite. Knöpfe zum Speichern sind gesperrt, solange gespeichert wird.
+import { e, icon, holen, senden, api, toast, dialog, bestaetigen, fehler as fehlerZeigen, herunterladen } from '../ui.js';
 import { cssLaden } from './kbeinstellungen.js';
 
 const BASIS = '/api/app/sprechtag';
 
-/** PDF vom Server laden und speichern (Terminplan, Gesamtplan, Elternplan). */
+/** Verständlicher Text zu einem Fehler: Meldung des Servers bzw. ein Hinweis statt eines Fehlercodes. */
+export function fehlerText(err) {
+  const status = err?.status;
+  const text = String(err?.message ?? err ?? '');
+  if (status === 0 || (typeof navigator !== 'undefined' && navigator.onLine === false) || /Failed to fetch|NetworkError|Keine Verbindung/i.test(text))
+    return 'Keine Verbindung zum Server. Ihre Änderung wurde nicht gespeichert. Bitte prüfen Sie die Internetverbindung und versuchen Sie es erneut.';
+  if (text && !/^(Fehler|HTTP)\s*\d+/i.test(text) && !/^\s*[{<]/.test(text)) return text;
+  if (status === 403) return 'Diese Aktion ist für Ihr Konto nicht freigegeben.';
+  if (status === 404) return 'Der Sprechtag bzw. der Eintrag wurde nicht gefunden. Bitte laden Sie die Ansicht neu.';
+  if (status === 409 || status === 422) return 'Die Änderung konnte nicht übernommen werden. Bitte laden Sie die Ansicht neu und versuchen Sie es erneut.';
+  if (status >= 500) return 'Der Server konnte die Anfrage gerade nicht bearbeiten. Bitte versuchen Sie es in einigen Minuten erneut.';
+  return 'Die Aktion konnte nicht ausgeführt werden. Bitte versuchen Sie es erneut.';
+}
+
+const fehler = err => fehlerZeigen(new Error(fehlerText(err)));
+
+/**
+ * Knopf während des Speicherns sperren (Doppelklick legt nichts doppelt an): aktion läuft höchstens einmal gleichzeitig.
+ * Liefert den Ereignis-Handler.
+ */
+function einmal(aktion) {
+  let laeuft = false;
+  return async ev => {
+    const knopf = ev?.currentTarget instanceof HTMLElement ? ev.currentTarget : null;
+    if (laeuft || knopf?.disabled) return;
+    laeuft = true;
+    if (knopf) { knopf.disabled = true; knopf.setAttribute('aria-busy', 'true'); }
+    try { await aktion(ev); }
+    finally {
+      laeuft = false;
+      if (knopf) { knopf.disabled = false; knopf.removeAttribute('aria-busy'); }
+    }
+  };
+}
+
+/** Hinweis ohne Internetverbindung (oben auf der Seite), damit Änderungen nicht unbemerkt verloren gehen. */
+const OFFLINE_TEXT = 'Keine Internetverbindung. Änderungen können gerade nicht gespeichert werden. Bitte warten Sie, bis die Verbindung wieder besteht.';
+function offlineHinweis() {
+  const zeigen = () => {
+    let el = document.querySelector('.st-offline');
+    if (navigator.onLine) { el?.remove(); return; }
+    if (el || !document.querySelector('.st')) return;
+    el = document.createElement('div');
+    el.className = 'st-offline';
+    el.setAttribute('role', 'alert');
+    el.innerHTML = `<i class="bi bi-wifi-off" aria-hidden="true"></i><span>${e(OFFLINE_TEXT)}</span>`;
+    document.querySelector('.st')?.prepend(el);
+  };
+  if (!window.__stOffline) {
+    window.__stOffline = true;
+    window.addEventListener('offline', zeigen);
+    window.addEventListener('online', () => { zeigen(); if (document.querySelector('.st')) toast('Die Internetverbindung besteht wieder.'); });
+  }
+  zeigen();
+}
+
+/** Druckansicht im Browser öffnen (neues Fenster; der Druckdialog öffnet sich dort). */
+function druckansicht(pfad) {
+  const w = window.open(pfad.startsWith('/api/') ? pfad : `${BASIS}${pfad}`, '_blank', 'noopener');
+  if (!w) toast('Bitte erlauben Sie Pop-up-Fenster, um die Druckansicht zu öffnen.', true);
+}
+
+/** PDF vom Server laden und speichern (Terminplan, Gesamtplan, Elternplan); sehr große Listen: Druckansicht anbieten. */
 async function pdf(pfad, name) {
   try {
-    const r = await fetch(`${BASIS}${pfad}`, { credentials: 'same-origin', headers: { 'X-UntPlanWeb': '1' } });
-    if (!r.ok) throw new Error((await r.text().catch(() => '')) || 'PDF konnte nicht erstellt werden.');
+    let r;
+    try { r = await fetch(`${BASIS}${pfad}`, { credentials: 'same-origin', headers: { 'X-UntPlanWeb': '1' } }); }
+    catch { throw Object.assign(new Error(''), { status: 0 }); }
+    if (!r.ok) {
+      const j = await r.json().catch(() => null);
+      if (j?.druckansicht) {
+        dialog({
+          titel: 'Druckansicht öffnen',
+          inhalt: `<p>${e(j.fehler || 'Das PDF konnte nicht erstellt werden.')}</p><p class="mb-0">Die Druckansicht zeigt dieselbe Liste im Browser; dort können Sie sie drucken oder als PDF speichern.</p>`,
+          knoepfe: [{ text: 'Abbrechen' }, { text: 'Druckansicht öffnen', art: 'haupt', aktion: () => druckansicht(j.druckansicht) }],
+        });
+        return;
+      }
+      throw Object.assign(new Error(j?.fehler || ''), { status: r.status });
+    }
     herunterladen(name, await r.blob(), 'application/pdf');
   } catch (err) { fehler(err); }
+}
+
+/** Ladefehler einer Seite: verständlicher Hinweis mit „Erneut versuchen“ und „Zurück zur Übersicht“. */
+function fehlerSeite(seite, err, nochmal, zurueck) {
+  seite.innerHTML = `<div class="st"><div class="st-innen"><div class="st-fehlerseite" role="alert">
+      <i class="bi bi-exclamation-circle" aria-hidden="true"></i>
+      <h2>Der Sprechtag konnte nicht geladen werden.</h2>
+      <p>${e(fehlerText(err))}</p>
+      <div class="st-fehlerseite-knoepfe">
+        <button type="button" class="st-knopf primaer" data-nochmal>Erneut versuchen</button>
+        <button type="button" class="st-knopf" data-zurueck>Zurück zur Übersicht</button>
+      </div></div></div></div>`;
+  seite.querySelector('[data-nochmal]').onclick = einmal(() => nochmal());
+  seite.querySelector('[data-zurueck]').onclick = zurueck;
+  offlineHinweis();
 }
 
 function stileLaden() {
@@ -53,12 +145,21 @@ export async function zeigen(seite, kontext, teile = []) {
   kontext.titel('');
   const [a, b] = teile;
   const id = Number(a);
-  if (!id) return uebersicht(seite, kontext);
-  if (b === 'bearbeiten') return konfiguration(seite, kontext, id, teile[2]);
-  const d = await holen(`${BASIS}/${id}`);
-  if (d.rolle === 'eltern') return eltern(seite, kontext, d);
-  if (d.rolle === 'admin' && !d.sprechtag.veroeffentlicht) return kontext.navigieren(`#/sprechtag/${id}/bearbeiten`, true);
-  return verwaltung(seite, kontext, d);
+  try {
+    if (!id) await uebersicht(seite, kontext);
+    else if (b === 'bearbeiten') await konfiguration(seite, kontext, id, teile[2]);
+    else {
+      const d = await holen(`${BASIS}/${id}`);
+      if (d.rolle === 'eltern') await eltern(seite, kontext, d);
+      else if (d.rolle === 'admin' && !d.sprechtag.veroeffentlicht) return kontext.navigieren(`#/sprechtag/${id}/bearbeiten`, true);
+      else await verwaltung(seite, kontext, d);
+    }
+  } catch (err) {
+    if (err?.status === 401) throw err;
+    fehlerSeite(seite, err, () => zeigen(seite, kontext, teile), () => kontext.navigieren(id ? '#/sprechtag' : '#/heute'));
+    return;
+  }
+  offlineHinweis();
 }
 
 // ================================================================== Seitenpanel und Menü
@@ -185,7 +286,7 @@ function kopf(t, { reiter = '', rechts = '', unter, pilleAn = true } = {}) {
   return `<div class="st-kopf ${reiter ? '' : 'ohne-reiter'}">
     <a class="st-zurueck" href="#/sprechtag" title="Zurück" aria-label="Zurück zu den Sprechtagen">${bi('arrow-left')}</a>
     <div class="st-kopf-text"><h1>${e(t.name || 'Neuer Sprechtag')}${pilleAn ? ` ${pille(t.phase, t.phaseText)}` : ''}</h1>
-      ${unter ?? `<div class="st-kopf-unter">${e(t.schuljahrText)}</div>`}${reiter}</div>
+      ${unter ?? `<div class="st-kopf-unter">${t.datumText ? `${e(t.datumText)} | ` : ''}${e(t.schuljahrText)}</div>`}${reiter}</div>
     ${rechts ? `<div class="st-kopf-rechts">${rechts}</div>` : ''}
   </div>`;
 }
@@ -381,11 +482,22 @@ async function verwaltung(seite, kontext, d) {
     if (!d.rechte.raeume || !laufend) return r ? `<span class="st-raum-text">${e(r)}</span>` : '';
     const gruppen = {};
     for (const x of d.raumListe) (gruppen[x.gebaeude || 'Ohne Gebäude'] ??= []).push(x);
-    const bekannt = d.raumListe.some(x => x.kurz === r);
+    // Groß- und Kleinschreibung zählt beim Vergleich der Raumkürzel nicht
+    const gleich = (x, y) => String(x).toUpperCase() === String(y).toUpperCase();
+    const bekannt = d.raumListe.some(x => gleich(x.kurz, r));
+    const belegung = (d.raumBelegung || []).find(x => x.abschnitt === i) || { unterricht: [], zuordnung: [] };
+    const option = x => {
+      const gewaehlt = gleich(x.kurz, r);
+      const unterricht = belegung.unterricht.find(u => gleich(u.raum, x.kurz));
+      const andere = (belegung.zuordnung.find(z => gleich(z.raum, x.kurz))?.lehrer || []).filter(k => !gleich(k, l.kurz)).length;
+      const zusatz = unterricht && !gewaehlt ? ' (Unterricht)' : andere ? ` (${andere} ${andere === 1 ? 'weitere Lehrkraft' : 'weitere Lehrkräfte'})` : '';
+      const titel = unterricht ? `Laut Stundenplan durch Unterricht belegt: ${unterricht.text}` : andere ? `Bereits ${andere} ${andere === 1 ? 'weiteren Lehrkraft' : 'weiteren Lehrkräften'} zugeordnet` : x.name;
+      return `<option value="${e(x.kurz)}" ${gewaehlt ? 'selected' : ''} ${unterricht && !gewaehlt ? 'disabled' : ''} title="${e(titel)}">${e(x.kurz)}${e(zusatz)}</option>`;
+    };
     return `<label class="st-raum"><span class="visually-hidden">Raum für ${e(t.abschnitte[i].name)}</span>
       <select data-raum="${e(l.kurz)}" data-abschnitt="${i}"><option value="">Gebäude | Raum</option>
         ${r && !bekannt ? `<option selected>${e(r)}</option>` : ''}
-        ${Object.entries(gruppen).map(([g, rs]) => `<optgroup label="${e(g)}">${rs.map(x => `<option value="${e(x.kurz)}" ${x.kurz === r ? 'selected' : ''} title="${e(x.name)}">${e(x.kurz)}</option>`).join('')}</optgroup>`).join('')}
+        ${Object.entries(gruppen).map(([g, rs]) => `<optgroup label="${e(g)}">${rs.map(option).join('')}</optgroup>`).join('')}
       </select></label>`;
   };
 
@@ -397,7 +509,11 @@ async function verwaltung(seite, kontext, d) {
         <button type="button" class="st-symbol" data-termin="${x.id}" data-lehrer="${e(l.kurz)}" title="Bearbeiten" aria-label="Termin bearbeiten">${bi('pencil')}</button></div>` })),
       ...l.abwesenheiten.filter(x => x.abschnitt === i).map(x => ({ von: x.beginn, html: `<div class="st-eintrag">${pille('', 'Abwesend')}
         <span class="st-eintrag-zeit">${e(x.beginn)} – ${e(x.ende)} Uhr</span><span class="st-eintrag-name">${e(x.anmerkung)}</span>
-        ${d.rechte.abwesenheiten && laufend ? `<button type="button" class="st-symbol" data-abw="${x.id}" data-lehrer="${e(l.kurz)}" title="Bearbeiten" aria-label="Abwesenheit bearbeiten">${bi('pencil')}</button>` : ''}</div>` })),
+        ${d.rechte.abwesenheiten && laufend ? `<button type="button" class="st-symbol" data-abw="${x.id}" data-lehrer="${e(l.kurz)}" title="Bearbeiten" aria-label="Abwesenheit bearbeiten">${bi('pencil')}</button>
+          <button type="button" class="st-symbol" data-abw-weg="${x.id}" title="Löschen" aria-label="Abwesenheit löschen">${bi('trash3')}</button>` : ''}</div>` })),
+      // Abwesenheit laut Planung (Krankmeldung, aus UntPlan übernommen): gesperrt, nur Anzeige
+      ...(l.planAbwesenheiten || []).filter(x => x.abschnitt === i).map(x => ({ von: x.beginn, html: `<div class="st-eintrag">${pille('rot', 'Abwesend')}
+        <span class="st-eintrag-zeit">${e(x.beginn)} – ${e(x.ende)} Uhr</span><span class="st-eintrag-name">${e(x.anmerkung)}</span></div>` })),
     ];
     return liste.sort((a, b) => a.von.localeCompare(b.von)).map(x => x.html).join('');
   };
@@ -463,15 +579,18 @@ async function verwaltung(seite, kontext, d) {
       menue(ev.currentTarget, admin ? [
         ['Gesamtplan (PDF)', () => pdf(`/${t.id}/plan.pdf`, `${datei}.pdf`)],
         ['Gesamtplan mit freien Zeilen (PDF)', () => pdf(`/${t.id}/plan.pdf?leer=true`, `${datei}-alle.pdf`)],
+        ['Gesamtplan in der Druckansicht', () => druckansicht(`/${t.id}/plan.html`)],
       ] : [
         ['Mein Terminplan (PDF)', () => pdf(`/${t.id}/plan.pdf`, `${datei}.pdf`)],
         ['Terminplan mit freien Zeilen (PDF)', () => pdf(`/${t.id}/plan.pdf?leer=true`, `${datei}-alle.pdf`)],
+        ['Terminplan in der Druckansicht', () => druckansicht(`/${t.id}/plan.html?leer=true`)],
       ]);
     });
     seite.querySelectorAll('[data-raum]').forEach(s => {
       s.onchange = async () => {
+        s.disabled = true;
         try { await senden(`${BASIS}/${t.id}/raum`, { lehrer: s.dataset.raum, abschnitt: Number(s.dataset.abschnitt), raum: s.value }, 'PUT'); toast('Raum gespeichert.'); await neu(); }
-        catch (err) { fehler(err); }
+        catch (err) { fehler(err); await neu().catch(() => { s.disabled = false; }); }
       };
     });
     seite.querySelectorAll('[data-plus]').forEach(b => {
@@ -493,6 +612,13 @@ async function verwaltung(seite, kontext, d) {
         abwesenheitPanel(l, a.abschnitt, a);
       };
     });
+    seite.querySelectorAll('[data-abw-weg]').forEach(b => {
+      b.onclick = einmal(async () => {
+        if (!await bestaetigen('Abwesenheit löschen', 'Die Abwesenheit wird gelöscht. Die Zeit ist danach wieder buchbar.', 'Löschen')) return;
+        try { await api(`${BASIS}/${t.id}/abwesenheit/${b.dataset.abwWeg}`, { methode: 'DELETE' }); toast('Abwesenheit gelöscht.'); await neu(); }
+        catch (err) { fehler(err); }
+      });
+    });
     seite.querySelectorAll('[data-termin]').forEach(b => {
       b.onclick = () => {
         const l = d.lehrkraefte.find(x => x.kurz === b.dataset.lehrer);
@@ -500,11 +626,11 @@ async function verwaltung(seite, kontext, d) {
       };
     });
     seite.querySelectorAll('[data-zurueckziehen]').forEach(b => {
-      b.onclick = async () => {
+      b.onclick = einmal(async () => {
         if (!await bestaetigen('Einladung zurückziehen', 'Die Einladung wird zurückgezogen; die Erziehungsberechtigten werden benachrichtigt, falls sie sie bereits erhalten haben.', 'Zurückziehen')) return;
         try { await senden(`${BASIS}/${t.id}/termin/${b.dataset.zurueckziehen}/absagen`, {}); toast('Einladung zurückgezogen.'); await neu(); }
         catch (err) { fehler(err); }
-      };
+      });
     });
   };
 
@@ -535,16 +661,16 @@ async function verwaltung(seite, kontext, d) {
       beimOeffnen: (el, pn) => {
         const anm = el.querySelector('[data-anm]');
         anm.oninput = () => { el.querySelector('[data-zaehler]').textContent = `${anm.value.length}/255`; };
-        el.querySelector('[data-ok]').onclick = async () => {
+        el.querySelector('[data-ok]').onclick = einmal(async () => {
           try {
             await senden(`${BASIS}/${t.id}/abwesenheit`, { id: alt?.id ?? null, lehrer: l.kurz, abschnitt: i, beginn: el.querySelector('[data-von]').value, ende: el.querySelector('[data-bis]').value, anmerkung: anm.value });
             pn.schliessen(); toast('Abwesenheit gespeichert.'); await neu();
           } catch (err) { fehler(err); }
-        };
-        el.querySelector('[data-weg]')?.addEventListener('click', async () => {
+        });
+        el.querySelector('[data-weg]')?.addEventListener('click', einmal(async () => {
           try { await api(`${BASIS}/${t.id}/abwesenheit/${alt.id}`, { methode: 'DELETE' }); pn.schliessen(); toast('Abwesenheit gelöscht.'); await neu(); }
           catch (err) { fehler(err); }
-        });
+        }));
       },
     });
     return p;
@@ -568,13 +694,13 @@ async function verwaltung(seite, kontext, d) {
           const q = ev.target.value.toLowerCase();
           el.querySelectorAll('[data-zeile]').forEach(z => { z.hidden = q && !z.dataset.zeile.includes(q); });
         };
-        el.querySelector('[data-ok]').onclick = async () => {
+        el.querySelector('[data-ok]').onclick = einmal(async () => {
           const ids = [...el.querySelectorAll('.st-schueler-liste input:checked')].map(i => Number(i.value));
           try {
             const r = await senden(`${BASIS}/${t.id}/einladung`, { lehrer: l.kurz, schuelerIds: ids, text: el.querySelector('[data-text]').value, verpflichtend: el.querySelector('[data-pflicht]').checked });
             pn.schliessen(); toast(`${r.anzahl} ${r.anzahl === 1 ? 'Einladung' : 'Einladungen'} angelegt.`); await neu();
           } catch (err) { fehler(err); }
-        };
+        });
       },
     });
   }
@@ -598,7 +724,7 @@ async function verwaltung(seite, kontext, d) {
         </div>`,
       knoepfe: '<button type="button" class="st-knopf primaer klein" data-ok>Termin buchen</button>',
       beimOeffnen: (el, pn) => {
-        el.querySelector('[data-ok]').onclick = async () => {
+        el.querySelector('[data-ok]').onclick = einmal(async () => {
           const von = el.querySelector('[data-von]').value;
           try {
             await senden(`${BASIS}/${t.id}/termin`, {
@@ -607,7 +733,7 @@ async function verwaltung(seite, kontext, d) {
             });
             pn.schliessen(); toast('Termin angelegt.'); await neu();
           } catch (err) { fehler(err); }
-        };
+        });
       },
     });
   }
@@ -631,17 +757,17 @@ async function verwaltung(seite, kontext, d) {
       beimOeffnen: (el, pn) => {
         const von = el.querySelector('[data-von]');
         von.onchange = () => { el.querySelector('[data-ende]').value = zeit(minuten(von.value) + dauer); };
-        el.querySelector('[data-ok]')?.addEventListener('click', async () => {
+        el.querySelector('[data-ok]')?.addEventListener('click', einmal(async () => {
           try {
             await senden(`${BASIS}/${t.id}/termin/${x.id}`, { abschnitt: x.abschnitt, beginn: von.value, ende: zeit(minuten(von.value) + dauer), anmerkung: el.querySelector('[data-anm]').value, link: el.querySelector('[data-link]')?.value ?? null }, 'PUT');
             pn.schliessen(); toast('Termin gespeichert.'); await neu();
           } catch (err) { fehler(err); }
-        });
-        el.querySelector('[data-absagen]')?.addEventListener('click', async () => {
+        }));
+        el.querySelector('[data-absagen]')?.addEventListener('click', einmal(async () => {
           if (!await bestaetigen('Termin absagen', 'Der Termin wird abgesagt; die Erziehungsberechtigten werden benachrichtigt.', 'Absagen')) return;
           try { await senden(`${BASIS}/${t.id}/termin/${x.id}/absagen`, {}); pn.schliessen(); toast('Termin abgesagt.'); await neu(); }
           catch (err) { fehler(err); }
-        });
+        }));
       },
     });
   }
@@ -671,7 +797,7 @@ async function eltern(seite, kontext, d) {
     for (const x of d.termine) (tage[x.datum] ??= { text: `${x.wochentag}, ${x.datumText}`, liste: [] }).liste.push(x);
     const offen = !['geschlossen', 'durchfuehrung', 'abgeschlossen'].includes(t.phase);
     const druck = d.termine.length ? `<button type="button" class="st-rund" data-elternplan title="Meine Termine als PDF" aria-label="Meine Termine als PDF">${bi('printer')}</button>` : '';
-    seite.innerHTML = `<div class="st">${kopf(t, { rechts: druck, unter: `<div class="st-kopf-unter">${e(t.datumText)}</div>`, pilleAn: false })}
+    seite.innerHTML = `<div class="st">${kopf(t, { rechts: druck, unter: `<div class="st-kopf-unter">${e(t.datumText)} ${pille(t.phase, t.phaseText)}</div>`, pilleAn: false })}
       <div class="st-innen"><div class="st-eltern">
         ${d.hinweis ? `<div class="st-banner">${bi('info-circle-fill')}<div><b>${e(d.hinweis)}</b>${t.phase === 'phase1' ? '<p>Derzeit können Termine nur mit einer Einladung gebucht werden. Die freie Buchung ist ab der nächsten Anmeldephase möglich.</p>' : ''}</div></div>` : ''}
         ${d.einladungen.length || d.anfragen.length ? `<h2 class="st-gruppe">Terminanfragen</h2>
@@ -688,7 +814,10 @@ async function eltern(seite, kontext, d) {
   };
 
   const binden = () => {
-    seite.querySelector('[data-elternplan]')?.addEventListener('click', () => pdf(`/${t.id}/elternplan.pdf`, `sprechtag-${t.id}-termine.pdf`));
+    seite.querySelector('[data-elternplan]')?.addEventListener('click', ev => menue(ev.currentTarget, [
+      ['Meine Termine (PDF)', () => pdf(`/${t.id}/elternplan.pdf`, `sprechtag-${t.id}-termine.pdf`)],
+      ['Meine Termine in der Druckansicht', () => druckansicht(`/${t.id}/elternplan.html`)],
+    ]));
     seite.querySelectorAll('[data-einladung]').forEach(b => {
       b.onclick = () => { const x = d.einladungen.find(y => y.id === Number(b.dataset.einladung)); buchenPanel(x.lehrer, x.lehrerTitel, x.schueler.id, x.id); };
     });
@@ -699,10 +828,10 @@ async function eltern(seite, kontext, d) {
     });
     for (const [attr, pfad, text] of [['annehmen', 'annehmen', 'Termin angenommen.'], ['ablehnen', 'ablehnen', 'Termin abgelehnt.']])
       seite.querySelectorAll(`[data-${attr}]`).forEach(b => {
-        b.onclick = async () => {
+        b.onclick = einmal(async () => {
           try { await senden(`${BASIS}/${t.id}/termin/${b.dataset[attr]}/${pfad}`, {}); toast(text); await neu(); }
           catch (err) { fehler(err); }
-        };
+        });
       });
     seite.querySelectorAll('.st-ekarte[data-termin]').forEach(k => {
       const auf = ev => { if (!ev.target.closest('a')) terminPanel(d.termine.find(x => x.id === Number(k.dataset.termin))); };
@@ -738,13 +867,13 @@ async function eltern(seite, kontext, d) {
           try { frei = await laden(); } catch (err) { fehler(err); frei = []; }
           zeiten();
         });
-        el.querySelector('[data-ok]').onclick = async () => {
+        el.querySelector('[data-ok]').onclick = einmal(async () => {
           try {
             if (termin) await senden(`${BASIS}/${t.id}/termin/${termin.id}`, { abschnitt, beginn: wahl }, 'PUT');
             else await senden(`${BASIS}/${t.id}/buchen`, { lehrer, abschnitt, beginn: wahl, schuelerId: kindId, einladungId });
             pn.schliessen(); toast(termin ? 'Termin geändert.' : 'Termin gebucht.'); await neu();
           } catch (err) { fehler(err); }
-        };
+        });
       },
     });
   }
@@ -758,11 +887,11 @@ async function eltern(seite, kontext, d) {
         ${x.anmerkung ? `<p>${e(x.anmerkung)}</p>` : ''}`,
       knoepfe: `<button type="button" class="st-knopf klein links" data-absagen>Termin absagen</button>${d.aendern ? '<button type="button" class="st-knopf primaer klein" data-aendern>Zeit ändern</button>' : ''}`,
       beimOeffnen: (el, pn) => {
-        el.querySelector('[data-absagen]').onclick = async () => {
+        el.querySelector('[data-absagen]').onclick = einmal(async () => {
           if (!await bestaetigen('Termin absagen', 'Der Termin wird abgesagt; die Lehrkraft wird benachrichtigt.', 'Absagen')) return;
           try { await senden(`${BASIS}/${t.id}/termin/${x.id}/absagen`, {}); pn.schliessen(); toast('Termin abgesagt.'); await neu(); }
           catch (err) { fehler(err); }
-        };
+        });
         el.querySelector('[data-aendern]')?.addEventListener('click', () => { pn.schliessen(); buchenPanel(x.lehrer, x.lehrerTitel, x.schueler.id, null, x); });
       },
     });

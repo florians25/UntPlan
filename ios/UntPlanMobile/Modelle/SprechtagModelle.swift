@@ -551,6 +551,48 @@ struct SprechtagRaum: Decodable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// Belegung der Räume in einem Abschnitt: Unterricht laut Stundenplan (nicht wählbar) und Zuordnung zu Lehrkräften.
+struct SprechtagRaumBelegung: Decodable, Hashable, Sendable {
+    struct Unterricht: Decodable, Hashable, Sendable {
+        var raum: String
+        var text: String
+
+        enum CodingKeys: String, CodingKey { case raum, text }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            raum = c.text(.raum)
+            text = c.text(.text)
+        }
+    }
+
+    struct Zuordnung: Decodable, Hashable, Sendable {
+        var raum: String
+        var lehrer: [String]
+
+        enum CodingKeys: String, CodingKey { case raum, lehrer }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            raum = c.text(.raum)
+            lehrer = c.texte(.lehrer)
+        }
+    }
+
+    var abschnitt: Int
+    var unterricht: [Unterricht]
+    var zuordnung: [Zuordnung]
+
+    enum CodingKeys: String, CodingKey { case abschnitt, unterricht, zuordnung }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        abschnitt = c.zahl(.abschnitt) ?? 0
+        unterricht = c.liste(.unterricht)
+        zuordnung = c.liste(.zuordnung)
+    }
+}
+
 /// Schüler*in der Lehrkraft (GET /sprechtag/{id}/schueler); vorhanden = bereits eingeladen bzw. mit Termin.
 struct SprechtagSchuelerWahl: Decodable, Identifiable, Hashable, Sendable {
     var id: Int
@@ -594,9 +636,11 @@ struct SprechtagAnsicht: Decodable, Sendable {
     var rechte: SprechtagRechte
     var lehrkraefte: [SprechtagLehrkraft]
     var raumListe: [SprechtagRaum]
+    /// Je Abschnitt: durch Unterricht belegte Räume und Zuordnung der Räume zu Lehrkräften
+    var raumBelegung: [SprechtagRaumBelegung]
 
     enum CodingKeys: String, CodingKey {
-        case rolle, sprechtag, hinweis, freiBuchbar, aendern, kinder, einladungen, anfragen, termine, rechte, lehrkraefte, raumListe
+        case rolle, sprechtag, hinweis, freiBuchbar, aendern, kinder, einladungen, anfragen, termine, rechte, lehrkraefte, raumListe, raumBelegung
     }
 
     init(from decoder: Decoder) throws {
@@ -613,9 +657,23 @@ struct SprechtagAnsicht: Decodable, Sendable {
         rechte = c.optional(.rechte) ?? SprechtagRechte()
         lehrkraefte = c.liste(.lehrkraefte)
         raumListe = c.liste(.raumListe)
+        raumBelegung = c.liste(.raumBelegung)
     }
 
     var istEltern: Bool { rolle == "eltern" }
+
+    /// Unterricht, der den Raum im Abschnitt laut Stundenplan belegt (nil = frei).
+    func unterricht(abschnitt: Int, raum: String) -> String? {
+        raumBelegung.first { $0.abschnitt == abschnitt }?.unterricht
+            .first { $0.raum.caseInsensitiveCompare(raum) == .orderedSame }?.text
+    }
+
+    /// Anzahl weiterer Lehrkräfte, denen der Raum im Abschnitt bereits zugeordnet ist.
+    func weitereLehrkraefte(abschnitt: Int, raum: String, ausser kurz: String) -> Int {
+        let lehrer = raumBelegung.first { $0.abschnitt == abschnitt }?.zuordnung
+            .first { $0.raum.caseInsensitiveCompare(raum) == .orderedSame }?.lehrer ?? []
+        return lehrer.filter { $0.caseInsensitiveCompare(kurz) != .orderedSame }.count
+    }
     var istAdmin: Bool { rolle == "admin" }
 
     func lehrkraft(_ kurz: String) -> SprechtagLehrkraft? {

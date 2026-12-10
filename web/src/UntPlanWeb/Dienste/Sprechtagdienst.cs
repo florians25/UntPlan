@@ -86,12 +86,13 @@ public sealed class Sprechtagdienst
     private readonly Benutzerdienst _benutzer;
     private readonly Mitteilungsdienst _mitteilungen;
     private readonly Paketdienst? _paket;
+    private readonly Plandienst? _plan;
     /// <summary>Prüfen und Schreiben von Terminen nacheinander (gegen doppelte Buchungen bei gleichzeitigen Anfragen).</summary>
     private readonly object _sperre = new();
 
-    public Sprechtagdienst(Db db, Uhr uhr, Benutzerdienst benutzer, Mitteilungsdienst mitteilungen, Paketdienst? paket = null)
+    public Sprechtagdienst(Db db, Uhr uhr, Benutzerdienst benutzer, Mitteilungsdienst mitteilungen, Paketdienst? paket = null, Plandienst? plan = null)
     {
-        _db = db; _uhr = uhr; _benutzer = benutzer; _mitteilungen = mitteilungen; _paket = paket;
+        _db = db; _uhr = uhr; _benutzer = benutzer; _mitteilungen = mitteilungen; _paket = paket; _plan = plan;
     }
 
     // ------------------------------------------------------------------------------------------ Zeit
@@ -130,6 +131,20 @@ public sealed class Sprechtagdienst
             .Where(x => x.Item3.Length > 0).GroupBy(x => (x.Item1.ToUpperInvariant(), x.Item2)).ToDictionary(g => g.Key, g => g.First().Item3);
 
     public string Raum(Dictionary<(string, int), string> raeume, string lehrer, int abschnitt) => raeume.TryGetValue((lehrer.ToUpperInvariant(), abschnitt), out var r) ? r : "";
+
+    /// <summary>Anzahl der Termine je Sprechtag in einer Abfrage (Übersicht: „bearbeitbar“ ohne eine Abfrage je Sprechtag).</summary>
+    public Dictionary<int, int> TerminAnzahlen() =>
+        _db.Liste("SELECT sprechtag_id, COUNT(*) AS n FROM st_termine GROUP BY sprechtag_id", r => (r.Zahl("sprechtag_id"), r.Zahl("n"))).ToDictionary(x => x.Item1, x => x.Item2);
+
+    /// <summary>
+    /// Kürzel der Lehrkraft so, wie es im Plan steht (Groß- und Kleinschreibung): Konten mit abweichender Schreibweise, ein neu verknüpftes
+    /// Konto bzw. eine Namensänderung ändern nichts an der Zuordnung von Räumen, Abwesenheiten und Terminen.
+    /// </summary>
+    public static string Kuerzel(Stand? s, string lehrer)
+    {
+        var l = (lehrer ?? "").Trim();
+        return s != null && s.Lehrer.TryGetValue(l, out var x) && x.Kurz.Length > 0 ? x.Kurz : l;
+    }
 
     // ------------------------------------------------------------------------------------------ Phase
 
@@ -174,6 +189,10 @@ public sealed class Sprechtagdienst
     /// noch nicht begonnen hat (der Sprechtag wird dann wieder zum Entwurf).
     /// </summary>
     public bool Bearbeitbar(Sprechtag t) => !t.IstVeroeffentlicht || (Phase(t) == Verwaltung && Termine(t.Id).Count == 0);
+
+    /// <summary>Wie <see cref="Bearbeitbar(Sprechtag)"/> mit bereits gezählten Terminen (Übersicht).</summary>
+    public bool Bearbeitbar(Sprechtag t, IReadOnlyDictionary<int, int> anzahlen) =>
+        !t.IstVeroeffentlicht || (Phase(t) == Verwaltung && anzahlen.GetValueOrDefault(t.Id) == 0);
 
     /// <summary>Zeitblöcke eines Abschnitts (einheitliche Taktung).</summary>
     public static List<StZeit> Bloecke(Sprechtag t, StAbschnitt a)
@@ -308,37 +327,65 @@ public sealed class Sprechtagdienst
         if (!Darf(t, b, lehrer, recht)) throw new UnauthorizedAccessException($"{was} ist für diesen Sprechtag nicht freigegeben.");
     }
 
-    private void NichtAbgeschlossen(Sprechtag t)
+    private void NichtAbgeschlossen(Sprechtag t, string? zusatz = null)
     {
         var p = Phase(t);
         if (p == Entwurf) throw new ArgumentException("Der Sprechtag ist noch nicht veröffentlicht.");
-        if (p == Abgeschlossen) throw new ArgumentException("Der Sprechtag ist abgeschlossen.");
+        if (p == Abgeschlossen) throw new ArgumentException("Der Sprechtag ist abgeschlossen." + (zusatz is null ? "" : " " + zusatz));
     }
 
     // ------------------------------------------------------------------------------------------ Räume und Abwesenheiten
 
-    public void RaumSetzen(Sprechtag t, Benutzer ich, string lehrer, int abschnitt, string? raum)
+    /// <summary>
+    /// Raum der Lehrkraft im Abschnitt setzen (leer = kein Raum). <paramref name="bekannte"/>: Räume der Schule; das Kürzel wird in deren
+    /// Schreibweise gespeichert (Groß- und Kleinschreibung zählt nicht). <paramref name="unterricht"/>: Räume, die laut Stundenplan während
+    /// des Abschnitts durch Unterricht belegt sind (Raum → Unterricht); sie können nicht gewählt werden. Räume, die in der Raumbuchung nicht
+    /// buchbar sind, stehen für den Sprechtag trotzdem zur Verfügung.
+    /// </summary>
+    public void RaumSetzen(Sprechtag t, Benutzer ich, string lehrer, int abschnitt, string? raum,
+        IEnumerable<string>? bekannte = null, IReadOnlyDictionary<string, string>? unterricht = null)
     {
         Erlaubt(t, ich, lehrer, r => r.RaeumeWaehlen, "Die Raumwahl");
         if (t.K.Online) throw new ArgumentException("Bei einem Online-Sprechtag werden keine Räume zugewiesen.");
         if (abschnitt < 0 || abschnitt >= t.K.Abschnitte.Count) throw new ArgumentException("Unbekannter Abschnitt.");
-        if (Phase(t) == Abgeschlossen) throw new ArgumentException("Der Sprechtag ist abgeschlossen.");
-        _db.Transaktion(c =>
+        if (Phase(t) == Abgeschlossen) throw new ArgumentException("Der Sprechtag ist abgeschlossen. Räume können nicht mehr geändert werden.");
+        var kurz = (raum ?? "").Trim();
+        if (kurz.Length > 0 && bekannte?.FirstOrDefault(x => Ci.Equals(x, kurz)) is { } passend) kurz = passend;
+        if (kurz.Length > 0 && unterricht != null && unterricht.FirstOrDefault(x => Ci.Equals(x.Key, kurz)) is { Key: not null } belegt)
         {
-            Db.Ausfuehren(c, "DELETE FROM st_raeume WHERE sprechtag_id = @s AND lehrer = @l AND abschnitt = @a", Db.P("@s", t.Id), Db.P("@l", lehrer), Db.P("@a", abschnitt));
-            if (!string.IsNullOrWhiteSpace(raum))
-                Db.Ausfuehren(c, "INSERT INTO st_raeume (sprechtag_id, lehrer, abschnitt, raum) VALUES (@s, @l, @a, @r)", Db.P("@s", t.Id), Db.P("@l", lehrer), Db.P("@a", abschnitt), Db.P("@r", raum.Trim()));
-        });
+            var a = t.K.Abschnitte[abschnitt];
+            throw new ArgumentException($"Der Raum {kurz} ist während des Abschnitts „{a.Name}“ ({a.Von}–{a.Bis} Uhr) laut Stundenplan durch Unterricht belegt"
+                + (belegt.Value.Length > 0 ? $" ({belegt.Value})" : "") + ". Bitte wählen Sie einen anderen Raum.");
+        }
+        lock (_sperre)
+        {
+            // gleiche Lehrkraft in anderer Schreibweise (z. B. „lan“ und „LAN“) zählt als dieselbe
+            var alt = _db.Liste("SELECT lehrer FROM st_raeume WHERE sprechtag_id = @s AND abschnitt = @a", r => r.Text("lehrer"),
+                Db.P("@s", t.Id), Db.P("@a", abschnitt)).Where(x => Ci.Equals(x, lehrer)).Append(lehrer).Distinct(StringComparer.Ordinal).ToList();
+            _db.Transaktion(c =>
+            {
+                foreach (var x in alt)
+                    Db.Ausfuehren(c, "DELETE FROM st_raeume WHERE sprechtag_id = @s AND lehrer = @l AND abschnitt = @a", Db.P("@s", t.Id), Db.P("@l", x), Db.P("@a", abschnitt));
+                if (kurz.Length > 0)
+                    Db.Ausfuehren(c, "INSERT INTO st_raeume (sprechtag_id, lehrer, abschnitt, raum) VALUES (@s, @l, @a, @r)", Db.P("@s", t.Id), Db.P("@l", lehrer), Db.P("@a", abschnitt), Db.P("@r", kurz));
+            });
+        }
     }
+
+    /// <summary>Lehrkräfte je Raum im Abschnitt (Raum in Großbuchstaben → Kürzel), für die Anzeige „bereits n Lehrkräften zugeordnet“.</summary>
+    public static Dictionary<string, List<string>> RaumZuordnung(Dictionary<(string Lehrer, int Abschnitt), string> raeume, int abschnitt) =>
+        raeume.Where(x => x.Key.Abschnitt == abschnitt && x.Value.Length > 0).GroupBy(x => x.Value.ToUpperInvariant())
+            .ToDictionary(g => g.Key, g => g.Select(x => x.Key.Lehrer).Distinct(Ci).ToList());
 
     /// <summary>
     /// Abwesenheit eintragen bzw. ändern (Administration immer, Lehrkraft mit Recht; in jeder Phase außer „Abgeschlossen“). Überschneidet sie
     /// sich mit einer bestehenden Abwesenheit, wird sie nicht gespeichert; Termine der Lehrkraft in diesem Zeitraum werden abgesagt.
+    /// Eine gleiche, schon gespeicherte Abwesenheit (z. B. Doppelklick auf „Speichern“) wird nicht ein zweites Mal angelegt.
     /// </summary>
     public StAbwesenheit AbwesenheitSpeichern(Stand? s, Sprechtag t, Benutzer ich, int? id, string lehrer, int abschnitt, string beginn, string ende, string? anmerkung)
     {
         Erlaubt(t, ich, lehrer, r => r.AbwesenheitenEintragen, "Das Eintragen von Abwesenheiten");
-        NichtAbgeschlossen(t);
+        NichtAbgeschlossen(t, "Abwesenheiten können nicht mehr eingetragen oder geändert werden.");
         var a = Abschnitt(t, abschnitt);
         if (!Uhrzeit.IsMatch(beginn) || !Uhrzeit.IsMatch(ende) || Minuten(beginn) >= Minuten(ende)) throw new ArgumentException("Bitte Start- und Endzeit angeben (Start vor Ende).");
         if (Minuten(beginn) < Minuten(a.Von) || Minuten(ende) > Minuten(a.Bis)) throw new ArgumentException($"Die Abwesenheit muss im Abschnitt ({a.Von}–{a.Bis} Uhr) liegen.");
@@ -346,12 +393,21 @@ public sealed class Sprechtagdienst
         if (text.Length > 255) throw new ArgumentException("Die Anmerkung darf höchstens 255 Zeichen lang sein.");
         lock (_sperre)
         {
-            if (Abwesenheiten(t.Id).Any(x => x.Id != id && Ci.Equals(x.Lehrer, lehrer) && x.Abschnitt == abschnitt && Ueberschneidung(Minuten(x.Beginn), Minuten(x.Ende), Minuten(beginn), Minuten(ende))))
-                throw new ArgumentException("Die Abwesenheit überschneidet sich mit einer bestehenden Abwesenheit der Lehrkraft.");
-            int neueId;
-            if (id is int vorhanden)
+            var vorhanden = Abwesenheiten(t.Id).Where(x => Ci.Equals(x.Lehrer, lehrer) && x.Abschnitt == abschnitt).ToList();
+            if (id is null && vorhanden.FirstOrDefault(x => x.Beginn == beginn && x.Ende == ende) is { } gleich)
             {
-                var alt = Abwesenheiten(t.Id).FirstOrDefault(x => x.Id == vorhanden && Ci.Equals(x.Lehrer, lehrer)) ?? throw new ArgumentException("Unbekannte Abwesenheit.");
+                if (gleich.Anmerkung != text)
+                    _db.Ausfuehren("UPDATE st_abwesenheiten SET anmerkung = @m WHERE id = @id", Db.P("@m", text), Db.P("@id", gleich.Id));
+                return Abwesenheiten(t.Id).First(x => x.Id == gleich.Id);
+            }
+            if (vorhanden.FirstOrDefault(x => x.Id != id && Ueberschneidung(Minuten(x.Beginn), Minuten(x.Ende), Minuten(beginn), Minuten(ende))) is { } andere)
+                throw new ArgumentException($"Die Abwesenheit {beginn}–{ende} Uhr überschneidet sich mit der bereits eingetragenen Abwesenheit {andere.Beginn}–{andere.Ende} Uhr"
+                    + (andere.Anmerkung.Length > 0 ? $" ({andere.Anmerkung})" : "") + ". Bitte ändern Sie die bestehende Abwesenheit oder wählen Sie eine andere Zeit.");
+            int neueId;
+            if (id is int vorhandeneId)
+            {
+                var alt = Abwesenheiten(t.Id).FirstOrDefault(x => x.Id == vorhandeneId && Ci.Equals(x.Lehrer, lehrer))
+                    ?? throw new ArgumentException("Die Abwesenheit wurde inzwischen gelöscht. Bitte laden Sie die Ansicht neu.");
                 _db.Ausfuehren("UPDATE st_abwesenheiten SET abschnitt = @a, beginn = @b, ende = @e, anmerkung = @m WHERE id = @id",
                     Db.P("@a", abschnitt), Db.P("@b", beginn), Db.P("@e", ende), Db.P("@m", text), Db.P("@id", alt.Id));
                 neueId = alt.Id;
@@ -367,11 +423,15 @@ public sealed class Sprechtagdienst
         }
     }
 
+    /// <summary>
+    /// Abwesenheit des Sprechtags löschen (Web und App). Abwesenheiten des Sprechtags gelten nur hier: Sie werden nicht in die allgemeinen
+    /// Abwesenheiten (Rückmeldungen an UntPlan) übernommen, dort ist also nichts zu löschen. Nach dem Abschluss nicht mehr möglich.
+    /// </summary>
     public void AbwesenheitLoeschen(Sprechtag t, Benutzer ich, int id)
     {
-        var a = Abwesenheiten(t.Id).FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException("Unbekannte Abwesenheit.");
+        var a = Abwesenheiten(t.Id).FirstOrDefault(x => x.Id == id) ?? throw new ArgumentException("Die Abwesenheit wurde bereits gelöscht. Bitte laden Sie die Ansicht neu.");
         Erlaubt(t, ich, a.Lehrer, r => r.AbwesenheitenEintragen, "Das Bearbeiten von Abwesenheiten");
-        NichtAbgeschlossen(t);
+        NichtAbgeschlossen(t, "Abwesenheiten können nicht mehr gelöscht werden.");
         _db.Ausfuehren("DELETE FROM st_abwesenheiten WHERE id = @id", Db.P("@id", id));
     }
 
@@ -434,6 +494,32 @@ public sealed class Sprechtagdienst
         return s.Lehrer.Where(x => x.Key is not ("---" or "???" or "+++") && (x.Value.Vorname.Trim().Length > 0 || konten.Contains(x.Key))).Select(x => x.Key).ToList();
     }
 
+    /// <summary>
+    /// Namen der Erziehungsberechtigten je Schüler*in (Terminlisten der Lehrkraft bzw. Administration): Kontakte „erziehungsberechtigt“ der
+    /// Schülerverwaltung und die Namen der verknüpften Elternkonten, ohne Doppelte. Eine Abfrage für alle (nicht je Termin).
+    /// </summary>
+    public Dictionary<int, List<string>> ErziehungsberechtigteNamen()
+    {
+        var res = new Dictionary<int, List<string>>();
+        void Dazu(int id, string name)
+        {
+            name = (name ?? "").Trim();
+            if (name.Length == 0) return;
+            if (!res.TryGetValue(id, out var l)) res[id] = l = new List<string>();
+            if (!l.Contains(name, Ci)) l.Add(name);
+        }
+        try
+        {
+            foreach (var (id, name) in _db.Liste("SELECT schueler_id, name FROM schueler_kontakte WHERE rolle = @r ORDER BY id", r => (r.Zahl("schueler_id"), r.Text("name")),
+                         Db.P("@r", Schuelerkontakte.Erziehungsberechtigt)))
+                Dazu(id, name);
+        }
+        catch (Exception) { /* ohne Kontaktdaten: nur die Elternkonten */ }
+        foreach (var b in _benutzer.Alle().Where(b => !b.Gesperrt && b.Rolle == Rollen.Eltern))
+            foreach (var id in b.SchuelerIds) Dazu(id, b.Anzeigename.Length > 0 ? b.Anzeigename : b.Login);
+        return res;
+    }
+
     public List<Benutzer> ElternVon(int schuelerId) => _benutzer.Alle().Where(b => !b.Gesperrt && b.Rolle == Rollen.Eltern && b.SchuelerIds.Contains(schuelerId)).ToList();
     public List<Benutzer> KontenDerLehrkraft(string lehrer) => _benutzer.Alle().Where(b => !b.Gesperrt && b.Kollegium && Ci.Equals(b.LehrerKuerzel, lehrer)).ToList();
 
@@ -455,20 +541,108 @@ public sealed class Sprechtagdienst
     // ------------------------------------------------------------------------------------------ Freie Zeiten und Buchungsregeln
 
     /// <summary>Belegte Zeiten der Lehrkraft im Abschnitt: aktive Termine, Abwesenheiten (Sprechtag und Lehrerabwesenheiten des Plans).</summary>
-    private List<(int Von, int Bis)> Belegt(Stand? s, Sprechtag t, string lehrer, int abschnitt, int? ausser)
+    private List<(int Von, int Bis)> Belegt(Stand? s, Sprechtag t, string lehrer, int abschnitt, int? ausser) =>
+        BelegtMitGrund(s, t, lehrer, abschnitt, ausser).Select(x => (x.Von, x.Bis)).ToList();
+
+    /// <summary>Wie <see cref="Belegt"/>, mit verständlicher Beschreibung je Eintrag (Fehlermeldungen bei Überschneidungen).</summary>
+    private List<(int Von, int Bis, string Was)> BelegtMitGrund(Stand? s, Sprechtag t, string lehrer, int abschnitt, int? ausser)
     {
-        var a = Abschnitt(t, abschnitt);
         var res = Termine(t.Id).Where(x => x.Id != ausser && x.Aktiv && x.HatZeit && x.Abschnitt == abschnitt && Ci.Equals(x.Lehrer, lehrer))
-            .Select(x => (Minuten(x.Beginn), Minuten(x.Ende))).ToList();
-        res.AddRange(Abwesenheiten(t.Id).Where(x => x.Abschnitt == abschnitt && Ci.Equals(x.Lehrer, lehrer)).Select(x => (Minuten(x.Beginn), Minuten(x.Ende))));
-        // Abwesenheiten aus dem Plan (z. B. Krankmeldung) werden übernommen: ganztägig sperrt den Abschnitt
-        if (s != null && LehrerAbwesend(s, lehrer, DateOnly.Parse(a.Datum, Inv))) res.Add((Minuten(a.Von), Minuten(a.Bis)));
+            .Select(x => (Minuten(x.Beginn), Minuten(x.Ende), $"dem Termin {x.Beginn}–{x.Ende} Uhr mit {Name(s, x.SchuelerId)}")).ToList();
+        res.AddRange(Abwesenheiten(t.Id).Where(x => x.Abschnitt == abschnitt && Ci.Equals(x.Lehrer, lehrer))
+            .Select(x => (Minuten(x.Beginn), Minuten(x.Ende), $"der Abwesenheit {x.Beginn}–{x.Ende} Uhr" + (x.Anmerkung.Length > 0 ? $" ({x.Anmerkung})" : ""))));
+        // Abwesenheiten aus der Planung (z. B. Krankmeldung, aus UntPlan übernommen oder in UntPlanWeb gemeldet) sperren ihren Zeitraum
+        res.AddRange(PlanAbwesend(s, lehrer, Abschnitt(t, abschnitt)).Select(x => (x.Von, x.Bis, "einer Abwesenheit der Lehrkraft laut Planung (z. B. Krankmeldung)")));
         return res;
     }
 
-    private static bool LehrerAbwesend(Stand s, string lehrer, DateOnly tag) =>
-        s.Paket.Absenzen.Any(x => Ci.Equals(x.Art, "lehrer") && Ci.Equals(x.Element, lehrer)
-            && DateOnly.TryParse(x.Von, Inv, out var v) && tag >= v && tag <= (DateOnly.TryParse(x.Bis, Inv, out var b) ? b : v));
+    /// <summary>
+    /// Zeiten (Minuten des Tages), in denen die Lehrkraft während des Abschnitts laut Planung abwesend ist: Absenzen aus UntPlan und in
+    /// UntPlanWeb gemeldete, noch nicht übernommene Abwesenheiten. Am ersten bzw. letzten Tag zählen die Stunden des Zeitrasters (eine
+    /// Abwesenheit bis zur letzten Stunde gilt bis zum Ende des Tages), dazwischen ganztägig. Fehlerhafte Einträge werden übergangen.
+    /// </summary>
+    public List<(int Von, int Bis)> PlanAbwesend(Stand? s, string lehrer, StAbschnitt a)
+    {
+        var res = new List<(int, int)>();
+        if (s == null || !Vollstaendig(a) || string.IsNullOrWhiteSpace(lehrer)) return res;
+        var tag = DateOnly.Parse(a.Datum, Inv);
+        var quellen = s.Paket.Absenzen.AsEnumerable();
+        if (_plan != null) quellen = quellen.Concat(_plan.WebAbsenzen);
+        foreach (var x in quellen)
+        {
+            try
+            {
+                if (x is null || !Ci.Equals(x.Art, "lehrer") || !Ci.Equals((x.Element ?? "").Trim(), lehrer)) continue;
+                if (AbsenzZeit(s, x, tag) is { } z && Ueberschneidung(z.Von, z.Bis, Minuten(a.Von), Minuten(a.Bis)))
+                    res.Add((Math.Max(z.Von, Minuten(a.Von)), Math.Min(z.Bis, Minuten(a.Bis))));
+            }
+            catch (Exception) { /* fehlerhafter Eintrag: übergehen, die übrigen gelten weiter */ }
+        }
+        // überlappende Zeiten zusammenfassen (mehrere Meldungen für denselben Tag)
+        var zusammen = new List<(int Von, int Bis)>();
+        foreach (var z in res.OrderBy(z => z.Item1))
+            if (zusammen.Count > 0 && z.Item1 <= zusammen[^1].Bis) zusammen[^1] = (zusammen[^1].Von, Math.Max(zusammen[^1].Bis, z.Item2));
+            else zusammen.Add(z);
+        return zusammen;
+    }
+
+    /// <summary>Zeitraum einer Absenz am Tag (Minuten von 0 bis 1440) bzw. null, wenn sie den Tag nicht betrifft oder unlesbar ist.</summary>
+    private static (int Von, int Bis)? AbsenzZeit(Stand s, WebAbsenz x, DateOnly tag)
+    {
+        if (!DateOnly.TryParse((x.Von ?? "").Split('T', ' ')[0], Inv, out var von)) return null;
+        var bisText = string.IsNullOrWhiteSpace(x.Bis) ? x.Von! : x.Bis;
+        if (!DateOnly.TryParse(bisText.Split('T', ' ')[0], Inv, out var bis)) bis = von;
+        if (tag < von || tag > bis) return null;
+        var raster = s.Paket.Zeitraster.Stunden.Where(z => z.Nr > 0 && Uhrzeit.IsMatch(z.Beginn ?? "") && Uhrzeit.IsMatch(z.Ende ?? "")).ToDictionary(z => z.Nr);
+        var letzte = raster.Count == 0 ? 0 : raster.Keys.Max();
+        var beginn = 0;
+        var ende = 24 * 60;
+        if (tag == von && x.StundeVon > 1 && raster.TryGetValue(x.StundeVon, out var sv)) beginn = Minuten(sv.Beginn);
+        if (tag == bis && x.StundeBis > 0 && x.StundeBis < letzte && (tag != von || x.StundeBis >= x.StundeVon) && raster.TryGetValue(x.StundeBis, out var sb))
+            ende = Minuten(sb.Ende);
+        return beginn < ende ? (beginn, ende) : null;
+    }
+
+    /// <summary>
+    /// Abwesenheiten aus der Planung auf den Sprechtag übertragen: Aktive, noch nicht begonnene Termine einer Lehrkraft, die laut Planung
+    /// abwesend ist (Krankmeldung, in UntPlan eingetragene Abwesenheit), werden abgesagt; die Familien werden benachrichtigt. Neue Buchungen
+    /// in diesem Zeitraum verhindert bereits <see cref="Belegt"/>. Mehrfach ausführbar: abgesagte Termine sind nicht mehr aktiv und werden
+    /// nicht ein zweites Mal abgesagt. Ein fehlerhafter Eintrag hält die übrigen nicht auf. Ergebnis: Anzahl der Absagen.
+    /// </summary>
+    public int PlanAbwesenheitenUebernehmen(Stand? s, Benutzer? absender = null)
+    {
+        if (s == null) return 0;
+        absender ??= Systemabsender();
+        if (absender is null) return 0;
+        var n = 0;
+        var jetzt = _uhr.Jetzt;
+        foreach (var t in Alle().Where(t => t.IstVeroeffentlicht))
+        {
+            try
+            {
+                var p = Phase(t);
+                if (p is Entwurf or Abgeschlossen) continue;
+                var cache = new Dictionary<(string, int), List<(int Von, int Bis)>>();
+                lock (_sperre)
+                    foreach (var x in Termine(t.Id).Where(x => x.Aktiv && x.HatZeit && x.Abschnitt < t.K.Abschnitte.Count))
+                    {
+                        try
+                        {
+                            var a = t.K.Abschnitte[x.Abschnitt];
+                            if (!Vollstaendig(a) || Zeitpunkt($"{a.Datum}T{x.Beginn}") is not { } start || start <= jetzt) continue;
+                            var schluessel = (x.Lehrer.ToUpperInvariant(), x.Abschnitt);
+                            if (!cache.TryGetValue(schluessel, out var zeiten)) cache[schluessel] = zeiten = PlanAbwesend(s, x.Lehrer, a);
+                            if (!zeiten.Any(z => Ueberschneidung(z.Von, z.Bis, Minuten(x.Beginn), Minuten(x.Ende)))) continue;
+                            AbsageSchreiben(s, t, absender, x, "Die Lehrkraft ist zu dieser Zeit abwesend.");
+                            n++;
+                        }
+                        catch (Exception) { /* einzelner Termin fehlerhaft: die übrigen weiter abgleichen */ }
+                    }
+            }
+            catch (Exception) { /* fehlerhafter Sprechtag: die übrigen weiter abgleichen */ }
+        }
+        return n;
+    }
 
     /// <summary>
     /// Freie Zeitblöcke der Lehrkraft im Abschnitt. Für Erziehungsberechtigte (<paramref name="schuelerId"/> gesetzt) gelten zusätzlich die
@@ -525,21 +699,27 @@ public sealed class Sprechtagdienst
         var p = Phase(t);
         if (p is not (Verwaltung or Phase1 or Phase2))
             throw new ArgumentException(p == Phase1Beendet ? "Bis zum Start der 2. Anmeldephase können keine Einladungen verschickt werden." : "In dieser Phase können keine Einladungen verschickt werden.");
-        var vorhanden = Termine(t.Id).Where(x => Ci.Equals(x.Lehrer, lehrer) && (x.Status == "einladung" || x.Aktiv)).Select(x => x.SchuelerId).ToHashSet();
-        var n = 0;
-        foreach (var id in schuelerIds.Distinct())
-        {
-            if (vorhanden.Contains(id)) continue;
+        var ids = schuelerIds.Distinct().ToList();
+        foreach (var id in ids)
             if (!Unterrichtet(s, lehrer, id)) throw new ArgumentException($"{Name(s, id)} wird von dieser Lehrkraft nicht unterrichtet.");
-            var tid = (int)_db.Einfuegen("""
-                INSERT INTO st_termine (sprechtag_id, lehrer, abschnitt, schueler_id, art, status, verpflichtend, anmerkung, erstellt_von, erstellt)
-                VALUES (@s, @l, -1, @k, 'einladung', 'einladung', @v, @m, @u, @z)
-                """, Db.P("@s", t.Id), Db.P("@l", lehrer), Db.P("@k", id), Db.P("@v", verpflichtend ? 1 : 0), Db.P("@m", (text ?? "").Trim()),
-                Db.P("@u", ich.Login), Db.P("@z", Jetzt()));
-            n++;
-            if (Rang(p) >= Rang(Phase1)) AnfrageMelden(s, t, ich, Termin(tid)!);
+        // nacheinander: ein doppelter Klick bzw. eine wiederholte Anfrage legt keine zweite Einladung an
+        lock (_sperre)
+        {
+            var vorhanden = Termine(t.Id).Where(x => Ci.Equals(x.Lehrer, lehrer) && (x.Status == "einladung" || x.Aktiv)).Select(x => x.SchuelerId).ToHashSet();
+            var n = 0;
+            foreach (var id in ids)
+            {
+                if (vorhanden.Contains(id)) continue;
+                var tid = (int)_db.Einfuegen("""
+                    INSERT INTO st_termine (sprechtag_id, lehrer, abschnitt, schueler_id, art, status, verpflichtend, anmerkung, erstellt_von, erstellt)
+                    VALUES (@s, @l, -1, @k, 'einladung', 'einladung', @v, @m, @u, @z)
+                    """, Db.P("@s", t.Id), Db.P("@l", lehrer), Db.P("@k", id), Db.P("@v", verpflichtend ? 1 : 0), Db.P("@m", (text ?? "").Trim()),
+                    Db.P("@u", ich.Login), Db.P("@z", Jetzt()));
+                n++;
+                if (Rang(p) >= Rang(Phase1)) AnfrageMelden(s, t, ich, Termin(tid)!);
+            }
+            return n;
         }
-        return n;
     }
 
     /// <summary>
@@ -556,6 +736,10 @@ public sealed class Sprechtagdienst
         var linkText = LinkPruefen(link);
         lock (_sperre)
         {
+            // gleiche Terminanfrage schon angelegt (z. B. Doppelklick auf „Speichern“): keine zweite
+            if (Termine(t.Id).FirstOrDefault(x => x.Aktiv && x.Abschnitt == abschnitt && x.Beginn == beginn && x.Ende == ende && x.SchuelerId == schuelerId
+                                                  && Ci.Equals(x.Lehrer, lehrer)) is { } gleich)
+                return gleich;
             ZeitPruefen(s, t, lehrer, abschnitt, beginn, ende, null);
             var id = (int)_db.Einfuegen("""
                 INSERT INTO st_termine (sprechtag_id, lehrer, abschnitt, beginn, ende, schueler_id, art, status, verpflichtend, link, anmerkung, erstellt_von, erstellt)
@@ -577,8 +761,11 @@ public sealed class Sprechtagdienst
         if (b < Minuten(a.Von) || e > Minuten(a.Bis)) throw new ArgumentException($"Der Termin muss im Abschnitt ({a.Von}–{a.Bis} Uhr) liegen.");
         if ((b - Minuten(a.Von)) % t.K.Dauer != 0 || (e - b) % t.K.Dauer != 0)
             throw new ArgumentException($"Termine beginnen und enden im Takt der Zeitblöcke ({t.K.Dauer} Minuten).");
-        if (Belegt(s, t, lehrer, abschnitt, ausser).Any(x => Ueberschneidung(x.Von, x.Bis, b, e)))
-            throw new ArgumentException("Die Lehrkraft hat zu dieser Zeit bereits einen Termin bzw. ist abwesend.");
+        if (BelegtMitGrund(s, t, lehrer, abschnitt, ausser).FirstOrDefault(x => Ueberschneidung(x.Von, x.Bis, b, e)) is { Was: not null } belegt)
+            throw new ArgumentException($"Der Termin {beginn}–{ende} Uhr überschneidet sich mit {belegt.Was}. "
+                + (belegt.Was.StartsWith("dem Termin", StringComparison.Ordinal)
+                    ? "Bitte wählen Sie eine freie Uhrzeit oder verschieben bzw. sagen Sie den bestehenden Termin zuerst ab."
+                    : "Bitte wählen Sie eine freie Uhrzeit oder ändern Sie zuerst die Abwesenheit."));
     }
 
     public static string LinkPruefen(string? link)
@@ -680,6 +867,10 @@ public sealed class Sprechtagdienst
     public StTermin Buchen(Stand? s, Sprechtag t, Benutzer eltern, string lehrer, int abschnitt, string beginn, int schuelerId, int? einladungId)
     {
         if (!eltern.SchuelerIds.Contains(schuelerId)) throw new UnauthorizedAccessException("Termine können nur für eigene Kinder gebucht werden.");
+        // gleiche Buchung schon gespeichert (z. B. Doppelklick auf „Termin buchen“): bestehenden Termin liefern, keinen zweiten anlegen
+        StTermin? Gleiche() => Termine(t.Id).FirstOrDefault(x => x.Status == "bestaetigt" && x.Abschnitt == abschnitt && x.Beginn == beginn
+            && x.SchuelerId == schuelerId && Ci.Equals(x.Lehrer, lehrer) && x.BenutzerId == eltern.Id && (einladungId is null || x.Id == einladungId));
+        if (Gleiche() is { } schon) return schon;
         var p = Phase(t);
         StTermin? einladung = null;
         if (einladungId is int eid)
@@ -696,6 +887,7 @@ public sealed class Sprechtagdienst
             throw new ArgumentException("Termine sind nur bei Lehrkräften des Kindes möglich.");
         lock (_sperre)
         {
+            if (Gleiche() is { } gleich) return gleich;
             if (!Frei(s, t, lehrer, abschnitt, schuelerId).Any(z => z.Von == beginn))
                 throw new ArgumentException("Diese Zeit ist nicht mehr frei bzw. nach den Buchungsregeln nicht möglich. Bitte die Ansicht aktualisieren.");
             var ende = Text(Minuten(beginn) + t.K.Dauer);
@@ -781,7 +973,8 @@ public sealed class Sprechtagdienst
     {
         var absender = Systemabsender();
         if (absender is null) return 0;
-        var n = 0;
+        // Abwesenheiten aus der Planung (Krankmeldungen, übernommene Abwesenheiten) sagen betroffene Termine ab
+        var n = PlanAbwesenheitenUebernehmen(s, absender);
         var jetzt = _uhr.Jetzt;
         foreach (var t in Alle().Where(t => t.IstVeroeffentlicht))
         {

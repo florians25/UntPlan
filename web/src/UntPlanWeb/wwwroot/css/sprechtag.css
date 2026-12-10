@@ -187,6 +187,14 @@
 .st-banner i { color: #2f5bea; font-size: 1.05rem; }
 .st-banner b { display: block; margin-bottom: 4px; font-weight: 500; font-size: .92rem; }
 .st-banner p { margin: 0; color: var(--u-text); line-height: 1.55; }
+.st-offline { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 16px; border-left: 4px solid #c0392b; background: #fdecea; color: var(--u-text); font-size: .9rem; }
+.st-offline i { color: #c0392b; }
+.st-fehlerseite { max-width: 560px; margin: 40px auto; padding: 28px 24px; text-align: center; background: #fff; border-radius: 8px; }
+.st-fehlerseite > i { font-size: 1.6rem; color: var(--u-akzent); }
+.st-fehlerseite h2 { margin: 10px 0 8px; font-size: 1.05rem; font-weight: 500; }
+.st-fehlerseite p { margin: 0 0 18px; color: var(--st-grau); line-height: 1.55; }
+.st-fehlerseite-knoepfe { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.st-knopf[aria-busy="true"] { opacity: .6; cursor: progress; }
 .st-gruppe { margin: 22px 0 10px; font-size: 1.05rem; font-weight: 500; color: var(--u-titel); }
 .st-gruppe-text { margin: -6px 0 16px; color: var(--u-text); }
 .st-tag { margin: 16px 0 10px; color: #5b6872; font-size: 1.12rem; font-weight: 500; }
