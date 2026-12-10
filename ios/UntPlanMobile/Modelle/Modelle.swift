@@ -1338,6 +1338,8 @@ struct KlassenbuchStunde: Decodable, Sendable {
     /// Eintrag des gewählten Bereichs (Block bzw. nur die Einzelstunde)
     var eintrag: Klassenbucheintrag?
     var darf: Bool
+    /// Notizen bearbeiten: auch die abwesende Lehrkraft in ihrer vertretenen bzw. entfallenen Stunde (ältere Server: wie `darf`)
+    var darfNotizen: Bool
     /// Gewählte Einzelstunde (nil = ganzer Block)
     var einzelstunde: Int?
     /// Immer der Blockeintrag – in der Einzelstunde als geerbter Inhalt (nur lesend)
@@ -1348,11 +1350,12 @@ struct KlassenbuchStunde: Decodable, Sendable {
     /// Alle Einzelstunden-Einträge des Blocks
     var einzelEintraege: [Klassenbucheintrag]
 
-    enum CodingKeys: String, CodingKey { case eintrag, darf, einzelstunde, blockEintrag, block, einzelstunden, einzelEintraege }
+    enum CodingKeys: String, CodingKey { case eintrag, darf, darfNotizen, einzelstunde, blockEintrag, block, einzelstunden, einzelEintraege }
 
     init(eintrag: Klassenbucheintrag?, darf: Bool) {
         self.eintrag = eintrag
         self.darf = darf
+        darfNotizen = darf
         einzelstunde = nil
         blockEintrag = nil
         block = nil
@@ -1364,6 +1367,7 @@ struct KlassenbuchStunde: Decodable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         eintrag = c.optional(.eintrag)
         darf = c.wahr(.darf)
+        darfNotizen = darf || c.wahr(.darfNotizen)
         einzelstunde = c.zahl(.einzelstunde)
         blockEintrag = c.optional(.blockEintrag)
         block = c.optional(.block)

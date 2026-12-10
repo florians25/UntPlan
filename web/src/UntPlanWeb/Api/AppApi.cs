@@ -474,6 +474,10 @@ public static class AppApi
             var b = Ich(c);
             var s = Paket(p);
             Klassenbucheintrag Sichtbar(Klassenbucheintrag e) => b.Kollegium ? e : e with { Notiz = "", OnlineLink = e.Online ? e.OnlineLink : "" };
+            // planmäßige Lehrkraft einer vertretenen bzw. entfallenen eigenen Stunde: der Eintrag, in dem ihre Notizen stehen (der Vertretung)
+            var notizLehrer = b.Kollegium ? kb.NotizEintragLehrer(b, s, datum, stunde, unterricht) : null;
+            if (notizLehrer is not null && kb.DarfSchreiben(b, s, datum, einzelstunde ?? stunde, unterricht)) notizLehrer = null;
+            if (notizLehrer is not null) lehrer = notizLehrer;
             // gekoppelter Unterricht (getrennte Unterrichte, gemeinsame Stunde): Einträge gelten für alle, gleich unter welchem gespeichert
             var unterrichte = kb.KoppelUnterrichte(s, datum, stunde, unterricht);
             // die nächstliegende Stunde (Blockbeginn) zuerst – bei Kopplungen mit Einzel- und Doppelstunden nicht den Eintrag einer anderen Lehrkraft
@@ -499,9 +503,12 @@ public static class AppApi
                     eintrag = einzelEintraege.Any(e => e.Stunde == k.Von && (e.Thema.Length > 0 || e.Notiz.Length > 0 || e.NotizSchueler.Length > 0 || e.Online || e.Anwesenheit != null)),
                 }).ToList()
                 : new();
+            var darf = b.Kollegium && kb.DarfSchreiben(b, s, datum, einzel ?? stunde, unterricht);
             return Results.Json(new
             {
-                eintrag, darf = b.Kollegium && kb.DarfSchreiben(b, s, datum, einzel ?? stunde, unterricht),
+                eintrag, darf,
+                // Notizen bearbeiten: auch die abwesende Lehrkraft in ihrer vertretenen bzw. entfallenen Stunde
+                darfNotizen = darf || notizLehrer is not null,
                 einzelstunde = einzel, blockEintrag, block = karte is null ? null : Klassenbuchdienst.Block(s, karte), einzelstunden, einzelEintraege,
             });
         });
@@ -512,9 +519,11 @@ public static class AppApi
             var b = Ich(c);
             if (!b.Kollegium) throw new UnauthorizedAccessException("Nur Lehrkräfte können das Klassenbuch bearbeiten.");
             if (d.OnlineLink is not null) Klassenbuchverwaltung.OnlineLinkPruefen(d.OnlineLink);   // vor dem Speichern prüfen
-            var eigener = b.LehrerKuerzel ?? d.Lehrer;
             // Einzelstunde nur bei Blöcken (sonst gilt der Eintrag ohnehin genau dieser Stunde)
             var st = Paket(p);
+            // abwesende Lehrkraft in ihrer vertretenen bzw. entfallenen Stunde: nur Notizen, im Eintrag der Vertretung
+            var eigener = (kb.DarfSchreiben(b, st, d.Datum, d.Stunde, d.Unterricht) ? null : kb.NotizEintragLehrer(b, st, d.Datum, d.Stunde, d.Unterricht))
+                          ?? b.LehrerKuerzel ?? d.Lehrer;
             var bk = kb.Blockkarte(b, st, d.Datum, d.Stunde, d.Unterricht, d.Lehrer);
             int? einzel = d.Einzelstunde is int en && bk is not null && bk.Von < bk.Bis ? en : null;
             // gekoppelter Unterricht: ein vorhandener Eintrag (mit Inhalt) eines der gekoppelten Unterrichte wird geändert – nie ein zweiter angelegt.

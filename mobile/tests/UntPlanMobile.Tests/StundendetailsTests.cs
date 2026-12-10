@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Diagnostics;
 using System.Net;
 using System.Text.Json.Nodes;
@@ -124,6 +125,39 @@ public class StundendetailsTests
         // Fremde Stunde: kein Klassenbuch zum Bearbeiten
         var fremd = await Umgebung.HolenAsync(sne, "/api/classbook?action=all&date=2026-10-14&lesson=2&class=5a&unterricht=106");
         Assert.False(fremd["canEdit"]?.GetValue<bool>() ?? false);
+    }
+
+    /// <summary>Abwesende Lehrkraft: in ihrer vertretenen Stunde Notizen eintragen und lesen, Klassenbuch bleibt bei der Vertretung.</summary>
+    [Fact]
+    public async Task Abwesende_Lehrkraft_traegt_Notizen_in_der_vertretenen_Stunde_ein()
+    {
+        await using var u = await Umgebung.StartenAsync();
+        u.WebDienste.GetRequiredService<UntPlanWeb.Dienste.Benutzerdienst>().Anlegen("wag", Umgebung.Passwort, "lehrer", "WAG", "Lehrkraft WAG");
+        var wag = await u.AngemeldetAsync("wag");
+        var woche = await Umgebung.HolenAsync(wag, "/api/mobile?action=week&date=2026-10-14&type=mine");
+        var kachel = Kacheln(woche, "2026-10-14").First(k => k["lesson"]!.GetValue<int>() == 1 && k["unterricht"] is JsonValue);
+        var schluessel = new Dictionary<string, string>
+        {
+            ["date"] = "2026-10-14", ["lesson"] = "1", ["class"] = (kachel["class"]?.GetValue<string>() is { Length: > 0 } kl ? kl : kachel["classOrig"]!.GetValue<string>()).Split(',')[0].Trim(),
+            ["unterricht"] = kachel["unterricht"]!.GetValue<int>().ToString(),
+        };
+        var lehrer = (kachel["teacher"]?.GetValue<string>() ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (lehrer.Length == 1) schluessel["teacher"] = lehrer[0];
+        string Abfrage(string aktion) => "/api/classbook?" + string.Join("&", schluessel.Append(new("action", aktion)).Select(p => $"{p.Key}={Uri.EscapeDataString(p.Value)}"));
+
+        var alles = await Umgebung.HolenAsync(wag, Abfrage("all"));
+        Assert.False(alles["canEdit"]!.GetValue<bool>());
+        Assert.True(alles["canEditNotes"]!.GetValue<bool>());
+        await Umgebung.SendenAsync(wag, "/api/classbook", Mit(schluessel, ("action", "save"), ("field", "notes_teachers"), ("value", "Arbeitsblätter liegen im Fach")));
+        await Umgebung.SendenAsync(wag, "/api/classbook", Mit(schluessel, ("action", "save"), ("field", "notes_students"), ("value", "Lektüre mitbringen")));
+        alles = await Umgebung.HolenAsync(wag, Abfrage("all"));
+        Assert.Equal("Arbeitsblätter liegen im Fach", alles["data"]!["notes_teachers"]!.GetValue<string>());
+        Assert.Equal("Lektüre mitbringen", alles["data"]!["notes_students"]!.GetValue<string>());
+        Assert.Equal("", alles["data"]!["lehrstoff"]!.GetValue<string>());
+
+        // fremde Lehrkraft: keine Notizen
+        var fis = await u.AngemeldetAsync("fis");
+        Assert.False((await Umgebung.HolenAsync(fis, Abfrage("all")))["canEditNotes"]?.GetValue<bool>() ?? false);
     }
 
     [Fact]
