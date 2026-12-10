@@ -1384,6 +1384,16 @@ public sealed class Plandienst
         return x => x.Unterricht is int u && !Karte.IstVerlegungsArt(ArtVon(x)) && (regel.Count == 0 || regel.Contains((u, x.Stunde)));
     }
 
+    /// <summary>
+    /// Fehlt die Klasse am Tag d in allen Stunden von <paramref name="von"/> bis <paramref name="bis"/> (Klassenabsenz bzw. Teilnahme an einer
+    /// Veranstaltung)? Ihr Unterricht braucht dann keine Vertretung.
+    /// </summary>
+    internal static bool KlasseAbwesend(Stand s, DateOnly d, string klasse, int von, int bis)
+    {
+        var abwesend = KlasseAbwesend(s, d);
+        return Enumerable.Range(von, Math.Max(1, bis - von + 1)).All(st => abwesend(klasse, st));
+    }
+
     /// <summary>Hat die Klasse in dieser Stunde eine Klassenabwesenheit (Absenz bzw. Teilnahme an einer Veranstaltung)?</summary>
     private static Func<string, int, bool> KlasseAbwesend(Stand s, DateOnly d)
     {

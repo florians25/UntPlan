@@ -280,6 +280,16 @@ public static class Absenzen
     public static Veranstaltung? VeranstaltungKlasse(Schuldatei d, int klasseId, DateOnly datum, int stunde) =>
         d.Veranstaltungen.FirstOrDefault(v => v.KlassenIds.Contains(klasseId) && v.Deckt(datum, stunde));
 
+    /// <summary>
+    /// Veranstaltung, wegen der die Klasse im Unterricht der Schülergruppe <paramref name="schuelergruppe"/> fehlt: die ganze Klasse (Spalte Klasse)
+    /// bzw. bei Kl-Teil genau diese Schülergruppe (Veranstaltung mit gleicher Schülergruppe). Kl-Teil ohne Schülergruppe nimmt nur einen
+    /// Teil der Klasse mit, der Unterricht findet für die übrigen statt.
+    /// </summary>
+    public static Veranstaltung? VeranstaltungKlasse(Schuldatei d, int klasseId, DateOnly datum, int stunde, string schuelergruppe) =>
+        VeranstaltungKlasse(d, klasseId, datum, stunde) ?? (string.IsNullOrWhiteSpace(schuelergruppe) ? null
+            : d.Veranstaltungen.FirstOrDefault(v => v.KlassenteilIds.Contains(klasseId) && !string.IsNullOrWhiteSpace(v.Schuelergruppe)
+                && string.Equals(v.Schuelergruppe.Trim(), schuelergruppe.Trim(), StringComparison.OrdinalIgnoreCase) && v.Deckt(datum, stunde)));
+
     public static Veranstaltung? VeranstaltungRaum(Schuldatei d, int raumId, DateOnly datum, int stunde) =>
         d.Veranstaltungen.FirstOrDefault(v => v.RaumIds.Contains(raumId) && v.Deckt(datum, stunde));
 
@@ -289,6 +299,10 @@ public static class Absenzen
 
     public static bool KlasseAbwesend(Schuldatei d, int klasseId, DateOnly datum, int stunde) =>
         Klasse(d, klasseId, datum, stunde) != null || VeranstaltungKlasse(d, klasseId, datum, stunde) != null;
+
+    /// <summary>Fehlt die Klasse im Unterricht dieser Schülergruppe (Klassenabsenz, Veranstaltung der Klasse bzw. der Schülergruppe)?</summary>
+    public static bool KlasseAbwesend(Schuldatei d, int klasseId, DateOnly datum, int stunde, string schuelergruppe) =>
+        Klasse(d, klasseId, datum, stunde) != null || VeranstaltungKlasse(d, klasseId, datum, stunde, schuelergruppe) != null;
 
     public static bool RaumGesperrt(Schuldatei d, int raumId, DateOnly datum, int stunde) =>
         Raum(d, raumId, datum, stunde) != null || VeranstaltungRaum(d, raumId, datum, stunde) != null;

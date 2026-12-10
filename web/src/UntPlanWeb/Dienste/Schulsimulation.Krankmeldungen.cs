@@ -262,9 +262,9 @@ public sealed partial class Schulsimulation
     /// Hat der Ausfall laut aktuellem Plan mindestens eine betroffene Stunde? Zwischengespeichert je Lehrkraft, Tagen und Stunden, solange sich Stand und
     /// gemeldete Abwesenheiten nicht ändern (die Welt wird täglich neu berechnet, die Pläne bleiben gleich).
     /// </summary>
-    private bool HatBetroffene(Stand s, Ausfall a)
+    private bool HatBetroffene(Stand s, Weltstand w, Ausfall a)
     {
-        var schluessel = $"{a.Lehrer}|{string.Join(",", a.Tage.Select(t => t.DayNumber))}|{(a.Art.Teil ? $"{a.StundeVon}-{a.StundeBis}" : "")}";
+        var schluessel = $"{a.Lehrer}|{string.Join(",", a.Tage.Select(t => t.DayNumber))}|{(a.Art.Teil ? $"{a.StundeVon}-{a.StundeBis}" : "")}|{w.Seed}|{w.Klassentermine}";
         lock (_hatBetroffene)
         {
             if (!ReferenceEquals(_betroffeneStand, s) || !ReferenceEquals(_betroffeneWeb, _plan.WebAbsenzen) || _hatBetroffene.Count > 20000)
@@ -275,7 +275,7 @@ public sealed partial class Schulsimulation
             }
             if (_hatBetroffene.TryGetValue(schluessel, out var ja)) return ja;
         }
-        var neu = BetroffeneStunden(s, a, a.Bis).Count > 0;
+        var neu = BetroffeneStunden(s, a, a.Bis, w).Count > 0;
         lock (_hatBetroffene) _hatBetroffene[schluessel] = neu;
         return neu;
     }
@@ -301,7 +301,7 @@ public sealed partial class Schulsimulation
         var startZeit = DateTime.TryParse(e.Start, Inv, DateTimeStyles.None, out var st) ? st.AddMinutes(1) : DateTime.MinValue;
         var basis = $"km|{a.Lehrer}|{a.Von:yyyy-MM-dd}";
         // ohne eine einzige betroffene Stunde laut aktuellem Plan (freie Tage, alles entfällt ohnehin) meldet sich niemand
-        if (!HatBetroffene(s, a)) yield break;
+        if (!HatBetroffene(s, w, a)) yield break;
         // Erste Meldung: Termine einige Tage vorher; später kommen am Morgen selbst; früher gehen im Lauf des Vormittags;
         // sonst meist am Nachmittag bzw. Abend davor, manchmal nachts bzw. früh morgens
         DateTime zeit;
@@ -502,7 +502,7 @@ public sealed partial class Schulsimulation
         var erst = dauer.Length > 0 ? $"{einleitung} {dauer}" : einleitung;
         absaetze.Add(bezug.Length > 0 ? $"{bezug} {Gross(erst)}" : erst);
         // Aufgaben bzw. Hinweis: meist ohne Klassen (die Vertretungsplanung sieht die Stunden im Plan), selten mit einem Zweck für eine Klasse
-        var betroffen = BetroffeneStunden(s, a, bis);
+        var betroffen = BetroffeneStunden(s, a, bis, w);
         var hinweis = KrankmeldungHinweis(s, a, betroffen, st, z);
         if (hinweis.Length > 0) absaetze.Add(hinweis);
         // weitere Hinweise je nach Stil und Grund (selten, damit die meisten Meldungen kurz bleiben)

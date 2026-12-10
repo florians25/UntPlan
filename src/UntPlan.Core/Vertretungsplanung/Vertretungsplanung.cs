@@ -242,25 +242,19 @@ public static class Vertretungen
                 benoetigt.Add(basis);
                 continue;
             }
-            if (r.LehrerId is int kl0 && klausuren.FirstOrDefault(k => k.LehrerIds.Contains(kl0) && r.Stunde >= k.StundeVon && r.Stunde <= Math.Max(k.StundeVon, k.StundeBis)) is { } aufsicht)
-            {
-                basis.Quelle = VertretungsQuelle.Klausur;
-                basis.KlausurId = aufsicht.Id;
-                basis.Art = bereit ? VertretungsArt.BereitschaftEntfaellt : NachZeitraster(d, r, tag);
-                basis.Text = "Klausuraufsicht";
-                benoetigt.Add(basis);
-                continue;
-            }
             // Klassen abwesend → Freisetzung (bzw. Unterricht findet als Veranstaltung statt, wenn die Lehrkraft an derselben Veranstaltung teilnimmt)
             // Kopplungszeile ohne eigene Klassen (z. B. hinzugefügte zweite Lehrkraft): es zählen die Klassen der ganzen Kopplung.
             // Fehlt nur ein Teil der Klassen der gemeinsamen Stunde (Kopplungszeilen bzw. parallel identischer Unterricht derselben Lehrkraft
             // mit gleichem Fach und Raum), findet die Stunde für die übrigen statt: keine Freisetzung, die abwesende Klasse steht in den Absenzen
+            // Veranstaltung mit Kl-Teil und Schülergruppe: Unterricht genau dieser Schülergruppe hat keine Teilnehmer mehr (die Gruppe ist unterwegs)
             var klassenDerStunde = KlassenDerStunde(r);
-            if (klassenDerStunde.Count > 0 && klassenDerStunde.All(k => Absenzen.KlasseAbwesend(d, k, datum, r.Stunde))
-                && GemeinsameStunde(r, regelJeStunde ??= regel.ToLookup(x => x.Stunde)).All(k => Absenzen.KlasseAbwesend(d, k, datum, r.Stunde)))
+            var gruppe = basis.Schuelergruppe;
+            if (klassenDerStunde.Count > 0 && klassenDerStunde.All(k => Absenzen.KlasseAbwesend(d, k, datum, r.Stunde, gruppe))
+                && GemeinsameStunde(r, regelJeStunde ??= regel.ToLookup(x => x.Stunde))
+                    .All(x => x.KlassenIds.All(k => Absenzen.KlasseAbwesend(d, k, datum, r.Stunde, VeranstaltungsLogik.Schuelergruppe(x)))))
             {
                 var abw = Absenzen.Klasse(d, klassenDerStunde[0], datum, r.Stunde);
-                var va = abw is null ? Absenzen.VeranstaltungKlasse(d, klassenDerStunde[0], datum, r.Stunde) : null;
+                var va = abw is null ? Absenzen.VeranstaltungKlasse(d, klassenDerStunde[0], datum, r.Stunde, gruppe) : null;
                 if (bereit) continue;
                 basis.Quelle = va != null ? VertretungsQuelle.Veranstaltung : VertretungsQuelle.Absenz;
                 basis.AbwesenheitId = abw?.Id;
@@ -270,6 +264,16 @@ public static class Vertretungen
                 basis.Text = abw?.Text ?? va?.Text ?? "";
                 basis.InVeranstaltung = va != null && r.LehrerId is int vl && va.NimmtTeil(vl, datum) && Absenzen.Lehrer(d, vl, datum, r.Stunde) is null;
                 basis.Art = basis.InVeranstaltung ? VertretungsArt.Entfall : VertretungsArt.Freisetzung;
+                benoetigt.Add(basis);
+                continue;
+            }
+            // Klausuraufsicht: der eigene Unterricht braucht eine Vertretung, sofern die Klassen nicht ohnehin abwesend sind (oben)
+            if (r.LehrerId is int kl0 && klausuren.FirstOrDefault(k => k.LehrerIds.Contains(kl0) && r.Stunde >= k.StundeVon && r.Stunde <= Math.Max(k.StundeVon, k.StundeBis)) is { } aufsicht)
+            {
+                basis.Quelle = VertretungsQuelle.Klausur;
+                basis.KlausurId = aufsicht.Id;
+                basis.Art = bereit ? VertretungsArt.BereitschaftEntfaellt : NachZeitraster(d, r, tag);
+                basis.Text = "Klausuraufsicht";
                 benoetigt.Add(basis);
                 continue;
             }
@@ -526,14 +530,13 @@ public static class Vertretungen
         r.KlassenIds.Count > 0 ? r.KlassenIds.ToList() : r.Unterricht.Zeilen.SelectMany(z => z.KlassenIds).Distinct().ToList();
 
     /// <summary>
-    /// Klassen der gemeinsamen Stunde einer Zeile: weitere Kopplungszeilen desselben Unterrichts bzw. parallel identischer Unterricht derselben
+    /// Zeilen der gemeinsamen Stunde einer Zeile: weitere Kopplungszeilen desselben Unterrichts bzw. parallel identischer Unterricht derselben
     /// Lehrkraft (gleiche Stunde, gleiches Fach, gleicher Raum) – wie UntPlanWeb diese Stunden zu einer Karte zusammenfasst. Die Lehrkraft ist
-    /// erst frei, wenn alle diese Klassen fehlen.
+    /// erst frei, wenn die Klassen aller dieser Zeilen fehlen.
     /// </summary>
-    private static IEnumerable<int> GemeinsameStunde(RegelStunde r, ILookup<int, RegelStunde> regelJeStunde) =>
+    private static IEnumerable<RegelStunde> GemeinsameStunde(RegelStunde r, ILookup<int, RegelStunde> regelJeStunde) =>
         regelJeStunde[r.Stunde].Where(x => !ReferenceEquals(x, r) && x.FachId == r.FachId && x.RaumId == r.RaumId
-                && (x.Unterricht.Id == r.Unterricht.Id || (x.LehrerId is int l && l == r.LehrerId)))
-            .SelectMany(x => x.KlassenIds).Distinct();
+                && (x.Unterricht.Id == r.Unterricht.Id || (x.LehrerId is int l && l == r.LehrerId)));
 
     /// <summary>Arten, die nicht als Unterricht der Klasse zählen (bleiben bei abwesender Klasse unverändert).</summary>
     private static bool KeinKlassenunterricht(VertretungsArt a) => a is VertretungsArt.Veranstaltung or VertretungsArt.Klausur or VertretungsArt.Raumbuchung

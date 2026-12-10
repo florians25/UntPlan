@@ -183,7 +183,8 @@ public sealed partial class Schulsimulation
             if (art.Id is "exkursion" or "klassenfahrt" && klasse.Length == 0) continue;
             // nur freie Tage betroffen: keine Meldung
             if (stunden.Count == 0) continue;
-            var betroffen = art.Id is "exkursion" or "klassenfahrt" ? stunden.Where(x => !x.Klassen.Split('/').Contains(klasse)).ToList() : stunden;
+            var betroffen = (art.Id is "exkursion" or "klassenfahrt" ? stunden.Where(x => !x.Klassen.Split('/').Contains(klasse)) : stunden)
+                .Where(b => !KlassenUnterwegs(s, w, b)).ToList();
             res.Add(new Anliegen(e.Lehrer, zeit, art, e.Tage, 0, 0, betroffen) { Klasse = klasse, Eingetragen = true });
         }
         return res;

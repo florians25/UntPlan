@@ -162,6 +162,9 @@ public sealed partial class Schulsimulation
                     betroffen = new();
                     break;
             }
+            // Stunden, deren Klassen ohnehin unterwegs sind (Veranstaltung, Klassenabsenz, Klassentermin), brauchen keine Vertretung
+            betroffen = betroffen.Where(b => !KlassenUnterwegs(s, w, b)).ToList();
+            if (art.Id is "raum" or "tausch" or "aufsicht" && betroffen.Count == 0) continue;
             if (art.BrauchtUnterricht && art.Id is "arzt" or "praktikum" or "konferenz" && betroffen.Count == 0) continue;
             return new Anliegen(l, zeit, art, tage, von, bis, betroffen) { Klasse = klasse, Kollege = kollege, KollegeStunde = kollegeStunde, Nummer = nummer };
         }
