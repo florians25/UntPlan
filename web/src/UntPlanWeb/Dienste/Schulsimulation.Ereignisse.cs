@@ -487,8 +487,21 @@ public sealed partial class Schulsimulation
     /// <summary>Stunde, die wegen des Ausfalls entfällt bzw. vertreten werden muss (laut Plan der Lehrkraft).</summary>
     public sealed record BetroffeneStunde(DateOnly Tag, int Von, int Bis, string Klassen, string Fach);
 
-    /// <summary>Gehaltene Unterrichtsstunden der Lehrkraft an den Ausfalltagen bis <paramref name="bis"/> (beim Arzttermin nur die betroffenen Stunden).</summary>
-    public List<BetroffeneStunde> BetroffeneStunden(Stand s, Ausfall a, DateOnly bis)
+    /// <summary>
+    /// Ist die ganze Lerngruppe der Stunde unterwegs (alle Klassen in allen Stunden abwesend: Klassenabsenz bzw. Veranstaltung aus UntPlan oder,
+    /// mit <paramref name="w"/>, ein Klassentermin außer Haus)? Für diese Stunde wird keine Vertretung gebraucht, sie gehört nicht in die Meldung.
+    /// </summary>
+    private bool KlassenUnterwegs(Stand s, Weltstand? w, BetroffeneStunde b)
+    {
+        var klassen = b.Klassen.Split('/').Where(k => k.Length > 0).ToList();
+        return klassen.Count > 0 && klassen.All(k => (w != null && KlassenterminAm(s, w, k, b.Tag) is { Abwesend: true }) || Plandienst.KlasseAbwesend(s, b.Tag, k, b.Von, b.Bis));
+    }
+
+    /// <summary>
+    /// Gehaltene Unterrichtsstunden der Lehrkraft an den Ausfalltagen bis <paramref name="bis"/> (beim Arzttermin nur die betroffenen Stunden).
+    /// Stunden, deren Klassen alle unterwegs sind (Veranstaltung, Klassenabsenz, mit <paramref name="w"/> auch Klassentermine), zählen nicht.
+    /// </summary>
+    public List<BetroffeneStunde> BetroffeneStunden(Stand s, Ausfall a, DateOnly bis, Weltstand? w = null)
     {
         var res = new List<BetroffeneStunde>();
         foreach (var d in a.Tage.Where(t => t <= bis))
@@ -501,6 +514,7 @@ public sealed partial class Schulsimulation
                          .DistinctBy(k => (k.Unterricht, k.Von)).OrderBy(k => k.Von))
                 res.Add(new(d, k.Von, k.Bis, string.Join("/", k.Klassen.Select(x => x.K)), k.Fach));
         }
+        res.RemoveAll(b => KlassenUnterwegs(s, w, b));
         return res;
     }
 
