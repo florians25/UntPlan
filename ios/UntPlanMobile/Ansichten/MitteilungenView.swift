@@ -158,22 +158,23 @@ struct MitteilungenView: View {
                         Glasrund {
                             // Hell (Vorlage): Symbol 29,5 pt, Mitte 38 pt vom Rand
                             KontoSymbol(groesse: hell ? 29.5 : 26, farbe: Self.kontoFarbe)
-                                .offset(x: hell ? -1.2 : 0, y: hell ? -0.33 : 0)
+                                .offset(x: hell ? -1.7 : 0, y: hell ? -0.33 : 0)
                         }
                     }
                     Spacer(minLength: 8)
                     neuKnopf
                 }
             }
+            // Hell (Vorlage): Suchfeld 0,33 pt und Reiter 0,67 pt höher, die Karte bleibt bei 234 pt
             suchfeld
-                .padding(.top, 10.3)
+                .padding(.top, hell ? 9.97 : 10.3)
             ordnerReiter
                 .padding(.leading, 32 - rand)
-                .padding(.top, 24.5)
+                .padding(.top, hell ? 24.17 : 24.5)
         }
         .padding(.horizontal, rand)
         .padding(.top, 0)
-        .padding(.bottom, 24)
+        .padding(.bottom, hell ? 24.67 : 24)
         .background(hell ? Color.clear : Farben.leiste)
         .overlay(alignment: .bottom) {
             Ladebalken(aktiv: laedt || !geladen)
@@ -184,7 +185,7 @@ struct MitteilungenView: View {
     private var suchfeld: some View {
         GlasSuchfeld(text: $suche, platzhalter: "Inhalt oder Person suchen", lupenFarbe: Self.lupenFarbe,
                      platzhalterFarbe: Self.platzhalterListe, schrift: hell ? 17.4 : 17,
-                     lupeLinks: hell ? 13.33 : 14, lupeAbstand: hell ? 8.3 : 9.3)
+                     lupeLinks: hell ? 13.33 : 14, lupeAbstand: hell ? 8.3 : 9.3, lupeHoehe: hell ? -0.33 : 0)
     }
 
     /// „Neu“: Menü „An wen soll die Mitteilung gesendet werden?“ – Kolleg*innen bzw. Individuell. Schüler*innen und
@@ -542,13 +543,13 @@ struct Kartenstueck: View {
     let oben: Bool
     let unten: Bool
     var farbe: Color = Farben.flaeche
-    /// Hell (Vorlage): weicher Schatten nach unten (Schwarz 11,5 %, Unschärfe 6,6 pt, 9 pt versetzt), dunkel keiner
+    /// Hell (Vorlage): weicher Schatten nach unten (Schwarz 11,5 %, Unschärfe 3,7 pt, 8,3 pt versetzt), dunkel keiner
     var schatten: Bool = true
     @Environment(\.colorScheme) private var schema
 
     var body: some View {
         form
-            .shadow(color: .black.opacity(schatten && schema == .light ? 0.115 : 0), radius: 6.6, y: 9)
+            .shadow(color: .black.opacity(schatten && schema == .light ? 0.115 : 0), radius: 3.7, y: 8.3)
     }
 
     private var form: some View {
@@ -1046,6 +1047,7 @@ struct GlasSuchfeld: View {
     var schrift: CGFloat = 17
     var lupeLinks: CGFloat = 14
     var lupeAbstand: CGFloat = 9.3
+    var lupeHoehe: CGFloat = 0
     @FocusState private var fokus: Bool
 
     var body: some View {
@@ -1054,6 +1056,7 @@ struct GlasSuchfeld: View {
             Tablersymbol(name: "TablerSuche")
                 .foregroundStyle(lupenFarbe)
                 .frame(width: 18)
+                .offset(y: lupeHoehe)
                 .padding(.trailing, lupeAbstand)
                 .accessibilityHidden(true)
             TextField("", text: $text, prompt: Text(platzhalter).foregroundStyle(platzhalterFarbe))
