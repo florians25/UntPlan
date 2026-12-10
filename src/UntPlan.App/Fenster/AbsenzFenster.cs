@@ -140,6 +140,7 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
         ts.Items.Add(rollup);
         var kalender = Knopf("Schuljahreskalender: Absenzen", "l_kalender", () =>
         {
+            EntwurfSofortUebernehmen();
             if (_g.CurrentRow?.Tag is Abwesenheit a) AbsenzKalenderDialog.Zeigen(this, Typ, a.ElementId);
             else Ui.Info("Bitte zuerst eine Absenz bzw. ein Element in der Liste wählen.");
         });
@@ -219,7 +220,15 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
         _g.CellBeginEdit += (_, e) => { if (e.RowIndex >= 0 && _g.Rows[e.RowIndex].Tag is Veranstaltung) e.Cancel = true; };
         // nach dem Verlassen der Eingabezeile direkt in einer anderen Zelle weitergeschrieben: Einsortieren nach dieser Eingabe nachholen
         _g.CellEndEdit += (_, _) => { if (_neuSortieren && _entwurf is null) NachZellwechsel(NachholenNachZeilenwechsel); };
+        // Verarbeitung der Eingabezeile erst beim Verlassen der Zeile (bzw. der Tabelle, des Fensters oder des Programms): bis dahin
+        // bleibt sie ein Entwurf, damit z. B. ab St./bis St. ergänzt werden können, ohne dass zwischenzeitlich für den ganzen Tag
+        // Vertretungen entstehen und beim Eingrenzen wieder entfernt werden
         _g.RowValidated += (_, e) => { if (e.RowIndex == _entwurfZeile) EntwurfUebernehmen(); };
+        // Fokus verlässt die Tabelle (z. B. Datumsfeld, Reiter): Entwurf übernehmen, sobald der Fokuswechsel abgeschlossen ist
+        _g.Leave += (_, _) =>
+        {
+            if (_entwurf != null) NachZellwechsel(() => { if (_entwurf != null && !_g.ContainsFocus) EntwurfSofortUebernehmen(); });
+        };
         // Entwurf nicht verlieren: beim Verlassen des Fensters und beim Schließen sofort (nicht verzögert) speichern
         if (AppZustand.Haupt != null)
         {
@@ -230,10 +239,11 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
                 EntwurfSofortUebernehmen();
                 if (FesteFreigeben()) Neuaufbau();
             }
-            // Wechsel in ein anderes Programm (nicht bei Rückfragen bzw. Dialogen dieses Programms): ebenfalls einsortieren
+            // Wechsel in ein anderes Programm (nicht bei Rückfragen bzw. Dialogen dieses Programms): Entwurf speichern und einsortieren
             void Deaktiviert(object? o, EventArgs e) => NachZellwechsel(() =>
             {
                 if (IsDisposed || Form.ActiveForm != null || ProgrammImVordergrund()) return;
+                EntwurfSofortUebernehmen();
                 if (FesteFreigeben()) Neuaufbau();
             });
             AppZustand.Haupt.MdiChildActivate += Gewechselt;
@@ -944,9 +954,10 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
         EntwurfAnzeigen(zeile, a);
         // Meldungen erst nach dem Übernehmen in den Entwurf zeigen – als Hinweis unter der Zelle, ohne Meldungsfenster
         if (meldung != null) Ui.EingabeHinweis(_g, meldung);
-        // wie im Vorbild (Kap. 3.2/5.2): Element wählen und mit Tab bzw. Enter bestätigen setzt es sofort absent (ganzer Tag,
-        // AbsNr wird vergeben) – jede weitere bestätigte Eingabe (Stunden, Bis, Grund, Text) wird ebenfalls gleich gespeichert
-        if (a.ElementId != 0 && _entwurf == a) EntwurfUebernehmen();
+        // Die Eingabe wird hier nur in den Entwurf übernommen. Verarbeitet (gespeichert, Vertretungen erzeugt) wird die Absenz erst,
+        // wenn die Zeile verlassen wird, die Tabelle den Fokus verliert, ein anderes Fenster bzw. Programm aktiviert wird oder mit
+        // Strg+Enter. So lassen sich nach dem Element noch ab St./bis St., Bis, Grund und Text eintragen, ohne dass vorübergehend für
+        // den ganzen Tag Vertretungen entstehen und beim Eingrenzen bereits geplante Daten verloren gehen. Esc verwirft den Entwurf.
     }
 
     /// <summary>
@@ -1042,15 +1053,20 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
         _laedt = false;
     }
 
-    /// <summary>Zeile verlassen: Entwurf speichern (neue Absenz nur mit gewähltem Element). Verzögert, damit die Tabelle ihren Zeilenwechsel beendet.</summary>
+    /// <summary>
+    /// Zeile verlassen: Entwurf verarbeiten (neue Absenz nur mit gewähltem Element). Verzögert, damit die Tabelle ihren Zeilenwechsel beendet.
+    /// </summary>
     private void EntwurfUebernehmen() => EntwurfAbschliessen(false);
 
-    /// <summary>Entwurf sofort speichern (Reiter-/Datumswechsel, Fenster verlassen oder schließen).</summary>
+    /// <summary>Entwurf sofort verarbeiten (Strg+Enter, Reiter-/Datumswechsel, Fenster bzw. Programm verlassen, schließen, Datei speichern).</summary>
     private void EntwurfSofortUebernehmen()
     {
         if (_g.IsCurrentCellInEditMode) _g.EndEdit();
         EntwurfAbschliessen(true);
     }
+
+    /// <summary>Offene Eingabe der Zeile verarbeiten (vor dem Speichern der Datei), damit sie in der gespeicherten Datei enthalten ist.</summary>
+    internal void EingabeAbschliessen() => EntwurfSofortUebernehmen();
 
     private void EntwurfAbschliessen(bool sofort)
     {
@@ -1078,6 +1094,13 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
             if (sofort || !IsHandleCreated) Neuaufbau(); else NachZellwechsel(Neuaufbau);
             return;
         }
+        // die bearbeitete Absenz wurde inzwischen an anderer Stelle gelöscht (z. B. Rückgängig): Eingabe nicht als Änderung speichern
+        if (alt != null && !D.Abwesenheiten.Any(x => x.Id == alt.Id))
+        {
+            Ui.Statushinweis("Die bearbeitete Absenz ist nicht mehr vorhanden. Die Eingabe wurde verworfen.");
+            if (sofort || !IsHandleCreated) Neuaufbau(); else NachZellwechsel(Neuaufbau);
+            return;
+        }
         var text = alt is null ? "Absenz eingeben" : "Absenz geändert";
         var zeile = _entwurfZeileVorher;
         void Ausfuehren()
@@ -1089,7 +1112,8 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
             _eingabeSpeichern = (zeile, inZeile, alt?.Id);
             try { gespeichert = Speichern(new[] { a }, alt is null ? Array.Empty<Abwesenheit>() : new[] { alt }, text); }
             finally { _eingabeSpeichern = null; }
-            if (gespeichert && _letzteGespeicherte is { } neuGespeichert)
+            // Esc nimmt die verarbeitete Eingabe nur zurück, solange die Zeile noch aktuell ist (Strg+Enter, Fenster- bzw. Programmwechsel)
+            if (gespeichert && inZeile && _letzteGespeicherte is { } neuGespeichert)
             {
                 var stand = weiter ?? new Zeilenstand();
                 foreach (var ersetzt in _letzteErsetzte)
@@ -1245,7 +1269,7 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
         cm.Items.Add(new ToolStripMenuItem("Neue Absenz…", Symbole.Get("neu", 16), (_, _) => Neu()) { ShortcutKeyDisplayString = "Einfg" });
         cm.Items.Add(new ToolStripMenuItem("Absenz bearbeiten…", null, (_, _) => Bearbeiten()) { Enabled = absenz != null });
         cm.Items.Add(new ToolStripMenuItem("Absenz löschen…", Symbole.Get("l_loeschen", 16), (_, _) => Loeschen()) { Enabled = Markierte().Count > 0, ShortcutKeyDisplayString = "Entf" });
-        cm.Items.Add(new ToolStripMenuItem("Schuljahreskalender der Absenzen", null, (_, _) => { if (absenz != null) AbsenzKalenderDialog.Zeigen(this, Typ, absenz.ElementId); }) { Enabled = absenz != null });
+        cm.Items.Add(new ToolStripMenuItem("Schuljahreskalender der Absenzen", null, (_, _) => { EntwurfSofortUebernehmen(); if (absenz != null) AbsenzKalenderDialog.Zeigen(this, Typ, absenz.ElementId); }) { Enabled = absenz != null });
         var doc = AppZustand.Doc;
         cm.Items.Add(new ToolStripMenuItem(doc.KannRueckgaengig ? $"Rückgängig: {doc.RueckgaengigText}" : "Rückgängig", null, (_, _) => Ui.Rueckgaengig()) { Enabled = doc.KannRueckgaengig, ShortcutKeyDisplayString = "Strg+Z" });
         cm.Items.Add(new ToolStripSeparator());
@@ -1518,6 +1542,8 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
 
     private void Loeschen()
     {
+        // noch nicht verarbeitete neue Absenz in der aktuellen Zeile: den Entwurf verwerfen, statt sie anzulegen und gleich zu löschen
+        if (_entwurf != null && _entwurfAlt is null && _g.CurrentCell?.RowIndex == _entwurfZeile) { EntwurfVerwerfen(); return; }
         EntwurfSofortUebernehmen();
         var liste = Markierte();
         // Maßnahmen der Absenz (Vertretungen, Entfälle, Verlegungen) werden rückgängig gemacht: in der Rückfrage auflisten
@@ -1556,7 +1582,7 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
 
     /// <summary>
     /// Selbsttest: in der leeren Eingabezeile (bzw. der Zeile einer Absenz) einen Wert eintippen und mit Tab/Enter bestätigen; mit
-    /// <paramref name="zeileVerlassen"/> wird die Zeile danach verlassen (Absenz gespeichert).
+    /// <paramref name="zeileVerlassen"/> wird die Zeile danach verlassen (erst dann wird die Absenz verarbeitet).
     /// </summary>
     internal void SelbsttestEingeben(string spalte, string wert, int? absenzId = null, bool zeileVerlassen = true)
     {
@@ -1566,7 +1592,32 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
         _g.CurrentCell = r.Cells[spalte];
         r.Cells[spalte].Value = wert;
         ZelleGeaendert(_g, new DataGridViewCellEventArgs(r.Cells[spalte].ColumnIndex, r.Index));
-        if (zeileVerlassen) EntwurfSofortUebernehmen();
+        if (zeileVerlassen) SelbsttestZeileVerlassen();
+    }
+
+    /// <summary>Selbsttest: ist eine Eingabezeile noch nicht verarbeitet (Entwurf)?</summary>
+    internal bool SelbsttestEntwurfOffen => _entwurf != null;
+
+    /// <summary>
+    /// Selbsttest: die bearbeitete Zeile wie der Benutzer verlassen (aktuelle Zelle in eine andere Zeile derselben Spalte); erst dann
+    /// wird der Entwurf verarbeitet. Gibt es keine andere Zeile, wird er wie mit Strg+Enter übernommen. Danach kurz warten (die
+    /// Übernahme läuft nach dem Zeilenwechsel).
+    /// </summary>
+    internal void SelbsttestZeileVerlassen()
+    {
+        if (_g.IsCurrentCellInEditMode) _g.EndEdit();
+        var zeile = _entwurf != null ? _entwurfZeile : _g.CurrentCell?.RowIndex ?? -1;
+        var spalte = _g.CurrentCell?.ColumnIndex ?? _g.Columns["E"]!.Index;
+        var ziel = _g.Rows.Cast<DataGridViewRow>().Where(x => x.Index != zeile && x.Visible && !x.IsNewRow)
+            .OrderBy(x => Math.Abs(x.Index - zeile)).FirstOrDefault();
+        if (ziel != null && zeile >= 0)
+        {
+            _g.Focus();
+            _g.ClearSelection();
+            _g.CurrentCell = ziel.Cells[spalte];
+        }
+        // kein Zeilenwechsel möglich bzw. die Tabelle hat ihn nicht gemeldet: wie Strg+Enter übernehmen
+        if (_entwurf != null) EntwurfSofortUebernehmen();
     }
 
     private DataGridViewRow SelbsttestZeile(int? absenzId) =>
