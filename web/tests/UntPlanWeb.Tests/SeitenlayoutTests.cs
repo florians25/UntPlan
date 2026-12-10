@@ -305,6 +305,8 @@ public class SeitenlayoutTests
         Assert.Contains("localStorage.setItem('untplan:planeinstellungen'", plan);
         var css = Datei("css", "app.css");
         Assert.Contains(".tt.ohne-abwesenheiten .tt-abw { display: none; }", css);
+        // ausgeschaltet verschwindet nur die Fläche, die Stunden (auch die der abwesenden Lehrkraft) bleiben sichtbar
+        Assert.DoesNotContain(".tt.ohne-abwesenheiten .std", css);
         var regel = css.Split('\n').First(z => z.StartsWith(".tt-abw {", StringComparison.Ordinal));
         Assert.Contains("z-index: 3", regel);
         Assert.Contains("pointer-events: none", regel);
