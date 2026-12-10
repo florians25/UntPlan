@@ -30,6 +30,8 @@ public sealed class RaumZuordnenVertretungDialog : Dialog
     private readonly CheckBox _lang = new() { Text = "Langname anzeigen", Left = 622, Top = 12, AutoSize = true };
     private readonly CheckBox _resize = new() { Text = "Auto-resize beim Öffnen dieses\nFensters deaktivieren", Left = 622, Top = 31, Width = 210, Height = 32 };
     private readonly CheckBox _zusatz = new() { Text = "Zusätzlichen Raum zuordnen", Left = 390, Top = 92, AutoSize = true };
+    // wie im Vertretungsvorschlag: belegte Räume standardmäßig ausgeblendet, über den Haken einblendbar
+    private readonly CheckBox _besetzt = new() { Text = "Auch besetzte Räume anzeigen", Left = 390, Top = 110, AutoSize = true };
     private readonly RaumListe _raeume = new("raumzuordnen") { Left = 389, Top = 146, Width = 436, Height = 244, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom };
     private bool _laedt;
 
@@ -118,7 +120,7 @@ public sealed class RaumZuordnenVertretungDialog : Dialog
             _links.Columns[_links.Columns.Add(n, k)].Width = w;
         foreach (var (n, w) in new[] { ("Rm", 36), ("Kap", 29), ("AR", 57), ("SR", 51), ("B", 44), ("RG", 70), ("Ga", 33), ("St", 45), ("KD", 49) })
             if (_raeume.Raster.Columns[n] is { } rc) rc.Width = w;
-        Controls.AddRange(new Control[] { _info, _details, _links, pfeil, loeschen, anwenden, _lang, _resize, _zusatz, _raeume });
+        Controls.AddRange(new Control[] { _info, _details, _links, pfeil, loeschen, anwenden, _lang, _resize, _zusatz, _besetzt, _raeume });
 
         _resize.Checked = AppZustand.Einstellungen.RaumDialogAutoResizeAus;
         if (_resize.Checked && AppZustand.Einstellungen.RaumDialogGroesse is { Width: > 0 } gr) ClientSize = gr;
@@ -129,6 +131,7 @@ public sealed class RaumZuordnenVertretungDialog : Dialog
         _stundeRb.CheckedChanged += (_, _) => { if (_stundeRb.Checked) { Info(); Rechts(); } };
         _blockRb.CheckedChanged += (_, _) => { if (_blockRb.Checked) { Info(); Rechts(); } };
         _lang.CheckedChanged += (_, _) => { _raeume.Langname = _lang.Checked; Alles(); };
+        _besetzt.CheckedChanged += (_, _) => Rechts();
         _raeume.Gewaehlt += _ => Zuordnen();
         pfeil.Click += (_, _) => Zuordnen();
         Ok.Click += (_, _) => Zuordnen();
@@ -215,7 +218,7 @@ public sealed class RaumZuordnenVertretungDialog : Dialog
     {
         if (AktuellesZiel is not { } z) return;
         var (ursprung, klassen) = Basis(z);
-        _raeume.Setzen(Raumvertretungen.MoeglicheRaeume(D, _datum, Stunden(z), e => Gehoert(e, z), klassen, ursprung, true));
+        _raeume.Setzen(Raumvertretungen.MoeglicheRaeume(D, _datum, Stunden(z), e => Gehoert(e, z), klassen, ursprung, _besetzt.Checked));
     }
 
     private void Ausfuehren(string text, Ziel z, int? raum, bool zusatz, RaumKollisionsLoesung loesung, List<int> stunden)
