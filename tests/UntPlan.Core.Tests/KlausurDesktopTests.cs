@@ -7,7 +7,7 @@ using Xunit;
 namespace UntPlan.Core.Tests;
 
 /// <summary>
-/// Prüfungen aus UntPlanWeb in der Vertretungsplanung: gekoppelte Zeilen bleiben in der Prüfung, Raumabsenzen und Veranstaltungen im
+/// Prüfungen aus UntPlanWeb in der Vertretungsplanung: gekoppelte Zeilen anderer Lehrkräfte bleiben regulär, Raumabsenzen und Veranstaltungen im
 /// Klausurraum ergeben eine offene Raumvertretung, abwesende Aufsichten bzw. Vertretungen machen die Aufsicht wieder offen, und eine
 /// Raumänderung am Desktop ersetzt den Raum aus UntPlanWeb für die ganze Prüfung.
 /// </summary>
@@ -76,25 +76,24 @@ public class KlausurDesktopTests
     }
 
     [Fact]
-    public void Lehrkraft_der_gekoppelten_Zeile_bleibt_in_der_Pruefung()
+    public void Zeile_einer_anderen_Lehrkraft_in_der_Kopplung_bleibt_regulaer()
     {
         var s = new Schule(kopplung: true);
         var k = s.Pruefung(s.B, s.K2, s.R1);
-        // die Prüfung gilt für die ganze Kopplung; die Lehrkraft der zweiten Zeile ist nicht frei, sondern bei ihrer Klasse in der Prüfung
-        Assert.Equal(new[] { s.K1.Id, s.K2.Id }.Order(), k.KlassenIds.Order());
+        // die Prüfung gilt nur für den Teil der Aufsicht: die Klasse der anderen Zeile kommt nicht hinzu
+        Assert.Equal(new[] { s.K2.Id }, k.KlassenIds);
         var zeilen = s.Zeilen(k);
         Assert.Contains(zeilen, v => v.VertreterId == s.B.Id);
-        var a = Assert.Single(zeilen, v => v.VertreterId == s.A.Id);
-        Assert.Equal(s.U.Id, a.UnterrichtId);
-        Assert.Equal(s.A.Id, a.LehrerId);
+        // die Zeile der anderen Lehrkraft findet regulär statt (eigener Block neben der Prüfung): weder zweite Aufsicht noch Entfall
+        Assert.DoesNotContain(zeilen, v => v.VertreterId == s.A.Id || v.LehrerId == s.A.Id);
         Assert.DoesNotContain(s.D.Vertretungen, v => v.Datum == s.Tag && v.UnterrichtId == s.U.Id && v.IstEntfall);
-        // im Paket: die Stunde der zweiten Zeile ist Prüfung (wie im Klassenplan), kein bloßer Entfall
         var p = UntPlanWebExport.PaketErstellen(s.D, s.Tag, new WebExportOptionen { TageZurueck = 0, TageVoraus = 1 });
         var tag = p.Tage.Single(t => t.Datum == s.Tag.ToString("yyyy-MM-dd"));
-        Assert.Contains(tag.Stunden, x => x.Stunde == 3 && x.Unterricht is null && x.Klausur == k.Id && x.Lehrer.SequenceEqual(new[] { "AA" }));
-        // abwesend: die Zeile entfällt wie bisher (die Prüfung findet mit der Aufsicht statt)
+        Assert.DoesNotContain(tag.Stunden, x => x.Stunde == 3 && x.Klausur == k.Id && x.Lehrer.Contains("AA"));
+        // abwesend: die Zeile der anderen Lehrkraft wird wie jeder Unterricht vertreten (offen), die Prüfung bleibt bei der Aufsicht
         s.Abwesend(s.A);
-        Assert.DoesNotContain(s.Zeilen(k), v => v.LehrerId == s.A.Id && v.UnterrichtId.HasValue && v.VertreterId is null);
+        Assert.DoesNotContain(s.Zeilen(k), v => v.LehrerId == s.A.Id);
+        Assert.Contains(s.D.Vertretungen, v => v.Datum == s.Tag && v.UnterrichtId == s.U.Id && v.LehrerId == s.A.Id && v.KlausurId is null);
     }
 
     [Theory]

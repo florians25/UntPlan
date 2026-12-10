@@ -664,13 +664,6 @@ public sealed class Plandienst
                 Elementtyp.Raum => Enthaelt(r.Raeume, kurz) || (v != null && ((v.VertrVon.Trim().Length == 0 && RaumListe(v.Raum).Contains(kurz, Ci)) || (r.Raeume.Count == 0 && r.Status != "entfall" && RaumListe(v.NeuerRaum).Contains(kurz, Ci)))),
                 _ => false,
             };
-            // vorgemerkte Prüfung in einer Kopplung: gilt auch im Plan der Lehrkräfte der übrigen Zeilen (sie bleiben bei ihren Klassen in der
-            // Prüfung, wie nach der Übernahme in UntPlan) – nur Unterricht, in dem eine Aufsicht der Prüfung eine Zeile hat
-            if (!betrifft && typ == Elementtyp.Lehrer && r.Status == "vorgemerkt" && r.Art == "Klausur" && r.Lehrer.Count > 0
-                && roh.Any(x => x.Stunde == r.Stunde && x.Unterricht is int xu && x.Status is not ("entfall" or "vorgemerkt") && Enthaelt(x.Lehrer, kurz)
-                    && x.Klassen.Any(c => Enthaelt(r.Klassen, c))
-                    && roh.Any(y => y.Unterricht == xu && y.Stunde == r.Stunde && y.Status != "vorgemerkt" && y.Lehrer.Any(l => Enthaelt(r.Lehrer, l)))))
-                betrifft = true;
             // vorgemerkte Raumänderung eines Unterrichts: wird unten auf die Stunde gelegt, falls diese im Plan steht
             if (!betrifft && !(r.Status == "vorgemerkt" && r.Unterricht.HasValue && r.Art != "Klausur")) continue;
             var k = KarteBauen(s, d, typ, kurz, r, v, zeiten);
@@ -765,9 +758,10 @@ public sealed class Plandienst
                         && x.Status is not ("entfall" or "abwesend" or "klausur") && x.Klassen.Any(w => Enthaelt(r.Klassen, w.K)));
                     i = einzel.FindIndex(x => ReferenceEquals(x, pk));
                 }
-                // Kopplung: die übrigen Zeilen desselben Unterrichts zur selben Zeit gehören zur Prüfung (keine davon „abgegeben“)
+                // Kopplung: die übrigen Zeilen desselben Unterrichts zur selben Zeit gehören zur Prüfung (keine davon „abgegeben“) – außer Zeilen
+                // anderer Lehrkräfte, wenn eine Aufsicht im Unterricht eine Zeile hat: sie bleiben eigene Blöcke neben der Prüfung
                 for (var j = 0; j < einzel.Count; j++)
-                    if (j != i && einzel[j].Unterricht == ziel.Unterricht && einzel[j].Von == ziel.Von && einzel[j].Status != "klausur")
+                    if (j != i && einzel[j].Unterricht == ziel.Unterricht && einzel[j].Von == ziel.Von && einzel[j].Status != "klausur" && KarteZurPruefung(einzel[j], r.Lehrer, roh))
                         einzel[j] = einzel[j] with { Status = "klausur", Art = "Klausur", Vormerkung = true, PruefungBeschreibung = r.Beschreibung, Text = r.Text,
                             Raeume = r.Raeume.Count == 0 ? einzel[j].Raeume : kr, Lehrer = Lehrer(einzel[j]) };
                 continue;
@@ -782,6 +776,17 @@ public sealed class Plandienst
         // Lehrerplan: Unterricht, der wegen einer vorgemerkten Prüfung einer anderen Lehrkraft entfällt (wie nach der Übernahme in UntPlan)
         if (typ == Elementtyp.Lehrer) VorgemerktEntfall(einzel, roh, kurz);
         einzel = PruefungenZusammenfuehren(einzel, loeschungen, typ, kurz, roh);
+        // Lehrerplan: Zeilen von Kolleg*innen derselben Kopplung (nur für die gemeinsame Karte im Plan) stehen hier nicht mehr, wenn die
+        // Lehrkraft selbst bzw. die Kollegin zu dieser Zeit in einer Prüfung ist – Prüfung und übriger Unterricht sind getrennte Blöcke
+        if (typ == Elementtyp.Lehrer)
+        {
+            bool InPruefung(string l, int von, int bis) => roh.Any(p => p.Unterricht is null && p.Stunde >= von && p.Stunde <= bis && p.Status != "entfall" && p.Art != "KlausurLoeschen"
+                && (p.Klausur.HasValue || Ci.Equals(p.Art, "Klausur") || (p.Vertretung is int pv && s.Vertretungen.TryGetValue(pv, out var pw) && IstKlausur(pw.Art)))
+                && Enthaelt(p.Lehrer, l));
+            einzel.RemoveAll(x => x.Unterricht.HasValue && x.Status != "klausur" && !x.Lehrer.Any(w => Ci.Equals(w.K, kurz) || Ci.Equals(w.Alt, kurz))
+                && (einzel.Any(p => p.Status == "klausur" && p.Unterricht == x.Unterricht && p.Von <= x.Bis && p.Bis >= x.Von && p.Lehrer.Any(w => Ci.Equals(w.K, kurz)))
+                    || x.Lehrer.Any(w => w.K.Length > 0 && InPruefung(w.K, x.Von, x.Bis))));
+        }
         einzel = PruefungenBenennen(s, d, einzel, roh);
         // Raumplan: Stunden, die aus diesem Raum genommen wurden (Raumänderung bzw. Raumbuchung weg, Prüfung in einem anderen Raum),
         // erscheinen hier gar nicht mehr – weder als Entfall noch als „findet woanders statt“
@@ -1103,11 +1108,39 @@ public sealed class Plandienst
                 .Select(z => z.Unterricht!.Value).ToHashSet();
             if (u.Count == 0 && kandidaten.Where(z => z.Status != "entfall").Select(z => z.Unterricht).Distinct().Count() == 1)
                 u.Add(kandidaten.First(z => z.Status != "entfall").Unterricht!.Value);
-            var klassen = x.Klassen.Concat(roh.Where(z => z.Stunde == x.Stunde && z.Unterricht is int zu && u.Contains(zu)).SelectMany(z => z.Klassen))
+            // Zeilen anderer Lehrkräfte (nicht Aufsicht) in einem Unterricht, in dem eine Aufsicht unterrichtet, gehören nicht zur Prüfung
+            var aufsicht = x.Lehrer.Concat(x.LehrerAlt ?? Array.Empty<string>()).Where(l => l.Length > 0).ToList();
+            var klassen = x.Klassen.Concat(roh.Where(z => z.Stunde == x.Stunde && z.Unterricht is int zu && u.Contains(zu)
+                    && ((z.Klausur.HasValue && z.Klausur == x.Klausur) || (z.Status == "entfall" && z.Text.TrimStart().StartsWith("Klausur ", StringComparison.OrdinalIgnoreCase))
+                        || ZeileZurPruefung(z, aufsicht, roh))).SelectMany(z => z.Klassen))
                 .Where(k => k.Length > 0).Distinct(Ci).ToList();
             res.Add(klassen.Count > x.Klassen.Count ? x with { Klassen = klassen } : x);
         }
         return res;
+    }
+
+    /// <summary>
+    /// Gehört eine Zeile eines Unterrichts zur Prüfung mit diesen Aufsichten? Ja, wenn sie keine Lehrkraft hat, eine Aufsicht ihre Lehrkraft ist
+    /// (auch als abgegebene bzw. vertretene Lehrkraft) oder keine Aufsicht in diesem Unterricht zur selben Zeit eine Zeile hat (die Prüfung
+    /// ersetzt dann den Unterricht der Klasse). Eine Zeile einer anderen Lehrkraft in einer Kopplung, in der eine Aufsicht unterrichtet, bleibt
+    /// dagegen ein eigener Block neben der Prüfung.
+    /// </summary>
+    internal static bool ZeileZurPruefung(Rohstunde z, IReadOnlyCollection<string> aufsicht, IReadOnlyList<Rohstunde> roh)
+    {
+        if (aufsicht.Count == 0 || z.Unterricht is null) return true;
+        bool Von(Rohstunde x) => x.Lehrer.Concat(x.LehrerAlt ?? Array.Empty<string>()).Any(l => aufsicht.Contains(l, Ci));
+        if (!z.Lehrer.Concat(z.LehrerAlt ?? Array.Empty<string>()).Any(l => l.Length > 0 && !IstPlatzhalter(l)) || Von(z)) return true;
+        return !roh.Any(y => y.Unterricht == z.Unterricht && y.Stunde == z.Stunde && y.Status != "vorgemerkt" && Von(y));
+    }
+
+    /// <summary>Wie <see cref="ZeileZurPruefung(Rohstunde, IReadOnlyCollection{string}, IReadOnlyList{Rohstunde})"/> für eine Karte.</summary>
+    internal static bool KarteZurPruefung(Karte x, IReadOnlyCollection<string> aufsicht, IReadOnlyList<Rohstunde> roh)
+    {
+        if (aufsicht.Count == 0 || x.Unterricht is null) return true;
+        static IEnumerable<string> Kuerzel(Karte k) => k.Lehrer.SelectMany(w => new[] { w.K, w.Alt ?? "" }).Where(l => l.Length > 0 && !IstPlatzhalter(l));
+        if (!Kuerzel(x).Any() || Kuerzel(x).Any(l => aufsicht.Contains(l, Ci))) return true;
+        return !roh.Any(y => y.Unterricht == x.Unterricht && y.Stunde >= x.Von && y.Stunde <= x.Bis && y.Status != "vorgemerkt"
+            && y.Lehrer.Concat(y.LehrerAlt ?? Array.Empty<string>()).Any(l => aufsicht.Contains(l, Ci)));
     }
 
     /// <summary>
@@ -1214,9 +1247,13 @@ public sealed class Plandienst
         if (loeschungen.Count > 0) res = LoeschungenAnwenden(res, loeschungen, typ, kurz);
         foreach (var kl in res.Where(IstPruefungsKarte).ToList())
         {
+            // Aufsichten der Prüfung (auch abwesende bzw. vertretene): Zeilen anderer Lehrkräfte einer Kopplung, in der eine Aufsicht unterrichtet,
+            // gehören nicht zur Prüfung – sie bleiben als eigener Block daneben stehen
+            var aufsicht = kl.Lehrer.SelectMany(w => new[] { w.K, w.Alt ?? "" }).Where(l => l.Length > 0 && !IstPlatzhalter(l)).Distinct(Ci).ToList();
+            bool Gehoert(Karte x) => WegenPruefung(x, kl) || (kl.Klausur.HasValue && x.Klausur == kl.Klausur) || KarteZurPruefung(x, aufsicht, roh);
             var treffer = res.Select((x, i) => (x, i)).Where(t => t.x.Unterricht.HasValue && t.x.Von <= kl.Bis && t.x.Bis >= kl.Von
                 && t.x.Klassen.Any(w => kl.Klassen.Any(z => Ci.Equals(z.K, w.K)))
-                && (t.x.Status is not ("entfall" or "abwesend") || WegenPruefung(t.x, kl))).ToList();
+                && (t.x.Status is not ("entfall" or "abwesend") || WegenPruefung(t.x, kl)) && Gehoert(t.x)).ToList();
             if (treffer.Count == 0) continue;
             // Prüfung aus dem Paket: nur der Unterricht dieser Prüfung (ihre Zeile bzw. wegen ihr entfallen) – ein paralleler Kurs der
             // Klasse, der stattfindet, wird nicht zur (zweiten) Prüfung
@@ -1241,10 +1278,11 @@ public sealed class Plandienst
                 treffer = treffer.Where(t => t.x.Unterricht == erster).ToList();
             }
             // Kopplung: weitere Zeilen desselben Unterrichts zur selben Zeit (andere Klassen bzw. Gruppen, auch wenn die Lehrkraft dort wegen der
-            // Aufsicht als abgegeben gilt) gehören zur Prüfung
+            // Aufsicht als abgegeben gilt) gehören zur Prüfung – nicht aber Zeilen anderer Lehrkräfte, die nicht Aufsicht sind: sie bleiben
+            // reguläre Blöcke neben der Prüfung
             var gekoppelt = treffer.Select(t => t.x.Unterricht).ToHashSet();
             treffer.AddRange(res.Select((x, i) => (x, i)).Where(t => t.x.Unterricht.HasValue && gekoppelt.Contains(t.x.Unterricht) && t.x.Von <= kl.Bis && t.x.Bis >= kl.Von
-                && t.x.Status != "klausur" && !treffer.Any(z => z.i == t.i) && !weg.Any(w => ReferenceEquals(w, t.x))).ToList());
+                && t.x.Status != "klausur" && !treffer.Any(z => z.i == t.i) && !weg.Any(w => ReferenceEquals(w, t.x)) && Gehoert(t.x)).ToList());
             foreach (var (x, i) in treffer)
             {
                 var raeume = x.Raeume;

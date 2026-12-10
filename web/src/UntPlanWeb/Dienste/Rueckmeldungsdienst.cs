@@ -467,7 +467,11 @@ public sealed class Rueckmeldungsdienst
             if (mitAufsicht.Count > 0) u.UnionWith(mitAufsicht);
             else if (eigene.Select(x => x.Unterricht).Distinct().Count() == 1) u.Add(eigene[0].Unterricht!.Value);
         }
-        return klassen.Concat(roh.Where(x => u.Contains(x.Unterricht!.Value)).SelectMany(x => x.Klassen).Where(x => s.Klassen.ContainsKey(x)).Select(x => s.Klassen[x].Kurz))
+        // Zeilen anderer Lehrkräfte in einem Unterricht, in dem eine Aufsicht unterrichtet, gehören nicht zur Prüfung (eigener Block daneben)
+        bool Aufsicht(Rohstunde x) => x.Lehrer.Concat(x.LehrerAlt ?? Array.Empty<string>()).Any(l => aufsicht.Contains(l, Ci));
+        bool Gehoert(Rohstunde x) => aufsicht.Count == 0 || !x.Lehrer.Concat(x.LehrerAlt ?? Array.Empty<string>()).Any(l => l.Length > 0) || Aufsicht(x)
+            || !roh.Any(y => y.Unterricht == x.Unterricht && y.Stunde == x.Stunde && Aufsicht(y));
+        return klassen.Concat(roh.Where(x => u.Contains(x.Unterricht!.Value) && Gehoert(x)).SelectMany(x => x.Klassen).Where(x => s.Klassen.ContainsKey(x)).Select(x => s.Klassen[x].Kurz))
             .Distinct(Ci).ToList();
     }
 
@@ -493,8 +497,11 @@ public sealed class Rueckmeldungsdienst
         // Prüfung in einer Kopplung: gilt für die ganze Kopplung (alle Klassen des gekoppelten Unterrichts in diesen Stunden)
         k = KopplungsKlassen(s, d, v, bi, k, l);
         // Räume müssen frei sein – belegt nur durch den Unterricht der eigenen Klassen zählt nicht (die Prüfung findet dort statt)
+        // ebenso wenig der übrige Unterricht der Kopplung der Aufsicht (die Zeilen teilten sich den Raum schon bisher)
+        var kopplung = _plan.Rohstunden(s, d).Where(x => x.Stunde >= v && x.Stunde <= bi && x.Unterricht.HasValue && x.Status != "entfall"
+            && x.Lehrer.Any(a => l.Contains(a, Ci)) && x.Klassen.Any(kl => k.Contains(kl, Ci))).Select(x => (x.Unterricht, x.Stunde)).ToHashSet();
         var belegt = Plandienst.MitRaumaenderungen(_plan.Rohstunden(s, d), Vorgemerkt(d, s))
-            .Where(x => x.Stunde >= v && x.Stunde <= bi && x.Status != "entfall" && !x.Klassen.Any(kl => k.Contains(kl, Ci)))
+            .Where(x => x.Stunde >= v && x.Stunde <= bi && x.Status != "entfall" && !x.Klassen.Any(kl => k.Contains(kl, Ci)) && !kopplung.Contains((x.Unterricht, x.Stunde)))
             .SelectMany(x => x.Raeume.SelectMany(Plandienst.RaumListe)).ToHashSet(Ci);
         if (!einst.Raumkonflikt && r.FirstOrDefault(belegt.Contains) is { } voll) throw new ArgumentException($"Raum {voll} ist in dieser Zeit schon belegt.");
         if (r.FirstOrDefault(x => s.Paket.Absenzen.Any(a => a.Art == "raum" && Ci.Equals(a.Element, x) && DateOnly.TryParse(a.Von, out var av) && DateOnly.TryParse(a.Bis, out var ab)

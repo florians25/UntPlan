@@ -202,6 +202,11 @@ public static class Vertretungen
             var klausur = klausuren.FirstOrDefault(k => r.Stunde >= k.StundeVon && r.Stunde <= Math.Max(k.StundeVon, k.StundeBis) &&
                 (k.UnterrichtId == u.Id || (k.KlassenIds.Intersect(r.KlassenIds).Any()
                     && (k.UnterrichtEntfaellt || (k.UnterrichtId is int ku && !regel.Any(x => x.Unterricht.Id == ku && x.Stunde == r.Stunde))))));
+            // Kopplung: weitere Zeile einer anderen Lehrkraft im Unterricht, in dem eine Aufsicht der Prüfung zur selben Zeit eine Zeile hat. Diese
+            // Zeile gehört nicht zur Prüfung – sie findet regulär statt (eigener Block neben der Prüfung), weder als Entfall noch als Aufsicht
+            if (klausur != null && r.LehrerId is int ml && !klausur.LehrerIds.Contains(ml)
+                && regel.Any(x => x.Unterricht.Id == u.Id && x.Stunde == r.Stunde && x.LehrerId is int al && klausur.LehrerIds.Contains(al)))
+                klausur = null;
             if (klausur != null)
             {
                 // Die Lehrkraft des Unterrichts führt selbst Aufsicht: die Prüfung ersetzt den Unterricht – genau eine Zeile (Art Klausur)
@@ -215,24 +220,6 @@ public static class Vertretungen
                     kz.FachId = r.FachId;
                     kz.RaumId = r.RaumId;
                     kz.Schuelergruppe = VeranstaltungsLogik.Schuelergruppe(r);
-                    continue;
-                }
-                // Kopplung: weitere Zeile des Unterrichts, in dem die Prüfung stattfindet (die Aufsicht unterrichtet eine andere Zeile
-                // desselben Unterrichts zur selben Zeit). Die Lehrkraft dieser Zeile bleibt bei ihrer Klasse in der Prüfung: eine
-                // Zeile der Art Klausur wie bei der Aufsicht selbst, kein Entfall (sonst zeigte der Klassenplan die Prüfung mit ihr, ihr
-                // eigener Plan aber einen Entfall). Abwesende Lehrkräfte bzw. Lehrkräfte, die schon eine Prüfungszeile haben, entfallen.
-                if (r.LehrerId is int ml && !klausur.LehrerIds.Contains(ml) && !Absenzen.LehrerAbwesend(d, ml, datum, r.Stunde)
-                    && regel.Any(x => x.Unterricht.Id == u.Id && x.Stunde == r.Stunde && x.LehrerId is int al && klausur.LehrerIds.Contains(al))
-                    && !benoetigt.Any(b => b.Art == VertretungsArt.Klausur && b.KlausurId == klausur.Id && b.Stunde == r.Stunde && b.VertreterId == ml))
-                {
-                    benoetigt.Add(new Vertretung
-                    {
-                        Datum = datum, Stunde = r.Stunde, Art = VertretungsArt.Klausur, Quelle = VertretungsQuelle.Klausur, KlausurId = klausur.Id,
-                        UnterrichtId = u.Id, ZeilenIndex = r.ZeilenIndex, LehrerId = ml, VertreterId = ml, FachId = r.FachId, RaumId = r.RaumId,
-                        KlassenIds = klausur.KlassenIds.ToList(), VertretungsraumId = klausur.RaumIds.Cast<int?>().FirstOrDefault(),
-                        ZusatzraumIds = klausur.RaumIds.Skip(1).ToList(), Text = Klausurabsage.ZeilenText(klausur, false), Statistik = klausur.Statistik,
-                        Schuelergruppe = VeranstaltungsLogik.Schuelergruppe(r),
-                    });
                     continue;
                 }
                 basis.Art = VertretungsArt.Entfall;

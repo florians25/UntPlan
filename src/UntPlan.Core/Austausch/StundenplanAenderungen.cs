@@ -323,7 +323,9 @@ public static class StundenplanAenderungen
         var abgedeckt = k.KlassenIds.All(kl => eigene.Any(e => e.KlassenIds.Contains(kl)));
         // parallel heißt: zur selben Zeit wie der eigene Unterricht (eine Prüfung über mehrere Stunden, deren weitere Stunde eine andere
         // Lehrkraft in der Klasse hat, ist kein Parallelkurs – dieser Unterricht entfällt, die Aufsicht führt die Prüfung)
-        var parallel = regel.Any(r => eigene.Any(e => e.Stunde == r.Stunde) && eigene.All(e => e.Unterricht.Id != r.Unterricht.Id));
+        // Kopplung: eine Zeile einer anderen Lehrkraft im eigenen Unterricht der Aufsicht zählt ebenfalls als parallel (sie bleibt als eigener Block)
+        var parallel = regel.Any(r => eigene.Any(e => e.Stunde == r.Stunde) && !eigene.Contains(r)
+            && (eigene.All(e => e.Unterricht.Id != r.Unterricht.Id) || r.LehrerId.HasValue));
         int? uid = null;
         var entfaellt = true;
         if (eigene.Count > 0 && abgedeckt && parallel)

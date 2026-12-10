@@ -88,15 +88,16 @@ public class KlausurDesktopWebTests
     private static List<Karte> Stunde3(Func<string, string, List<Karte>> karten, string typ, string kurz) => karten(typ, kurz).Where(k => k.Von <= 3 && k.Bis >= 3).ToList();
 
     /// <summary>
-    /// Kopplung (ein Unterricht, je Klasse eine Zeile) mit einer Prüfung, deren Aufsicht ZZ die andere Zeile unterrichtet: Der Klassenplan von ING12
-    /// zeigt die Prüfung mit CK – der Lehrerplan von CK zeigt dort ebenfalls die Prüfung, keinen Entfall.
+    /// Kopplung (ein Unterricht, je Klasse eine Zeile) mit einer Prüfung, deren Aufsicht ZZ die andere Zeile unterrichtet: Die Zeile von CK gehört
+    /// nicht zur Prüfung – sie bleibt in Klassen- und Lehrerplan ein regulärer Block (bei Teamteaching in derselben Klasse neben der Prüfung),
+    /// die Prüfungskarte nennt nur die Aufsicht ZZ.
     /// </summary>
     [Theory]
     [InlineData("ein Raum")]
     [InlineData("eigene Räume")]
     [InlineData("Teamteaching")]
     [InlineData("vorgemerkt")]
-    public async Task Lehrkraft_der_gekoppelten_Zeile_sieht_die_Pruefung(string fall)
+    public async Task Lehrkraft_der_gekoppelten_Zeile_behaelt_ihren_Block(string fall)
     {
         await using var s = await Testserver.StartenAsync(mitPaket: false);
         var x = new Schule();
@@ -120,13 +121,20 @@ public class KlausurDesktopWebTests
             x.Uebernehmen(x.Pruefung("p1", 3, 3, x.ZZ, new[] { fall == "Teamteaching" ? x.Ing : x.Et }, new[] { x.B063 }));
             karten = await x.UebertragenAsync(s);
         }
+        static bool Nur(Karte k, string l) => k.Lehrer.Where(w => w.K.Length > 0).Select(w => w.K).SequenceEqual(new[] { l });
         var ing = Stunde3(karten, Elementtyp.Klasse, "ING12");
-        Assert.True(ing.Count > 0 && ing.All(k => k.Status == "klausur"), Text(ing));
-        Assert.Contains(ing, k => k.Lehrer.Any(w => w.K == "CK"));
-        var ck = Stunde3(karten, Elementtyp.Lehrer, "CK");
-        Assert.True(ck.Count > 0 && ck.All(k => k.Status == "klausur"), Text(ck));
-        Assert.DoesNotContain(ck, k => k.Status is "entfall" or "abwesend");
-        Assert.All(Stunde3(karten, Elementtyp.Lehrer, "ZZ"), k => Assert.Equal("klausur", k.Status));
+        Assert.Single(ing, k => k.Status == "regulaer" && Nur(k, "CK"));
+        Assert.Equal(fall == "Teamteaching" ? 1 : 0, ing.Count(k => k.Status == "klausur" && Nur(k, "ZZ")));
+        Assert.True(ing.Count == (fall == "Teamteaching" ? 2 : 1), Text(ing));
+        var ck = Assert.Single(Stunde3(karten, Elementtyp.Lehrer, "CK"));
+        Assert.True(ck.Status == "regulaer" && Nur(ck, "CK"), Text(new[] { ck }));
+        var zz = Assert.Single(Stunde3(karten, Elementtyp.Lehrer, "ZZ"));
+        Assert.True(zz.Status == "klausur" && Nur(zz, "ZZ"), Text(new[] { zz }));
+        if (fall != "Teamteaching")
+        {
+            var et = Assert.Single(Stunde3(karten, Elementtyp.Klasse, "ET12"));
+            Assert.True(et.Status == "klausur" && Nur(et, "ZZ"), Text(new[] { et }));
+        }
     }
 
     /// <summary>
@@ -176,7 +184,9 @@ public class KlausurDesktopWebTests
         await using var s = await Testserver.StartenAsync(mitPaket: false);
         var x = new Schule();
         if (fall == "Zeile ohne Raum") x.Unterricht("k", 3, new[] { (x.CK, x.Mik, x.Ing), (x.CK, x.Mik, x.Et), (x.ZZ, x.De, x.Et) }, x.B063, null);
-        else x.Unterricht("k", 3, new[] { (x.ZZ, x.Mik, x.Et), (x.CK, x.Mik, x.Ing) }, x.C007, x.B063);
+        // Kopplung derselben Lehrkraft, die Zeilen in verschiedenen Räumen (Zeilen anderer Lehrkräfte gehören nicht zur Prüfung, siehe
+        // Lehrkraft_der_gekoppelten_Zeile_behaelt_ihren_Block)
+        else x.Unterricht("k", 3, new[] { (x.CK, x.Mik, x.Et), (x.CK, x.Mik, x.Ing) }, x.C007, x.B063);
         Vertretungen.Aktualisieren(x.D, x.Tag);
         var raum = fall == "Zeile ohne Raum" ? "B063" : "C007";
         Func<string, string, List<Karte>> karten;
@@ -194,12 +204,15 @@ public class KlausurDesktopWebTests
             x.Uebernehmen(x.Pruefung("p1", 3, 3, x.CK, new[] { x.Ing }, new[] { fall == "Zeile ohne Raum" ? x.B063 : x.C007 }));
             karten = await x.UebertragenAsync(s);
         }
-        foreach (var (typ, kurz) in new[] { (Elementtyp.Klasse, "ING12"), (Elementtyp.Klasse, "ET12"), (Elementtyp.Lehrer, "CK"), (Elementtyp.Lehrer, "ZZ") })
+        foreach (var (typ, kurz) in new[] { (Elementtyp.Klasse, "ING12"), (Elementtyp.Klasse, "ET12"), (Elementtyp.Lehrer, "CK") })
         {
             var liste = Stunde3(karten, typ, kurz);
-            Assert.True(liste.Count > 0 && liste.All(k => k.Status == "klausur"), $"{kurz}: {Text(liste)}");
-            Assert.All(liste, k => Assert.All(k.Raeume, w => Assert.True(!w.Neu && string.IsNullOrEmpty(w.Alt) && w.K == raum, $"{kurz}: {Text(liste)}")));
+            // ET12 hat bei „Zeile ohne Raum“ daneben den regulären Block von ZZ (D), der nicht zur Prüfung gehört
+            var pruefung = Assert.Single(liste, k => k.Status == "klausur");
+            Assert.True(liste.All(k => k.Status == "klausur" || (kurz == "ET12" && fall == "Zeile ohne Raum" && k.Status == "regulaer" && k.Fach == "D")), $"{kurz}: {Text(liste)}");
+            Assert.All(pruefung.Raeume, w => Assert.True(!w.Neu && string.IsNullOrEmpty(w.Alt) && w.K == raum, $"{kurz}: {Text(liste)}"));
         }
+        if (fall == "Zeile ohne Raum") Assert.Equal("regulaer", Assert.Single(Stunde3(karten, Elementtyp.Lehrer, "ZZ")).Status);
     }
 
     /// <summary>Klausurraum gesperrt (Raumabsenz): Die Prüfung findet statt, ihr Raum ist offen – im Raumplan des gesperrten Raums steht sie nicht.</summary>
