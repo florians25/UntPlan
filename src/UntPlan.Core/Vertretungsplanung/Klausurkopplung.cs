@@ -25,7 +25,11 @@ public static class Klausurkopplung
         var fehlend = new List<int>();
         foreach (var g in inZeit.GroupBy(r => (r.Unterricht.Id, r.Stunde)))
         {
+            // Zeilen anderer Lehrkräfte (nicht Aufsicht) in einem Unterricht, in dem eine Aufsicht unterrichtet, gehören nicht zur Prüfung:
+            // ihre Klassen kommen nicht hinzu (die Zeile bleibt ein eigener Block neben der Prüfung)
             var zeilen = g.ToList();
+            if (lehrer.Count > 0 && zeilen.Any(z => z.LehrerId is int al && lehrer.Contains(al)))
+                zeilen = zeilen.Where(z => z.LehrerId is not int l || lehrer.Contains(l)).ToList();
             var alle = zeilen.SelectMany(Vertretungen.KlassenDerZeile).Distinct().ToList();
             if (alle.Count < 2) continue;
             var betroffen = alle.Where(klassen.Contains).ToList();
