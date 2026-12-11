@@ -30,12 +30,15 @@ public static class VeranstaltungsLogik
 
     /// <summary>
     /// Findet der Unterricht einer abwesenden (an der Veranstaltung teilnehmenden) Lehrkraft als Veranstaltung statt?
-    /// Das ist der Fall, wenn eine der Klassen (Spalte Klasse oder Kl-Teil) beteiligt ist und – falls die Veranstaltung eine
-    /// Schülergruppe hat – der Unterricht genau diese Schülergruppe betrifft. Sonst wird der Unterricht zur offenen Vertretung.
+    /// Das ist der Fall, wenn alle Klassen der Zeile an der Veranstaltung beteiligt sind (Spalte Klasse oder Kl-Teil) und – falls
+    /// die Veranstaltung eine Schülergruppe hat – der Unterricht genau diese Schülergruppe betrifft. Sonst wird der Unterricht zur
+    /// offenen Vertretung: Unterricht mit einer weiteren Klasse, die nicht teilnimmt (z. B. gemeinsamer Unterricht zweier Klassen),
+    /// findet für diese Klasse weiter statt und ist keine Veranstaltung.
     /// </summary>
     public static bool UnterrichtInVeranstaltung(Veranstaltung va, RegelStunde r)
     {
-        if (!r.KlassenIds.Intersect(va.AlleKlassenIds).Any()) return false;
+        var klassen = va.AlleKlassenIds.ToHashSet();
+        if (r.KlassenIds.Count == 0 || !r.KlassenIds.All(klassen.Contains)) return false;
         if (string.IsNullOrWhiteSpace(va.Schuelergruppe)) return true;
         return string.Equals(Schuelergruppe(r).Trim(), va.Schuelergruppe.Trim(), StringComparison.OrdinalIgnoreCase);
     }
