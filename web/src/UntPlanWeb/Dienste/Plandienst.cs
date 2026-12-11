@@ -665,7 +665,9 @@ public sealed class Plandienst
                 _ => false,
             };
             // vorgemerkte Raumänderung eines Unterrichts: wird unten auf die Stunde gelegt, falls diese im Plan steht
-            if (!betrifft && !(r.Status == "vorgemerkt" && r.Unterricht.HasValue && r.Art != "Klausur")) continue;
+            // ebenso im Raumplan eine vorgemerkte Prüfung in einem anderen Raum: die Stunde der Klasse in diesem Raum findet dann woanders statt
+            if (!betrifft && !(r.Status == "vorgemerkt" && r.Unterricht.HasValue && r.Art != "Klausur")
+                && !(typ == Elementtyp.Raum && r.Status == "vorgemerkt" && r.Art == "Klausur" && r.Raeume.Count > 0)) continue;
             var k = KarteBauen(s, d, typ, kurz, r, v, zeiten);
             if (typ == Elementtyp.Lehrer && r.Status == "entfall" && !Enthaelt(r.Lehrer, kurz) && !(v != null && Ci.Equals(v.Lehrer, kurz))) k = k with { NurKopplung = true };
             if (typ == Elementtyp.Klasse && r.Status != "vorgemerkt") k = MitklassenSetzen(k, r, roh, kurz, amPlatz, KlasseAbwesend(s, d));
@@ -735,11 +737,15 @@ public sealed class Plandienst
                     fremd = i >= 0 && !raumbuchung && r.Lehrer.Count > 0 && !AufsichtImUnterricht(roh, r, einzel[i].Unterricht);
                 }
             }
+            // Raumplan eines Raums, in dem die vorgemerkte Prüfung nicht stattfindet (nur der bisherige Raum der Stunde)
+            var anderswo = !raumbuchung && typ == Elementtyp.Raum && !Enthaelt(r.Raeume, kurz);
             if (i < 0)
             {
+                if (anderswo) continue;
                 // reine Raumbuchung ohne Unterricht: nur im Raumplan, kein zusätzlicher Eintrag im eigenen Stundenplan.
-                // Vorgemerkte Prüfung ohne Stunde darunter (z. B. Raumplan des Prüfungsraums): gleich als gelbe Prüfungskarte
-                if (!raumbuchung) einzel.Add(k with { Status = "klausur", Art = "Klausur", Vormerkung = true, PruefungBeschreibung = r.Beschreibung });
+                // Vorgemerkte Prüfung ohne Stunde darunter (z. B. Raumplan des Prüfungsraums): gleich als gelbe Prüfungskarte – mit dem Fach der
+                // Stunde der Klasse (bevorzugt der Aufsicht) wie eine übernommene Prüfung
+                if (!raumbuchung) einzel.Add(VorgemerktePruefungMitFach(s, k with { Status = "klausur", Art = "Klausur", Vormerkung = true, PruefungBeschreibung = r.Beschreibung }, r, roh));
                 else if (typ == Elementtyp.Raum) einzel.Add(k);
                 continue;
             }
@@ -764,6 +770,9 @@ public sealed class Plandienst
                     if (j != i && einzel[j].Unterricht == ziel.Unterricht && einzel[j].Von == ziel.Von && einzel[j].Status != "klausur" && KarteZurPruefung(einzel[j], r.Lehrer, roh))
                         einzel[j] = einzel[j] with { Status = "klausur", Art = "Klausur", Vormerkung = true, PruefungBeschreibung = r.Beschreibung, Text = r.Text,
                             Raeume = r.Raeume.Count == 0 ? einzel[j].Raeume : kr, Lehrer = Lehrer(einzel[j]) };
+                // Raumplan des bisherigen Raums: die Stunde findet als Prüfung woanders statt – wie nach der Übernahme erscheint sie hier nicht mehr
+                if (anderswo)
+                    einzel.RemoveAll(x => x.Vormerkung && x.Status == "klausur" && x.Unterricht == ziel.Unterricht && x.Von == ziel.Von && !x.Raeume.Any(w => Ci.Equals(w.K, kurz)));
                 continue;
             }
             var raeume = RaeumeNachBuchung(ziel.Raeume, r.Raeume);
@@ -1178,6 +1187,21 @@ public sealed class Plandienst
             && (unterricht.HasValue ? x.Unterricht == unterricht : x.Klassen.Any(k => Enthaelt(r.Klassen, k))) && x.Lehrer.Any(l => Enthaelt(r.Lehrer, l)));
 
     /// <summary>
+    /// Vorgemerkte Prüfung ohne Stunde darunter in diesem Plan (z. B. Raumplan des Prüfungsraums): das Fach der Stunde der Klasse zu dieser Zeit
+    /// (bevorzugt der Aufsicht), wie es eine übernommene Prüfung trägt – die Karte sieht dann genau wie diese aus.
+    /// </summary>
+    private static Karte VorgemerktePruefungMitFach(Stand s, Karte k, Rohstunde r, IReadOnlyList<Rohstunde> roh)
+    {
+        if (k.Fach.Length > 0 || r.Klassen.Count == 0) return k;
+        var stunde = roh.Where(x => x.Stunde == r.Stunde && x.Unterricht.HasValue && x.Fach.Length > 0 && x.Status is not ("entfall" or "vorgemerkt")
+                && x.Art != "KlausurLoeschen" && x.Klassen.Any(c => Enthaelt(r.Klassen, c)))
+            .OrderByDescending(x => x.Lehrer.Any(l => Enthaelt(r.Lehrer, l))).FirstOrDefault();
+        if (stunde is null) return k;
+        s.Faecher.TryGetValue(stunde.Fach, out var f);
+        return k with { Fach = stunde.Fach, FachName = f?.Name ?? stunde.Fach, Farbe = f?.Farbe ?? k.Farbe };
+    }
+
+    /// <summary>
     /// Vorgemerkte Prüfung einer anderen Lehrkraft in der Klasse (bzw. weitere Stunde einer längeren Prüfung): Der eigene Unterricht in dieser
     /// Stunde entfällt nach der Übernahme in UntPlan (die Aufsicht führt die Prüfung) – im Lehrerplan schon jetzt als Entfall, damit Klassen-
     /// und Lehrerplan übereinstimmen. Hat eine Aufsicht in der Stunde eigenen Unterricht der Klasse (Parallelkurse), bleibt der übrige Unterricht.
@@ -1192,7 +1216,7 @@ public sealed class Plandienst
                 var x = einzel[j];
                 if (x.Unterricht.HasValue && x.Von <= r.Stunde && x.Bis >= r.Stunde && x.Status is not ("entfall" or "abwesend" or "klausur" or "vorgemerkt")
                     && x.Klassen.Any(w => Enthaelt(r.Klassen, w.K)) && x.Lehrer.Any(w => Ci.Equals(w.K, kurz)))
-                    einzel[j] = x with { Status = "entfall", Vormerkung = true };
+                    einzel[j] = x with { Status = "entfall", Art = "Entfall", Vormerkung = true };
             }
         }
     }
