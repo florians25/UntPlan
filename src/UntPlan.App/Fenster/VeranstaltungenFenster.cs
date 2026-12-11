@@ -509,7 +509,7 @@ public sealed class VeranstaltungenFenster : MdiFenster
         if (u is null) { Ui.Info("Bitte zuerst im Stundenplan eine Stunde wählen."); return; }
         var alt = AktuelleVeranstaltung;
         var v = alt is null ? new Veranstaltung { Von = Von, Bis = Von, StundeVon = p?.Stunde ?? 1, StundeBis = p?.Stunde ?? 99 } : Kopie(alt);
-        if (VeranstaltungsAuswahl.AllesUebernehmen(v, VeranstaltungsAuswahl.AusUnterricht(D, u, p)) == 0) { Ui.Info("Alle Elemente der Stunde sind bereits eingetragen."); return; }
+        if (VeranstaltungsAuswahl.AllesUebernehmen(v, VeranstaltungsAuswahl.AusUnterricht(D, u, p, alt)) == 0) { Ui.Info("Alle Elemente der Stunde sind bereits eingetragen."); return; }
         Speichern(v, alt);
     }
 

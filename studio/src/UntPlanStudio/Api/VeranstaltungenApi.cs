@@ -215,7 +215,7 @@ public sealed class VeranstaltungenApi : IStudioModul
                 var pl = d.Stundenplan.FirstOrDefault(x => x.UnterrichtId == u.Id && x.Tag == tag && x.Stunde == s.Stunde);
                 var alt = s.Va is int i ? d.Veranstaltungen.FirstOrDefault(x => x.Id == i) : null;
                 var v = alt is null ? new Veranstaltung { Von = s.Datum, Bis = s.Datum, StundeVon = s.Stunde, StundeBis = s.Stunde } : Kopie(alt);
-                if (VeranstaltungsAuswahl.AllesUebernehmen(v, VeranstaltungsAuswahl.AusUnterricht(d, u, pl)) == 0) return (new { ok = false, hinweis = "Alle Elemente der Stunde sind bereits eingetragen.", id = alt?.Id }, null, "");
+                if (VeranstaltungsAuswahl.AllesUebernehmen(v, VeranstaltungsAuswahl.AusUnterricht(d, u, pl, alt)) == 0) return (new { ok = false, hinweis = "Alle Elemente der Stunde sind bereits eingetragen.", id = alt?.Id }, null, "");
                 doc.Aendern(alt is null ? "Veranstaltung" : "Veranstaltung geändert", AenderungsArt.Vertretung, x => Speichern(x, v, alt));
                 return (new { ok = true, hinweis = "", id = (int?)v.Id }, AenderungsArt.Vertretung, "Veranstaltung");
             }));

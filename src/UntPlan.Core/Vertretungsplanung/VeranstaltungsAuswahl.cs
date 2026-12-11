@@ -204,9 +204,13 @@ public static class VeranstaltungsAuswahl
     public static List<int> Ergaenzen(IEnumerable<int> vorhanden, IEnumerable<int> neu) => vorhanden.Concat(neu).Distinct().ToList();
 
     /// <summary>
-    /// Elemente der regulären Stunden, die in die Veranstaltung fallen (alle Tage und Stunden der Veranstaltung) und an denen eine
-    /// Klasse oder eine Lehrkraft der Veranstaltung beteiligt ist: die betroffenen Klassen, ihre Lehrkräfte und Räume.
-    /// Ohne Klassen und Lehrkräfte in der Veranstaltung: alle Stunden dieses Zeitraums.
+    /// Elemente der regulären Stunden, die in die Veranstaltung fallen (alle Tage und Stunden der Veranstaltung) und deren Klassen alle
+    /// an der Veranstaltung beteiligt sind: ihre Lehrkräfte und Räume (die Klassen selbst sind schon eingetragen). Andere Klassen und
+    /// deren Lehrkräfte kommen nicht hinzu – weder aus dem übrigen Unterricht einer teilnehmenden Lehrkraft (sie fehlt dort nur, die
+    /// Klasse hat weiter Unterricht) noch aus Teamteaching, einer Kopplung oder einem gemeinsamen Unterricht mit einer weiteren Klasse;
+    /// ein Raum, in dem zur selben Zeit Unterricht einer nicht beteiligten Klasse bleibt, ebenso wenig.
+    /// Ohne Klassen in der Veranstaltung: nur die Räume des Unterrichts ihrer Lehrkräfte; ohne Klassen und Lehrkräfte: alle Stunden
+    /// dieses Zeitraums.
     /// </summary>
     public static StundenElemente AusStunden(Schuldatei d, Veranstaltung va)
     {
@@ -218,26 +222,59 @@ public static class VeranstaltungsAuswahl
         var r = new List<int>();
         var bis = va.Bis < va.Von.AddDays(62) ? va.Bis : va.Von.AddDays(62);
         foreach (var tag in Kalender.Tage(va.Von, bis))
-            foreach (var s in Tagesplan.Regulaer(d, tag).Where(s => va.Deckt(tag, s.Stunde)).OrderBy(s => s.Stunde))
+            foreach (var g in Tagesplan.Regulaer(d, tag).Where(s => va.Deckt(tag, s.Stunde)).GroupBy(s => s.Stunde).OrderBy(g => g.Key))
             {
-                if (!offen && !s.KlassenIds.Any(klassen.Contains) && !(s.LehrerId is int li && lehrer.Contains(li))) continue;
-                k.AddRange(s.KlassenIds);
-                if (s.LehrerId is int lid) l.Add(lid);
-                if (s.RaumId is int rid) r.Add(rid);
+                if (offen)
+                {
+                    foreach (var s in g)
+                    {
+                        k.AddRange(s.KlassenIds);
+                        if (s.LehrerId is int ol) l.Add(ol);
+                        if (s.RaumId is int or) r.Add(or);
+                    }
+                    continue;
+                }
+                // Zeilen, die ganz zur Veranstaltung gehören: nur Klassen der Veranstaltung (ohne Klassen: Unterricht ihrer Lehrkräfte)
+                bool Dabei(RegelStunde s) => klassen.Count > 0
+                    ? s.KlassenIds.Count > 0 && s.KlassenIds.All(klassen.Contains)
+                    : s.LehrerId is int li && lehrer.Contains(li);
+                var dabei = g.Where(Dabei).ToList();
+                // Räume, in denen zu dieser Zeit Unterricht einer nicht beteiligten Klasse bleibt
+                var bleibt = g.Where(s => !Dabei(s) && s.KlassenIds.Count > 0 && !(klassen.Count > 0 && s.KlassenIds.All(klassen.Contains)) && s.RaumId.HasValue)
+                    .Select(s => s.RaumId!.Value).ToHashSet();
+                foreach (var s in dabei)
+                {
+                    if (klassen.Count > 0)
+                    {
+                        k.AddRange(s.KlassenIds);
+                        if (s.LehrerId is int lid) l.Add(lid);
+                    }
+                    if (s.RaumId is int rid && !bleibt.Contains(rid)) r.Add(rid);
+                }
             }
         return Sortieren(d, k, l, r);
     }
 
-    /// <summary>Elemente eines Unterrichts (bzw. einer Planstunde mit ihren Räumen): Klassen, Lehrkräfte, Räume.</summary>
-    public static StundenElemente AusUnterricht(Schuldatei d, Unterricht u, Planstunde? p = null)
+    /// <summary>
+    /// Elemente eines Unterrichts (bzw. einer Planstunde mit ihren Räumen): Klassen, Lehrkräfte, Räume. Mit <paramref name="va"/>
+    /// (bestehende Veranstaltung mit Klassen) und einer Kopplung, in der eine dieser Klassen vorkommt: nur die Zeilen dieser Klassen
+    /// (deren Lehrkräfte und Räume) – weitere Klassen und Lehrkräfte der Kopplung nehmen nicht teil.
+    /// </summary>
+    public static StundenElemente AusUnterricht(Schuldatei d, Unterricht u, Planstunde? p = null, Veranstaltung? va = null)
     {
+        var klassen = va?.AlleKlassenIds.ToHashSet() ?? new HashSet<int>();
+        var zeilen = Enumerable.Range(0, u.Zeilen.Count).ToList();
+        if (klassen.Count > 0 && zeilen.Any(i => u.Zeilen[i].KlassenIds.Any(klassen.Contains)))
+            zeilen = zeilen.Where(i => u.Zeilen[i].KlassenIds.Any(klassen.Contains)).ToList();
         var raeume = new List<int>();
-        for (var i = 0; i < u.Zeilen.Count; i++)
+        foreach (var i in zeilen)
         {
             var raum = p?.RaumFuerZeile(i) ?? u.Zeilen[i].Wunschraum;
             if (raum is int x) raeume.Add(x);
         }
-        return Sortieren(d, u.KlassenIds, u.LehrerIds, raeume);
+        if (zeilen.Count == u.Zeilen.Count) return Sortieren(d, u.KlassenIds, u.LehrerIds, raeume);
+        return Sortieren(d, zeilen.SelectMany(i => u.Zeilen[i].KlassenIds.Where(klassen.Contains)),
+            zeilen.Select(i => u.Zeilen[i].LehrerId).Where(x => x.HasValue).Select(x => x!.Value), raeume);
     }
 
     private static StundenElemente Sortieren(Schuldatei d, IEnumerable<int> k, IEnumerable<int> l, IEnumerable<int> r)
