@@ -10,6 +10,8 @@ namespace UntPlan.App.Dialoge;
 /// <list type="bullet">
 /// <item>Links: Unterricht, benötigte Kapazität, ursprünglicher Raum, Stammraum und „Auswahl derzeitiger Unterricht“ (Kopplungszeilen).</item>
 /// <item>Rechts: Anwenden auf Unterrichtsstunde / Stundenblock, Langname, Auto-resize, Zusätzlichen Raum zuordnen und „Mögliche Räume“ mit Filterzeile.</item>
+/// <item>Kopplung: „Nur für die markierte Kopplungszeile“ – die Raumänderung gilt nur für diesen Teil, die übrigen Zeilen bleiben in ihrem
+/// Raum; ohne Haken zieht die Kopplung im gemeinsamen Raum mit um.</item>
 /// <item>Ist der Raum besetzt, folgt die Frage „Kollision! …“: nicht verplanen, mit Kollision, ohne Kollision (Raumvertretung) oder Räume tauschen.</item>
 /// </list>
 /// </summary>
