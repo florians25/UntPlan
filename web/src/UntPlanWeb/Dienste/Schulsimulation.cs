@@ -357,7 +357,7 @@ public sealed partial class Schulsimulation : BackgroundService
         }
         if (e.Pruefungen) res.AddRange(Pruefungsereignisse(s, e, w, start, bis));
         if (e.Sprechtag) res.AddRange(Sprechtagereignisse(s, e, w, start));
-        if (e.Antworten) res.AddRange(Antwortereignisse(s, w, start, bis));
+        if (e.Antworten) res.AddRange(Antwortereignisse(s, e, w, start, bis));
         return res;
     }
 
@@ -414,7 +414,11 @@ public sealed partial class Schulsimulation : BackgroundService
             var i = Tagesliste.BinarySearch(d);
             if (i < 0) i = ~i;
             i += n;
-            return i < Tagesliste.Count ? Tagesliste[Math.Max(0, i)] : d.AddDays(n + 2);
+            if (i < Tagesliste.Count) return Tagesliste[Math.Max(0, i)];
+            // hinter den bekannten Tagen (lange Ferien am Ende): Werktage zählen, damit nächster Unterrichtstag und Rückkehr zueinander passen
+            var t = d;
+            for (var k = 0; ; t = t.AddDays(1))
+                if (t.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday) && k++ == Math.Max(0, n)) return t;
         }
     }
 
@@ -428,8 +432,49 @@ public sealed partial class Schulsimulation : BackgroundService
         public string Bezug { get; init; } = "";
         /// <summary>Zu einer in der Vertretungsplanung eingetragenen Abwesenheit (nicht von der Simulation erfunden).</summary>
         public bool Eingetragen { get; init; }
+        /// <summary>
+        /// Unmittelbar anschließende Abschnitte (siehe <see cref="Verketten"/>): Die Lehrkraft ist dazwischen nicht wieder im Dienst, also meldet sie
+        /// keine neue Erkrankung, sondern verlängert. Je Abschnitt Beginn, Ende und ob er eingetragen (sonst simuliert) ist; leer ohne Verlängerung.
+        /// </summary>
+        public IReadOnlyList<Fortsetzung> Folge { get; init; } = Array.Empty<Fortsetzung>();
+        /// <summary>Tage des ersten Abschnitts (ohne die Fortsetzungen).</summary>
+        public List<DateOnly> EigeneTage => Folge.Count == 0 ? Tage : Tage.Where(t => t < Folge[0].Von).ToList();
         public DateOnly Von => Tage[0];
         public DateOnly Bis => Tage[^1];
+    }
+
+    /// <summary>Anschließender Abschnitt eines Ausfalls: Beginn, Ende, eingetragen (Vertretungsplanung) bzw. simuliert.</summary>
+    public sealed record Fortsetzung(DateOnly Von, DateOnly Bis, bool Eingetragen);
+
+    /// <summary>
+    /// Ausfälle derselben Lehrkraft, zwischen denen sie keinen einzigen Tag im Dienst ist (nur Wochenende, Feiertage oder Tage ohne Unterricht)
+    /// und die höchstens fünf Kalendertage auseinanderliegen, zu einem Ausfall zusammenfassen: Wer schon krank ist, meldet sich nicht neu krank,
+    /// sondern verlängert die laufende Abwesenheit. Teilausfälle (Termine, später kommen, früher gehen) bleiben eigene Ausfälle.
+    /// </summary>
+    public static List<Ausfall> Verketten(List<Ausfall> ausfaelle, Func<string, DateOnly, bool> imEinsatz, HashSet<DateOnly> schultage)
+    {
+        // Reihenfolge wie vorher (Position des ersten Abschnitts), damit Auswertungen gleich bleiben
+        var res = new List<(Ausfall A, int Index)>();
+        foreach (var g in ausfaelle.Select((a, i) => (A: a, Index: i)).GroupBy(x => x.A.Lehrer, Ci))
+        {
+            (Ausfall A, int Index)? lauf = null;
+            foreach (var x in g.OrderBy(x => x.A.Von).ThenBy(x => x.A.Bis))
+            {
+                if (lauf is { } l && Anschluss(l.A, x.A))
+                {
+                    lauf = (l.A with { Tage = l.A.Tage.Concat(x.A.Tage).ToList(), Folge = l.A.Folge.Append(new Fortsetzung(x.A.Von, x.A.Bis, x.A.Eingetragen)).ToList() }, l.Index);
+                    continue;
+                }
+                if (lauf is { } fertig) res.Add(fertig);
+                lauf = x;
+            }
+            if (lauf is { } letzter) res.Add(letzter);
+        }
+        return res.OrderBy(x => x.Index).Select(x => x.A).ToList();
+
+        // über Ferien hinweg (mehr als fünf Kalendertage) ist es eine neue Erkrankung
+        bool Anschluss(Ausfall vorher, Ausfall a) => !vorher.Art.Teil && !a.Art.Teil && a.Von > vorher.Bis && a.Von.DayNumber - vorher.Bis.DayNumber <= 5
+            && !Enumerable.Range(1, a.Von.DayNumber - vorher.Bis.DayNumber - 1).Select(n => vorher.Bis.AddDays(n)).Any(d => schultage.Contains(d) && imEinsatz(a.Lehrer, d));
     }
 
     /// <summary>Abwesenheit einer Schülerin bzw. eines Schülers: krank (ganze Tage), arzt (Stunden eines Tages), verspaetet (Minuten in der ersten Stunde).</summary>
@@ -462,10 +507,9 @@ public sealed partial class Schulsimulation : BackgroundService
         var schultage = tage.ToHashSet();
         var einsatz = EinsatzFuer(s);
         var gemeldet = SimulierteAbwesenheitsmeldungen();
-        var bekannt = EingetrageneAbsenzen(s, schultage, ausgenommen)
-            .Select(x => gemeldet.TryGetValue(x.Lehrer, out var l) && l.Any(m => m.Von <= x.Bis && m.Bis >= x.Von) ? x with { AusMeldung = true } : x).ToList();
-        var ausfaelle = Einarbeiten(e.Seed, AusfaelleBerechnen(s, e.Seed, startTag, bisTag, tage, ausgenommen, klassenDerLehrkraft, e.I, einsatz, bekannt),
-            bekannt, out var eingetragen);
+        var bekannt = EingetrageneAbsenzen(s, schultage, ausgenommen).Select(x => Herkunft(x, gemeldet)).ToList();
+        var ausfaelle = Verketten(Einarbeiten(e.Seed, AusfaelleBerechnen(s, e.Seed, startTag, bisTag, tage, ausgenommen, klassenDerLehrkraft, e.I, einsatz, bekannt),
+            bekannt, out var eingetragen), (l, d) => einsatz(d).ContainsKey(l), schultage);
         w = new Weltstand
         {
             Seed = e.Seed, Klassentermine = e.Klassentermine, Start = startTag, Bis = bisTag, Schultage = schultage, Tagesliste = tage, Ausgenommen = ausgenommen, Eingetragen = eingetragen, Einsatz = einsatz,
@@ -491,9 +535,11 @@ public sealed partial class Schulsimulation : BackgroundService
     {
         // von der Vertretungsplanung eingetragene Abwesenheiten (nicht aus Meldungen der Simulation): Während einer solchen Abwesenheit und in den
         // drei Schultagen davor erkrankt die Lehrkraft nicht zusätzlich simuliert, ein simulierter Ausfall endet vor ihrem Beginn
-        var belegt = (eingetragen ?? new()).Where(x => !x.AusMeldung).GroupBy(x => x.Lehrer, Ci).ToDictionary(g => g.Key, g => g.ToList(), Ci);
+        // (bzw. nur die eingetragenen Tage, wenn eine Meldung der Simulation die Abwesenheit verlängert hat)
+        var belegt = (eingetragen ?? new()).Select(x => (x.Lehrer, Tage: x.PlanTage)).Where(x => x.Tage.Count > 0)
+            .GroupBy(x => x.Lehrer, Ci).ToDictionary(g => g.Key, g => g.Select(x => x.Tage).ToList(), Ci);
         bool Belegt(string l, int i) => belegt.TryGetValue(l, out var es)
-            && es.Any(x => x.Von <= tage[i] && x.Bis >= tage[i] || x.Von > tage[i] && x.Von <= tage[Math.Min(i + 3, tage.Count - 1)]);
+            && es.Any(x => x[0] <= tage[i] && x[^1] >= tage[i] || x[0] > tage[i] && x[0] <= tage[Math.Min(i + 3, tage.Count - 1)]);
         // nur Lehrkräfte, die am Tag laut Stundenplan Unterricht bzw. eine Aufsicht haben (Teilzeitkräfte haben freie Tage)
         bool Im(string l, DateOnly d) => einsatz is null || einsatz(d).ContainsKey(l);
         // Unterrichtsstunden der Lehrkraft am Tag (Teilausfälle treffen eine davon); ohne Angabe: alle
@@ -555,8 +601,10 @@ public sealed partial class Schulsimulation : BackgroundService
                 if (gesund.Count == 0) break;
                 var zl = Zufall.Fuer(seed, "lk", d, n);
                 var frei = gesund.Where(l => !Kuerzlich(l, i)).ToList();
-                // Rückfall frühestens nach einem Tag wieder im Dienst (sonst wäre es eine Verlängerung)
-                var kuerzlich = gesund.Where(l => Kuerzlich(l, i) && i - ende[l].Index >= 2).ToList();
+                // Rückfall frühestens nach einem Tag wieder im Dienst (sonst wäre es eine Verlängerung): dazwischen mindestens ein Schultag mit
+                // Unterricht der Lehrkraft (Teilzeitkräfte: ein freier Tag dazwischen zählt nicht)
+                var kuerzlich = gesund.Where(l => Kuerzlich(l, i) && i - ende[l].Index >= 2
+                    && Enumerable.Range(ende[l].Index + 1, i - ende[l].Index - 1).Any(j => Im(l, tage[j]))).ToList();
                 // Rückfall bzw. erneuter Ausfall kurz nach der Rückkehr: häufiger bei Lehrkräften mit hoher Krankheitsneigung
                 if (kuerzlich.Count > 0 && (frei.Count == 0 || zl.Chance(0.08)))
                 {
@@ -594,7 +642,7 @@ public sealed partial class Schulsimulation : BackgroundService
                 for (var j = 1; j < t.Count; j++)
                     if (t[j].DayNumber - t[j - 1].DayNumber > 4) { t.RemoveRange(j, t.Count - j); break; }
             // vor einer später beginnenden eingetragenen Abwesenheit enden
-            if (belegt.TryGetValue(l, out var bekannt) && t.FindIndex(1, x => bekannt.Any(b => b.Tage.Contains(x))) is var k and > 0) t.RemoveRange(k, t.Count - k);
+            if (belegt.TryGetValue(l, out var bekannt) && t.FindIndex(1, x => bekannt.Any(b => b.Contains(x))) is var k and > 0) t.RemoveRange(k, t.Count - k);
             // Ende am letzten Tag mit Unterricht (freie Tage in der Mitte bleiben)
             while (t.Count > 1 && !Im(l, t[^1])) t.RemoveAt(t.Count - 1);
             // Teilausfall: Termin in einzelnen Stunden, später kommen (fehlt ab der 1. Stunde) bzw. früher gehen (fehlt bis Tagesende)

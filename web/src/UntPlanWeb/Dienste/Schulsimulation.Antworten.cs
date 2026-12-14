@@ -10,7 +10,7 @@ namespace UntPlanWeb.Dienste;
 /// </summary>
 public sealed partial class Schulsimulation
 {
-    private IEnumerable<Ereignis> Antwortereignisse(Stand s, Weltstand w, DateTime start, DateTime bis)
+    private IEnumerable<Ereignis> Antwortereignisse(Stand s, Simulationseinstellungen e, Weltstand w, DateTime start, DateTime bis)
     {
         var offen = _db.Liste($"""
             SELECT m.id, m.betreff, m.text, m.erstellt, e.benutzer_id, b.element FROM mitteilungen m
@@ -23,7 +23,7 @@ public sealed partial class Schulsimulation
             var z = Zufall.Fuer(w.Seed, "aw", m.Id, m.Lehrer);
             // gelegentlich keine Antwort (gelesen, aber nichts zu sagen)
             if (z.Chance(0.1)) continue;
-            yield return new($"aw|{m.Id}|{m.Lehrer}", Antwortzeit(m.Erstellt, z), () => Antworten(s, w, m.Id, m.Betreff, m.Text, m.Lehrer, z));
+            yield return new($"aw|{m.Id}|{m.Lehrer}", Antwortzeit(m.Erstellt, z), () => Antworten(s, e, w, m.Id, m.Betreff, m.Text, m.Lehrer, z));
         }
     }
 
@@ -36,7 +36,7 @@ public sealed partial class Schulsimulation
         return Um(tag, z.Chance(0.6) ? z.Zahl(6 * 60 + 30, 7 * 60 + 50) : z.Zahl(13 * 60 + 30, 16 * 60));
     }
 
-    private void Antworten(Stand s, Weltstand w, int id, string betreff, string text, string lehrer, Zufall z)
+    private void Antworten(Stand s, Simulationseinstellungen e, Weltstand w, int id, string betreff, string text, string lehrer, Zufall z)
     {
         if (_db.Wert("SELECT 1 FROM mitteilungen WHERE antwort_auf = @m AND absender_id = @a", Db.P("@m", id), Db.P("@a", LehrerKonto(s, lehrer).Id)) is not null)
             throw new InvalidOperationException("Bereits beantwortet.");
@@ -44,6 +44,8 @@ public sealed partial class Schulsimulation
         var frage = $"{betreff} {text}".ToLowerInvariant();
         var heute = DateOnly.FromDateTime(_uhr.Jetzt);
         var ausfall = w.Ausfaelle.FirstOrDefault(a => Ci.Equals(a.Lehrer, lehrer) && a.Von <= heute.AddDays(3) && a.Bis >= heute);
+        // Rückkehr wie zuletzt gemeldet (Erstmeldung bzw. letzte Verlängerung), nicht eine erst später gemeldete Verlängerung vorwegnehmen
+        var ende = ausfall is null ? default : GenanntesEnde(s, e, w, ausfall, _uhr.Jetzt) ?? ausfall.EigeneTage[^1];
         var st = StilDer(w.Seed, lehrer);
         string inhalt;
         if (frage.Contains("aufgabe") || frage.Contains("material") || frage.Contains("arbeitsauftr"))
@@ -51,8 +53,8 @@ public sealed partial class Schulsimulation
                 "für die Klassen liegt Material in meinem Fach im Lehrerzimmer.", "die Klassen wissen, woran sie weiterarbeiten, der Auftrag steht zusätzlich in Teams." });
         else if ((frage.Contains("wann") || frage.Contains("wieder") || frage.Contains("rückkehr") || frage.Contains("dauer")) && ausfall is not null)
             inhalt = ausfall.Art.Selbst
-                ? $"nach jetzigem Stand bin ich {Tagwort(w.NaechsterEinsatz(lehrer, ausfall.Bis))} wieder da, ich melde mich, falls sich etwas ändert."
-                : $"die Betreuung ist voraussichtlich bis einschließlich {Datum(ausfall.Bis)} nötig, danach bin ich wieder da.";
+                ? $"nach jetzigem Stand bin ich {Tagwort(w.NaechsterEinsatz(lehrer, ende))} wieder da, ich melde mich, falls sich etwas ändert."
+                : $"die Betreuung ist voraussichtlich bis einschließlich {Datum(ende)} nötig, danach bin ich wieder da.";
         else if (frage.Contains("klausur") || frage.Contains("klassenarbeit") || frage.Contains("prüfung"))
             inhalt = z.Wahl(new[] { "die Klausur liegt im Umschlag in meinem Fach, die Aufsicht muss nur austeilen und einsammeln.", "bitte die Klausur verschieben, ich gebe einen Nachtermin bekannt.",
                 "die Aufgaben für die Klausur liegen im Sekretariat, Bearbeitungszeit 90 Minuten." });

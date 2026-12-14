@@ -185,17 +185,44 @@ public sealed partial class Schulsimulation
     /// <remarks>
     /// Folge- und Gesundmeldungen (Verlängerung, Bescheinigung, Zwischenstand, wieder gesund) nur, wenn die Erstmeldung dieses Ausfalls tatsächlich
     /// verschickt wurde. Sonst (Erstmeldung vor der Nachholgrenze bzw. vor dem Start, Ausfall nach geänderten Reglern oder Ausnahmen neu berechnet,
-    /// Krankmeldungen zeitweise ausgeschaltet) bliebe eine Gesundmeldung ohne vorherige Krankmeldung.
+    /// Krankmeldungen zeitweise ausgeschaltet) bliebe eine Gesundmeldung ohne vorherige Krankmeldung. Ausnahme: Verlängerung einer schon vor dem
+    /// Bekanntwerden laufenden eingetragenen Abwesenheit („fort“), sie trägt die weiteren Meldungen. Außerdem nichts, was schon gemeldet ist
+    /// (siehe <see cref="Ueberholt"/>).
     /// </remarks>
     private IEnumerable<Ereignis> Meldungen(Stand s, Simulationseinstellungen e, Weltstand w, Ausfall a) =>
         Entwuerfe(s, e, w, a).Select(x => new Ereignis(x.Schluessel, x.Zeit, () =>
         {
-            if (!x.Schluessel.EndsWith("|start", StringComparison.Ordinal) && !ErstmeldungGesendet(x.Schluessel))
+            if (!x.Schluessel.EndsWith("|start", StringComparison.Ordinal) && !x.Schluessel.Contains("|fort|", StringComparison.Ordinal) && !ErstmeldungGesendet(x.Schluessel))
                 throw new InvalidOperationException(ErstmeldungFehlt);
+            if (Ueberholt(x.Schluessel) is { } grund) throw new InvalidOperationException(grund);
             Senden(s, e, a.Lehrer, x.Text());
         }));
 
     private const string ErstmeldungFehlt = "Erstmeldung des Ausfalls nicht gesendet";
+
+    /// <summary>
+    /// Schon gemeldet (eine Meldungskette je Lehrkraft): eine Erstmeldung für Tage, die eine frühere Verlängerung bereits abdeckt; eine Verlängerung,
+    /// deren Ende schon genannt wurde (bzw. ein späteres), oder deren Zeitraum schon eine eigene Erstmeldung hatte (Ausfall nachträglich mit einer
+    /// davor eingetragenen Abwesenheit zusammengeführt). Grund bzw. null.
+    /// </summary>
+    private string? Ueberholt(string schluessel)
+    {
+        var teile = schluessel.Split('|');
+        if (teile.Length < 4 || !DateOnly.TryParseExact(teile[2], "yyyy-MM-dd", Inv, DateTimeStyles.None, out var von)) return null;
+        var gesendet = _db.Liste("SELECT schluessel FROM simulation_ereignisse WHERE schluessel LIKE @p AND ergebnis = 'ok'", r => r.Text("schluessel"),
+                Db.P("@p", $"km|{teile[1]}|%"))
+            .Select(k => k.Split('|')).Where(k => k.Length >= 4 && DateOnly.TryParseExact(k[2], "yyyy-MM-dd", Inv, DateTimeStyles.None, out _))
+            .Select(k => (Von: DateOnly.ParseExact(k[2], "yyyy-MM-dd", Inv), Art: k[3],
+                Bis: k.Length >= 5 && DateOnly.TryParseExact(k[4], "yyyy-MM-dd", Inv, DateTimeStyles.None, out var b) ? b : (DateOnly?)null)).ToList();
+        if (teile[3] == "start")
+            return gesendet.Any(g => g.Art is "verl" or "fort" && g.Von < von && g.Bis >= von) ? "Zeitraum bereits als Verlängerung gemeldet" : null;
+        if (teile[3] is "verl" or "fort" && teile.Length >= 5 && DateOnly.TryParseExact(teile[4], "yyyy-MM-dd", Inv, DateTimeStyles.None, out var bis))
+        {
+            if (gesendet.Any(g => g.Art is "verl" or "fort" && g.Von == von && g.Bis >= bis)) return "Ende bereits gemeldet";
+            if (gesendet.Any(g => g.Art == "start" && g.Von > von && g.Von <= bis)) return "Zeitraum bereits mit eigener Krankmeldung gemeldet";
+        }
+        return null;
+    }
 
     /// <summary>Basis „km|Lehrkraft|Beginn“ eines Krankmeldungsschlüssels.</summary>
     private static string Ausfallbasis(string schluessel)
@@ -204,8 +231,10 @@ public sealed partial class Schulsimulation
         return string.Join("|", teile.Take(3));
     }
 
+    /// <summary>Erstmeldung bzw. (ohne sie) Verlängerung einer schon laufenden eingetragenen Abwesenheit gesendet.</summary>
     private bool ErstmeldungGesendet(string schluessel) =>
-        Convert.ToInt32(_db.Wert("SELECT COUNT(*) FROM simulation_ereignisse WHERE schluessel = @s AND ergebnis = 'ok'", Db.P("@s", Ausfallbasis(schluessel) + "|start"))) > 0;
+        Convert.ToInt32(_db.Wert("SELECT COUNT(*) FROM simulation_ereignisse WHERE (schluessel = @s OR schluessel LIKE @f) AND ergebnis = 'ok'",
+            Db.P("@s", Ausfallbasis(schluessel) + "|start"), Db.P("@f", Ausfallbasis(schluessel) + "|fort|%"))) > 0;
 
     /// <summary>
     /// Nachbessern: bereits verschickte Folge- bzw. Gesundmeldungen ohne gesendete Erstmeldung (ältere Versionen) entfernen, nur Mitteilungen der
@@ -215,9 +244,10 @@ public sealed partial class Schulsimulation
     {
         var gesendet = _db.Liste("SELECT schluessel, zeit, ergebnis FROM simulation_ereignisse WHERE schluessel LIKE 'km|%'",
             r => (S: r.Text("schluessel"), Z: r.Text("zeit"), E: r.Text("ergebnis"))).ToList();
-        var erste = gesendet.Where(x => x.E == "ok" && x.S.EndsWith("|start", StringComparison.Ordinal)).Select(x => Ausfallbasis(x.S)).ToHashSet(StringComparer.Ordinal);
+        bool Erste(string k) => k.EndsWith("|start", StringComparison.Ordinal) || k.Contains("|fort|", StringComparison.Ordinal);
+        var erste = gesendet.Where(x => x.E == "ok" && Erste(x.S)).Select(x => Ausfallbasis(x.S)).ToHashSet(StringComparer.Ordinal);
         var n = 0;
-        foreach (var x in gesendet.Where(x => x.E == "ok" && !x.S.EndsWith("|start", StringComparison.Ordinal) && !erste.Contains(Ausfallbasis(x.S))))
+        foreach (var x in gesendet.Where(x => x.E == "ok" && !Erste(x.S) && !erste.Contains(Ausfallbasis(x.S))))
         {
             var lehrer = x.S.Split('|')[1];
             var login = KontoPraefix + "l." + (s.Lehrer.TryGetValue(lehrer, out var l) ? l.Kurz : lehrer).ToLowerInvariant();
@@ -295,13 +325,36 @@ public sealed partial class Schulsimulation
         return res;
     }
 
-    private IEnumerable<(string Schluessel, DateTime Zeit, Func<(string, string)> Text)> Entwuerfe(Stand s, Simulationseinstellungen e, Weltstand w, Ausfall a)
+    /// <summary>
+    /// Meldungen eines Ausfalls, eine Kette je Lehrkraft: Erstmeldung, Verlängerungen (jede mit einem späteren Rückkehrtag als zuletzt genannt),
+    /// Nachträge und Gesundmeldung; Bis = in der Meldung genanntes Ende (Erstmeldung, Verlängerung), sonst null. An einem Tag höchstens eine
+    /// Meldung: Nachträge (Bescheinigung, Zwischenstand, Gesundmeldung) entfallen an einem Tag, an dem schon eine andere Meldung der Kette kommt.
+    /// </summary>
+    private List<(string Schluessel, DateTime Zeit, Func<(string, string)> Text, DateOnly? Bis)> Entwuerfe(Stand s, Simulationseinstellungen e, Weltstand w, Ausfall a)
+    {
+        var res = new List<(string Schluessel, DateTime Zeit, Func<(string, string)> Text, DateOnly? Bis)>();
+        foreach (var x in EntwuerfeRoh(s, e, w, a).OrderBy(x => x.Bis is null ? 1 : 0).ThenBy(x => x.Zeit))
+            if (x.Bis is not null || !res.Any(y => y.Zeit.Date == x.Zeit.Date)) res.Add(x);
+        return res.OrderBy(x => x.Zeit).ToList();
+    }
+
+    /// <summary>Zuletzt (bis <paramref name="jetzt"/>) in einer Meldung genanntes Ende des Ausfalls; ohne Meldung null.</summary>
+    private DateOnly? GenanntesEnde(Stand s, Simulationseinstellungen e, Weltstand w, Ausfall a, DateTime jetzt) =>
+        Entwuerfe(s, e, w, a).Where(x => x.Bis is not null && x.Zeit <= jetzt).Select(x => x.Bis).LastOrDefault();
+
+    /// <summary>Verlängert ein neues Ende die Abwesenheit wirklich (späterer Rückkehrtag als beim zuletzt genannten Ende)?</summary>
+    private static bool Verlaengert(Weltstand w, string lehrer, DateOnly alt, DateOnly neu) => neu > alt && w.NaechsterEinsatz(lehrer, neu) > w.NaechsterEinsatz(lehrer, alt);
+
+    private IEnumerable<(string Schluessel, DateTime Zeit, Func<(string, string)> Text, DateOnly? Bis)> EntwuerfeRoh(Stand s, Simulationseinstellungen e, Weltstand w, Ausfall a)
     {
         var z = Zufall.Fuer(w.Seed, "km", a.Lehrer, a.Von);
         var startZeit = DateTime.TryParse(e.Start, Inv, DateTimeStyles.None, out var st) ? st.AddMinutes(1) : DateTime.MinValue;
         var basis = $"km|{a.Lehrer}|{a.Von:yyyy-MM-dd}";
         // ohne eine einzige betroffene Stunde laut aktuellem Plan (freie Tage, alles entfällt ohnehin) meldet sich niemand
         if (!HatBetroffene(s, w, a)) yield break;
+        // erster Abschnitt; anschließende Abschnitte (siehe Verketten) kommen als Verlängerung
+        var eigene = a.EigeneTage;
+        var eigenesBis = eigene[^1];
         // Erste Meldung: Termine einige Tage vorher; später kommen am Morgen selbst; früher gehen im Lauf des Vormittags;
         // sonst meist am Nachmittag bzw. Abend davor, manchmal nachts bzw. früh morgens
         DateTime zeit;
@@ -334,56 +387,85 @@ public sealed partial class Schulsimulation
             if (a.Art.Id is "op" or "reha" && z.Chance(0.6)) zeit = Um(a.Von.AddDays(-z.Zahl(3, 10)), z.Zahl(13 * 60, 20 * 60));
         }
         // eingetragene Abwesenheit: nie vor dem Zeitpunkt, zu dem sie bekannt war; erst am ersten Tag nach Unterrichtsbeginn bekannt, gibt es keine
-        // (rückdatierte) Meldung; genannt wird das zuerst eingetragene Ende, eine spätere Verlängerung kommt als eigene Meldung
+        // (rückdatierte) Meldung, nur eine anschließende Verlängerung; genannt wird das zuerst eingetragene Ende, eine spätere Verlängerung kommt
+        // als eigene Meldung
         DateOnly? festEnde = null;
+        var ohneStart = false;
         if (a.Eingetragen)
         {
             var bekannt = GesehenAm(a.Lehrer, a.Von).AddMinutes(Zufall.Fuer(w.Seed, "kme", a.Lehrer, a.Von).Zahl(10, 90));
             if (zeit < bekannt) zeit = bekannt;
-            if (zeit > Um(a.Von, 7 * 60 + 30)) yield break;
+            if (zeit > Um(a.Von, 7 * 60 + 30))
+            {
+                if (a.Folge.Count == 0) yield break;
+                ohneStart = true;
+            }
             festEnde = ErstesEnde(a);
         }
         // lange Ausfälle: zuerst bis zum Ende der ersten Woche (bzw. bei OP und Reha gleich länger), dann Verlängerungen (Folgebescheinigungen)
         var abschnitt = a.Art.Id is "op" or "reha" ? 10 : 5;
-        var lang = festEnde is null && a.Tage.Count > abschnitt + 1;
-        var ersteBis = festEnde ?? (lang ? a.Tage[abschnitt - 1] : a.Bis);
-        yield return (basis + "|start", Max(zeit, startZeit), () => Krankmeldung(s, w, a, ersteBis, Zufall.Fuer(w.Seed, "km", a.Lehrer, a.Von, "text")));
-        if (festEnde is { } fe && a.Bis > fe)
+        var lang = festEnde is null && eigene.Count > abschnitt + 1;
+        var ersteBis = festEnde ?? (lang ? eigene[abschnitt - 1] : eigenesBis);
+        var erstZeit = Max(zeit, startZeit);
+        if (!ohneStart) yield return (basis + "|start", erstZeit, () => Krankmeldung(s, w, a, ersteBis, Zufall.Fuer(w.Seed, "km", a.Lehrer, a.Von, "text")), ersteBis);
+        // zuletzt genanntes Ende: jede Verlängerung nennt einen späteren Rückkehrtag
+        var genannt = ersteBis;
+        if (festEnde is { } fe && Verlaengert(w, a.Lehrer, fe, eigenesBis))
         {
-            var zv = Zufall.Fuer(w.Seed, "kmv", a.Lehrer, a.Von, a.Bis);
+            var zv = Zufall.Fuer(w.Seed, "kmv", a.Lehrer, a.Von, eigenesBis);
             var zeitV = Um(fe, zv.Zahl(12 * 60, 19 * 60));
-            var bekannt = GesehenAm(a.Lehrer, a.Von, a.Bis).AddMinutes(zv.Zahl(10, 90));
+            var bekannt = GesehenAm(a.Lehrer, a.Von, eigenesBis).AddMinutes(zv.Zahl(10, 90));
             if (zeitV < bekannt) zeitV = bekannt;
-            yield return ($"{basis}|verl|{a.Bis:yyyy-MM-dd}", Max(zeitV, startZeit), () => Verlaengerung(s, w, a, a.Bis, Zufall.Fuer(w.Seed, "kmv", a.Lehrer, a.Von, a.Bis, "text")));
+            yield return ($"{basis}|verl|{eigenesBis:yyyy-MM-dd}", Max(zeitV, startZeit), () => Verlaengerung(s, w, a, eigenesBis, Zufall.Fuer(w.Seed, "kmv", a.Lehrer, a.Von, eigenesBis, "text")), eigenesBis);
+            genannt = eigenesBis;
         }
         if (lang)
-            for (var i = abschnitt; i < a.Tage.Count; i += abschnitt)
+            for (var i = abschnitt; i < eigene.Count; i += abschnitt)
             {
-                var bis = a.Tage[Math.Min(a.Tage.Count - 1, i + abschnitt - 1)];
+                var bis = eigene[Math.Min(eigene.Count - 1, i + abschnitt - 1)];
+                if (!Verlaengert(w, a.Lehrer, genannt, bis)) continue;
                 var zv = Zufall.Fuer(w.Seed, "kmv", a.Lehrer, a.Von, i);
-                var tag = a.Tage[i - 1];
+                var tag = eigene[i - 1];
                 // liegt ein Wochenende dazwischen, kommt die Folgebescheinigung oft erst am Samstag bzw. Sonntag
-                var naechster = a.Tage[i];
+                var naechster = eigene[i];
                 var wochenende = Enumerable.Range(1, Math.Max(0, naechster.DayNumber - tag.DayNumber - 1)).Select(n => tag.AddDays(n)).ToList();
                 var zeitV = wochenende.Count > 0 && zv.Chance(0.45) ? Um(zv.Wahl(wochenende), zv.Zahl(11 * 60, 20 * 60 + 30)) : Um(tag, zv.Zahl(12 * 60, 19 * 60));
-                yield return ($"{basis}|verl|{i}", Max(zeitV, startZeit), () => Verlaengerung(s, w, a, bis, Zufall.Fuer(w.Seed, "kmv", a.Lehrer, a.Von, i, "text")));
+                yield return ($"{basis}|verl|{i}", Max(zeitV, startZeit), () => Verlaengerung(s, w, a, bis, Zufall.Fuer(w.Seed, "kmv", a.Lehrer, a.Von, i, "text")), bis);
+                genannt = bis;
             }
+        // anschließende Abschnitte (noch krank, nach dem Wochenende bzw. den freien Tagen nicht wieder da): Verlängerung am letzten Tag davor
+        // (nachmittags, nach dem Arztbesuch) bzw. an einem freien Tag dazwischen; eingetragene nie vor ihrem Bekanntwerden
+        foreach (var f in a.Folge)
+        {
+            if (!Verlaengert(w, a.Lehrer, genannt, f.Bis)) continue;
+            var zf = Zufall.Fuer(w.Seed, "kmf", a.Lehrer, a.Von, f.Bis);
+            var vorher = a.Tage.Last(t => t < f.Von);
+            var frei = Enumerable.Range(1, Math.Max(0, f.Von.DayNumber - vorher.DayNumber - 1)).Select(n => vorher.AddDays(n)).ToList();
+            var zeitF = frei.Count > 0 && zf.Chance(0.4) ? Um(zf.Wahl(frei), zf.Zahl(11 * 60, 19 * 60)) : Um(vorher, zf.Zahl(12 * 60, 19 * 60));
+            if (f.Eingetragen && GesehenAm(a.Lehrer, f.Von, f.Bis).AddMinutes(zf.Zahl(10, 90)) is var bekannt && zeitF < bekannt) zeitF = bekannt;
+            // nicht am selben Abend wie die Erstmeldung
+            if (!ohneStart && zeitF < erstZeit.AddHours(12)) zeitF = erstZeit.AddHours(12);
+            var bisF = f.Bis;
+            // ohne eigene Erstmeldung trägt die Verlängerung die weiteren Meldungen („fort“)
+            yield return ($"{basis}|{(ohneStart ? "fort" : "verl")}|{bisF:yyyy-MM-dd}", Max(zeitF, startZeit), () => Verlaengerung(s, w, a, bisF, Zufall.Fuer(w.Seed, "kmf", a.Lehrer, a.Von, bisF, "text")), bisF);
+            genannt = bisF;
+        }
         // Bescheinigung nachgereicht (bei mehrtägiger Erkrankung), Zwischenstand bei Corona
         var za = Zufall.Fuer(w.Seed, "kma", a.Lehrer, a.Von);
         // freie Tage (Wochenende) innerhalb des Ausfalls: Nachträge kommen dann oft am Samstag bzw. Sonntag
         var freiImAusfall = Enumerable.Range(1, Math.Max(0, a.Bis.DayNumber - a.Von.DayNumber - 1)).Select(n => a.Von.AddDays(n)).Where(t => !a.Tage.Contains(t)).ToList();
         DateOnly Nachtragstag() => freiImAusfall.Count > 0 && za.Chance(0.4) ? za.Wahl(freiImAusfall) : a.Tage[1];
         if (a.Art.Selbst && !a.Art.Teil && a.Tage.Count >= 3 && za.Chance(0.35))
-            yield return ($"{basis}|au", Max(Um(Nachtragstag(), za.Zahl(11 * 60, 18 * 60)), startZeit), () => AuNachgereicht(s, w, a, Zufall.Fuer(w.Seed, "kma", a.Lehrer, a.Von, "au")));
+            yield return ($"{basis}|au", Max(Um(Nachtragstag(), za.Zahl(11 * 60, 18 * 60)), startZeit), () => AuNachgereicht(s, w, a, Zufall.Fuer(w.Seed, "kma", a.Lehrer, a.Von, "au")), null);
         if (a.Art.Id == "corona" && a.Tage.Count >= 3 && za.Chance(0.6))
-            yield return ($"{basis}|update", Max(Um(Nachtragstag(), za.Zahl(15 * 60, 20 * 60)), startZeit), () => CoronaZwischenstand(s, w, a, Zufall.Fuer(w.Seed, "kma", a.Lehrer, a.Von, "up")));
+            yield return ($"{basis}|update", Max(Um(Nachtragstag(), za.Zahl(15 * 60, 20 * 60)), startZeit), () => CoronaZwischenstand(s, w, a, Zufall.Fuer(w.Seed, "kma", a.Lehrer, a.Von, "up")), null);
         if (a.Tage.Count >= 2 && z.Chance(0.5) || a.Tage.Count >= 8 && z.Chance(0.8))
         {
             var zg = Zufall.Fuer(w.Seed, "kmg", a.Lehrer, a.Von);
             // vor einem Wochenende bzw. Ferien: auch am Sonntag bzw. letzten Ferientag
             var wieder = w.NaechsterEinsatz(a.Lehrer, a.Bis);
             var tagG = wieder.DayNumber - a.Bis.DayNumber > 1 && zg.Chance(0.4) ? wieder.AddDays(-1) : a.Bis;
-            yield return ($"{basis}|gesund", Max(Um(tagG, zg.Zahl(15 * 60, 20 * 60 + 30)), startZeit), () => Gesundmeldung(s, w, a, Zufall.Fuer(w.Seed, "kmg", a.Lehrer, a.Von, "text")));
+            yield return ($"{basis}|gesund", Max(Um(tagG, zg.Zahl(15 * 60, 20 * 60 + 30)), startZeit), () => Gesundmeldung(s, w, a, Zufall.Fuer(w.Seed, "kmg", a.Lehrer, a.Von, "text")), null);
         }
     }
 

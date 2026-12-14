@@ -71,13 +71,39 @@ public sealed partial class Schulsimulation
     }, a.Art.Kurz.Length > 0 ? a.Art.Kurz[0] : "");
 
     /// <summary>Meldungen zu einem Ausfall (fest je Startwert, Lehrkraft und Beginn).</summary>
-    public IEnumerable<Abwesenheitsmeldung> AbwesenheitsmeldungenZu(Stand s, Simulationseinstellungen e, Weltstand w, Ausfall a)
+    public IEnumerable<Abwesenheitsmeldung> AbwesenheitsmeldungenZu(Stand s, Simulationseinstellungen e, Weltstand w, Ausfall a) =>
+        ErsterAbschnittGemeldet(s, e, w, a).Concat(FortsetzungenGemeldet(s, e, w, a));
+
+    /// <summary>
+    /// Anschließende simulierte Abschnitte (siehe <see cref="Verketten"/>): kurz nach der Verlängerung an die Verteilerliste (bzw. am Nachmittag
+    /// davor) ab dem Tag nach dem bisherigen Ende gemeldet; die Übernahme verlängert die vorhandene Absenz. Unabhängig davon, ob der erste Abschnitt so
+    /// gemeldet wurde (eine eingetragene Abwesenheit kennt die Vertretungsplanung schon, die Verlängerung nicht). Eingetragene Abschnitte sind
+    /// schon bekannt.
+    /// </summary>
+    private IEnumerable<Abwesenheitsmeldung> FortsetzungenGemeldet(Stand s, Simulationseinstellungen e, Weltstand w, Ausfall a)
+    {
+        if (a.Folge.All(f => f.Eingetragen)) yield break;
+        var startZeit = DateTime.TryParse(e.Start, Inv, DateTimeStyles.None, out var st) ? st.AddMinutes(1) : DateTime.MinValue;
+        var verlaengerungen = Entwuerfe(s, e, w, a).Where(x => x.Bis is not null && !x.Schluessel.EndsWith("|start", StringComparison.Ordinal))
+            .GroupBy(x => x.Bis!.Value).ToDictionary(g => g.Key, g => g.First().Zeit);
+        foreach (var f in a.Folge.Where(f => !f.Eingetragen))
+        {
+            var zf = Zufall.Fuer(w.Seed, "kwf", a.Lehrer, a.Von, f.Bis);
+            if (!zf.Chance(w.Intensitaet.Abwesenheitsmeldungen / 100.0)) continue;
+            var zeitF = verlaengerungen.TryGetValue(f.Bis, out var v) ? v.AddMinutes(zf.Zahl(3, 45)) : Um(f.Von.AddDays(-1), zf.Zahl(16 * 60, 21 * 60));
+            // ab dem Tag nach dem bisherigen Ende (freie Tage dazwischen eingeschlossen), damit die Übernahme lückenlos verlängert
+            var ab = a.Tage.Last(t => t < f.Von).AddDays(1);
+            yield return new($"kw|{a.Lehrer}|{a.Von:yyyy-MM-dd}|f{f.Bis:yyyy-MM-dd}", a.Lehrer, Max(zeitF, startZeit), "melden", ab, f.Bis, null, null, "sauber", a);
+        }
+    }
+
+    private List<Abwesenheitsmeldung> ErsterAbschnittGemeldet(Stand s, Simulationseinstellungen e, Weltstand w, Ausfall a)
     {
         var it = w.Intensitaet;
         var z = Zufall.Fuer(w.Seed, "kw", a.Lehrer, a.Von);
         var anteil = it.Abwesenheitsmeldungen / 100.0;
         // schon eingetragene Absenz: meldet seltener zusätzlich (aber es kommt vor)
-        if (!z.Chance(a.Eingetragen ? anteil * 0.5 : anteil)) return Array.Empty<Abwesenheitsmeldung>();
+        if (!z.Chance(a.Eingetragen ? anteil * 0.5 : anteil)) return new();
         var startZeit = DateTime.TryParse(e.Start, Inv, DateTimeStyles.None, out var st) ? st.AddMinutes(1) : DateTime.MinValue;
         var basis = $"kw|{a.Lehrer}|{a.Von:yyyy-MM-dd}";
         var res = new List<Abwesenheitsmeldung>();
@@ -90,6 +116,8 @@ public sealed partial class Schulsimulation
             ?? (a.Eingetragen || z.Chance(0.3) ? Um(a.Von, z.Zahl(5 * 60 + 40, 7 * 60 + 20)) : Um(a.Von.AddDays(-1), z.Zahl(16 * 60, 21 * 60)));
         var variante = z.Chance(it.UnsaubereMeldungen / 100.0) ? z.Wahl(Meldungsvarianten) : "sauber";
         if (a.Eingetragen) variante = "eingetragen";
+        // eingetragene Abwesenheit: erst, wenn sie bekannt ist (sonst sähe die eingetragene Absenz wie eine aus dieser Meldung übernommene aus)
+        if (a.Eingetragen && GesehenAm(a.Lehrer, a.Von).AddMinutes(Zufall.Fuer(w.Seed, "kwe", a.Lehrer, a.Von).Zahl(10, 90)) is var bekannt && zeit < bekannt) zeit = bekannt;
 
         if (a.Art.Teil)
         {
@@ -102,16 +130,21 @@ public sealed partial class Schulsimulation
             return res;
         }
 
-        // lange Ausfälle wie in den Mitteilungen: zunächst bis zum Ende der ersten Woche (Operation, Reha: zwei Wochen), dann Verlängerungen
+        // lange Ausfälle wie in den Mitteilungen: zunächst bis zum Ende der ersten Woche (Operation, Reha: zwei Wochen), dann Verlängerungen;
+        // anschließende Abschnitte (siehe Verketten) werden wie in der Mitteilung als Verlängerung gemeldet
+        var eigene = a.EigeneTage;
+        var eigenesBis = eigene[^1];
         var abschnitt = a.Art.Id is "op" or "reha" ? 10 : 5;
-        var lang = !a.Eingetragen && a.Tage.Count > abschnitt + 1;
-        var ersteBis = lang ? a.Tage[abschnitt - 1] : a.Bis;
+        var lang = !a.Eingetragen && eigene.Count > abschnitt + 1;
+        var ersteBis = lang ? eigene[abschnitt - 1] : eigenesBis;
         var von = a.Von;
         var bis = ersteBis;
         // Varianten, die für diesen Ausfall nicht passen, weichen auf eine verwandte aus
         if (variante == "frueher" && lang) variante = "gesamt";
         if (variante == "gesamt" && !lang) variante = "doppelt";
-        if (variante == "korrektur" && (lang || a.Tage.Count < 2)) variante = "doppelt";
+        if (variante == "korrektur" && (lang || eigene.Count < 2)) variante = "doppelt";
+        // mit Verlängerung: kein zu langes bzw. zu kurzes Ende im ersten Abschnitt (die Verlängerung schließt direkt an)
+        if (a.Folge.Count > 0 && variante is "frueher" or "korrektur" or "gesamt" or "kalender") variante = "doppelt";
         if (variante == "frei")
         {
             // nur über Tage ohne Schule (Wochenende, Feiertag, Ferien): an Schultagen wäre die Lehrkraft ja anwesend gewesen
@@ -129,7 +162,7 @@ public sealed partial class Schulsimulation
             case "nachtraeglich":
             {
                 // erst am zweiten Tag bzw. (eintägig) am Tag danach gemeldet, rückwirkend ab dem ersten Tag
-                var tag = a.Tage.Count > 1 ? a.Tage[1] : w.Schultag(a.Bis.AddDays(1), 0);
+                var tag = eigene.Count > 1 ? eigene[1] : w.Schultag(eigenesBis.AddDays(1), 0);
                 zeit = Um(tag, z.Zahl(8 * 60, 15 * 60));
                 break;
             }
@@ -145,7 +178,7 @@ public sealed partial class Schulsimulation
         if (variante == "korrektur")
         {
             // zuerst zu kurz gemeldet, kurz darauf richtig
-            Neu("1", zeit, "melden", von, a.Tage[^2], variante);
+            Neu("1", zeit, "melden", von, eigene[^2], variante);
             Neu("2", zeit.AddMinutes(z.Zahl(20, 240)), "melden", von, bis, variante);
         }
         else
@@ -155,11 +188,11 @@ public sealed partial class Schulsimulation
         }
         // Verlängerungen langer Ausfälle: am letzten gemeldeten Tag für die Zeit danach (bzw. „gesamt“ ab dem ersten Tag)
         if (lang)
-            for (var i = abschnitt; i < a.Tage.Count; i += abschnitt)
+            for (var i = abschnitt; i < eigene.Count; i += abschnitt)
             {
-                var ende = a.Tage[Math.Min(a.Tage.Count - 1, i + abschnitt - 1)];
+                var ende = eigene[Math.Min(eigene.Count - 1, i + abschnitt - 1)];
                 var zv = Zufall.Fuer(w.Seed, "kwv", a.Lehrer, a.Von, i);
-                var vorher = a.Tage[i - 1];
+                var vorher = eigene[i - 1];
                 Neu($"v{i}", Um(vorher, zv.Zahl(12 * 60, 19 * 60)), "melden", variante == "gesamt" ? a.Von : vorher.AddDays(1), ende, variante);
             }
         // früher wieder da als gemeldet: am Vortag der Rückkehr „wieder anwesend“

@@ -18,6 +18,13 @@ public sealed partial class Schulsimulation
     {
         /// <summary>Aus einer Abwesenheitsmeldung der simulierten Lehrkraft übernommen (UntPlanWeb, „Absenzen*“), nicht von der Vertretungsplanung selbst eingetragen.</summary>
         public bool AusMeldung { get; init; }
+        /// <summary>
+        /// Von der Vertretungsplanung eingetragen, ab diesem Tag aber durch die Abwesenheitsmeldung der simulierten Lehrkraft verlängert (beim
+        /// Übernehmen zusammengeführt); null: ganz eingetragen bzw. ganz gemeldet (<see cref="AusMeldung"/>).
+        /// </summary>
+        public DateOnly? GemeldetAb { get; init; }
+        /// <summary>Tage, die die Vertretungsplanung selbst eingetragen hat (ohne die aus Meldungen der Simulation).</summary>
+        public List<DateOnly> PlanTage => AusMeldung ? new() : GemeldetAb is { } g ? Tage.Where(t => t < g).ToList() : Tage;
         public DateOnly Von => Tage[0];
         public DateOnly Bis => Tage[^1];
     }
@@ -44,18 +51,41 @@ public sealed partial class Schulsimulation
         return "";
     }
 
-    /// <summary>Lehrkraft und Zeitraum der Abwesenheitsmeldungen der simulierten Konten (offen bzw. schon übernommen).</summary>
-    private Dictionary<string, List<(DateOnly Von, DateOnly Bis)>> SimulierteAbwesenheitsmeldungen()
+    /// <summary>Lehrkraft, Zeitraum und Zeitpunkt der Abwesenheitsmeldungen der simulierten Konten (offen bzw. schon übernommen).</summary>
+    private Dictionary<string, List<(DateOnly Von, DateOnly Bis, DateTime Erstellt)>> SimulierteAbwesenheitsmeldungen()
     {
-        var res = new Dictionary<string, List<(DateOnly, DateOnly)>>(Ci);
-        foreach (var (l, v, b) in _db.Liste($"SELECT lehrer, von, bis FROM rueckmeldungen WHERE typ = 'absenz' AND benutzer_id IN {SimKonten}",
-                     r => (r.TextOderNull("lehrer") ?? "", r.TextOderNull("von") ?? "", r.TextOderNull("bis") ?? "")))
+        var res = new Dictionary<string, List<(DateOnly, DateOnly, DateTime)>>(Ci);
+        foreach (var (l, v, b, e) in _db.Liste($"SELECT lehrer, von, bis, erstellt FROM rueckmeldungen WHERE typ = 'absenz' AND benutzer_id IN {SimKonten}",
+                     r => (r.TextOderNull("lehrer") ?? "", r.TextOderNull("von") ?? "", r.TextOderNull("bis") ?? "", r.TextOderNull("erstellt") ?? "")))
             if (l.Length > 0 && DateOnly.TryParse(v, CultureInfo.InvariantCulture, out var von) && DateOnly.TryParse(b.Length > 0 ? b : v, CultureInfo.InvariantCulture, out var bis))
             {
                 if (!res.TryGetValue(l, out var liste)) res[l] = liste = new();
-                liste.Add((von, bis));
+                liste.Add((von, bis, DateTime.TryParse(e, CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : DateTime.MinValue));
             }
         return res;
+    }
+
+    /// <summary>
+    /// Herkunft einer eingetragenen Abwesenheit: erst nach einer Abwesenheitsmeldung der simulierten Lehrkraft bekannt geworden (ganz aus der
+    /// Meldung, <see cref="EingetrageneAbsenz.AusMeldung"/>), oder vorher eingetragen und erst durch eine Meldung verlängert (die Übernahme führt die
+    /// anschließende Meldung mit der vorhandenen Absenz zusammen, <see cref="EingetrageneAbsenz.GemeldetAb"/>). Ein Ende stammt aus einer Meldung, wenn
+    /// eine vorher abgeschickte Meldung diesen Tag umfasst; eine Meldung zu einer schon eingetragenen Abwesenheit ändert nichts.
+    /// </summary>
+    private EingetrageneAbsenz Herkunft(EingetrageneAbsenz x, Dictionary<string, List<(DateOnly Von, DateOnly Bis, DateTime Erstellt)>> gemeldet)
+    {
+        if (!gemeldet.TryGetValue(x.Lehrer, out var l)) return x;
+        var meldungen = l.Where(m => m.Von <= x.Bis && m.Bis >= x.Von).ToList();
+        if (meldungen.Count == 0) return x;
+        if (GesehenAm(x.Lehrer, x.Von) >= meldungen.Min(m => m.Erstellt)) return x with { AusMeldung = true };
+        var praefix = GesehenKey(x.Lehrer, x.Von) + "|";
+        var enden = Gesehen().Where(g => g.Key.StartsWith(praefix, StringComparison.OrdinalIgnoreCase))
+            .Select(g => (Bis: DateOnly.TryParse(g.Key[praefix.Length..], CultureInfo.InvariantCulture, out var b) ? b : x.Bis, Zeit: g.Value))
+            .Append((x.Bis, GesehenAm(x.Lehrer, x.Von, x.Bis))).ToList();
+        var eingetragenBis = x.Von.AddDays(-1);
+        foreach (var (bis, zeit) in enden)
+            if (!meldungen.Any(m => m.Erstellt <= zeit && m.Von <= bis && m.Bis >= bis) && bis > eingetragenBis) eingetragenBis = bis;
+        if (eingetragenBis >= x.Bis) return x;
+        return eingetragenBis < x.Von ? x with { AusMeldung = true } : x with { GemeldetAb = x.Tage.First(t => t > eingetragenBis) };
     }
 
     /// <summary>Lehrer-Absenzen aus UntPlan als eingetragene Abwesenheiten (nur Schultage, ohne ausgenommene Lehrkräfte).</summary>
@@ -86,11 +116,22 @@ public sealed partial class Schulsimulation
         eigene = new();
         if (eingetragen.Count == 0) return simuliert;
         bool Ueberlappt(Ausfall x, EingetrageneAbsenz e) => Ci.Equals(x.Lehrer, e.Lehrer) && x.Tage.Any(e.Tage.Contains);
-        // aus der eigenen Abwesenheitsmeldung übernommen: simulierte Ausfälle bleiben (Rückfall, obwohl die Absenz wegen einer zu langen Meldung noch läuft)
-        var res = simuliert.Where(x => !eingetragen.Any(e => !e.AusMeldung && Ueberlappt(x, e) && x.Von > e.Von)).ToList();
-        foreach (var e in eingetragen.OrderBy(x => x.Von).ThenBy(x => x.Lehrer, StringComparer.Ordinal))
+        // aus der eigenen Abwesenheitsmeldung übernommen: simulierte Ausfälle bleiben (Rückfall, obwohl die Absenz wegen einer zu langen Meldung noch läuft);
+        // ebenso über die Tage, um die eine eigene Meldung eine eingetragene Abwesenheit verlängert hat
+        var res = simuliert.Where(x => !eingetragen.Any(e => Ci.Equals(x.Lehrer, e.Lehrer) && x.Tage.Any(e.PlanTage.Contains) && x.Von > e.Von)).ToList();
+        foreach (var eintrag in eingetragen.OrderBy(x => x.Von).ThenBy(x => x.Lehrer, StringComparer.Ordinal))
         {
-            if (res.Any(x => Ueberlappt(x, e)) || eigene.Any(x => Ci.Equals(x.Lehrer, e.Lehrer) && x.Tage.Any(e.Tage.Contains))) continue;
+            var e = eintrag;
+            if (eigene.Any(x => Ci.Equals(x.Lehrer, e.Lehrer) && x.Tage.Any(e.Tage.Contains))) continue;
+            if (res.Any(x => Ueberlappt(x, e)))
+            {
+                // eigene Meldung, beim Übernehmen mit einer davor eingetragenen Abwesenheit zusammengeführt (Verlängerung): der eingetragene Teil
+                // bleibt als eigener Abschnitt (der simulierte schließt daran an, siehe Verketten), sonst fiele er weg und der simulierte Ausfall sähe
+                // wie eine neue Erkrankung aus
+                var plan = e.PlanTage;
+                if (e.Teil || plan.Count == 0 || plan.Count == e.Tage.Count || res.Any(x => Ci.Equals(x.Lehrer, e.Lehrer) && x.Tage.Any(plan.Contains))) continue;
+                e = e with { Tage = plan, GemeldetAb = null };
+            }
             eigene.Add(e);
             if (e.Typ.Length == 0 || Anliegenarten.Any(a => a.Id == e.Typ)) continue;
             var z = Zufall.Fuer(seed, "ein", e.Lehrer, e.Von);
@@ -159,8 +200,10 @@ public sealed partial class Schulsimulation
         var bekannt = Gesehen().Where(x => x.Key.StartsWith(praefix, StringComparison.OrdinalIgnoreCase))
             .Select(x => (Zeit: x.Value, Bis: DateOnly.TryParse(x.Key[praefix.Length..], CultureInfo.InvariantCulture, out var b) ? b : a.Bis))
             .OrderBy(x => x.Zeit).ThenBy(x => x.Bis).ToList();
-        var ende = bekannt.Count > 0 ? bekannt[0].Bis : a.Bis;
-        return a.Tage.LastOrDefault(t => t <= ende, a.Von);
+        // ohne anschließende Abschnitte (siehe Verketten): die kommen als eigene Verlängerung
+        var eigene = a.EigeneTage;
+        var ende = bekannt.Count > 0 ? bekannt[0].Bis : eigene[^1];
+        return eigene.LastOrDefault(t => t <= ende, a.Von);
     }
 
     // ------------------------------------------------------------------------------------------ Anfragen zu eingetragenen Abwesenheiten
