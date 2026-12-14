@@ -32,6 +32,8 @@ public sealed class RaumZuordnenVertretungDialog : Dialog
     private readonly CheckBox _zusatz = new() { Text = "Zusätzlichen Raum zuordnen", Left = 390, Top = 92, AutoSize = true };
     // wie im Vertretungsvorschlag: belegte Räume standardmäßig ausgeblendet, über den Haken einblendbar
     private readonly CheckBox _besetzt = new() { Text = "Auch besetzte Räume anzeigen", Left = 390, Top = 110, AutoSize = true };
+    // Kopplung: Raumänderung nur für die markierte Zeile (Teil der Kopplung) – sonst zieht die Kopplung im gemeinsamen Raum mit um
+    private readonly CheckBox _nurZeile = new() { Text = "Nur für die markierte Kopplungszeile", Left = 622, Top = 92, AutoSize = true, Visible = false };
     private readonly RaumListe _raeume = new("raumzuordnen") { Left = 389, Top = 146, Width = 436, Height = 244, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom };
     private bool _laedt;
 
@@ -120,14 +122,16 @@ public sealed class RaumZuordnenVertretungDialog : Dialog
             _links.Columns[_links.Columns.Add(n, k)].Width = w;
         foreach (var (n, w) in new[] { ("Rm", 36), ("Kap", 29), ("AR", 57), ("SR", 51), ("B", 44), ("RG", 70), ("Ga", 33), ("St", 45), ("KD", 49) })
             if (_raeume.Raster.Columns[n] is { } rc) rc.Width = w;
-        Controls.AddRange(new Control[] { _info, _details, _links, pfeil, loeschen, anwenden, _lang, _resize, _zusatz, _besetzt, _raeume });
+        Controls.AddRange(new Control[] { _info, _details, _links, pfeil, loeschen, anwenden, _lang, _resize, _zusatz, _besetzt, _nurZeile, _raeume });
+        _nurZeile.Visible = _ziele.Count(z => z.UnterrichtId.HasValue) > 1;
+        tip.SetToolTip(_nurZeile, "Die Raumänderung gilt nur für die markierte Zeile; die übrigen Zeilen der Kopplung bleiben in ihrem Raum.");
 
         _resize.Checked = AppZustand.Einstellungen.RaumDialogAutoResizeAus;
         if (_resize.Checked && AppZustand.Einstellungen.RaumDialogGroesse is { Width: > 0 } gr) ClientSize = gr;
         _resize.CheckedChanged += (_, _) => { AppZustand.Einstellungen.RaumDialogAutoResizeAus = _resize.Checked; AppZustand.Einstellungen.Speichern(); };
         FormClosed += (_, _) => { if (_resize.Checked) { AppZustand.Einstellungen.RaumDialogGroesse = ClientSize; AppZustand.Einstellungen.Speichern(); } };
 
-        _links.SelectionChanged += (_, _) => { if (!_laedt) { Info(); Rechts(); } };
+        _links.SelectionChanged += (_, _) => { if (!_laedt) { NurZeileVorgabe(); Info(); Rechts(); } };
         _stundeRb.CheckedChanged += (_, _) => { if (_stundeRb.Checked) { Info(); Rechts(); } };
         _blockRb.CheckedChanged += (_, _) => { if (_blockRb.Checked) { Info(); Rechts(); } };
         _lang.CheckedChanged += (_, _) => { _raeume.Langname = _lang.Checked; Alles(); };
@@ -138,6 +142,13 @@ public sealed class RaumZuordnenVertretungDialog : Dialog
         loeschen.Click += (_, _) => Loeschen();
         _links.KeyDown += (_, e) => { if (e.KeyCode == Keys.Delete) { Loeschen(); e.Handled = true; } };
         Alles();
+        NurZeileVorgabe();
+    }
+
+    /// <summary>Vorgabe des Hakens „Nur für die markierte Kopplungszeile“: wie bisher für die Zeile festgelegt.</summary>
+    private void NurZeileVorgabe()
+    {
+        if (_nurZeile.Visible && AktuellesZiel is { } z) _nurZeile.Checked = ZeileVon(z)?.RaumNurZeile == true;
     }
 
     private Ziel? AktuellesZiel => _ziele.ElementAtOrDefault(Math.Max(0, _links.CurrentRow?.Index ?? 0));
@@ -227,8 +238,9 @@ public sealed class RaumZuordnenVertretungDialog : Dialog
         {
             AppZustand.Doc.Aendern(text, AenderungsArt.Vertretung, d =>
             {
-                if (z.UnterrichtId is int uid) Raumvertretungen.Zuordnen(d, uid, z.Zeile ?? 0, _datum, stunden, raum, zusatz, loesung, AppZustand.Benutzer);
-                else if (d.Vertretungen.FirstOrDefault(x => x.Id == z.VertretungId) is { } v) Raumvertretungen.Zuordnen(d, v, raum, zusatz, loesung, AppZustand.Benutzer);
+                bool? nurZeile = _nurZeile.Visible ? _nurZeile.Checked : null;
+                if (z.UnterrichtId is int uid) Raumvertretungen.Zuordnen(d, uid, z.Zeile ?? 0, _datum, stunden, raum, zusatz, loesung, AppZustand.Benutzer, nurZeile);
+                else if (d.Vertretungen.FirstOrDefault(x => x.Id == z.VertretungId) is { } v) Raumvertretungen.Zuordnen(d, v, raum, zusatz, loesung, AppZustand.Benutzer, nurZeile);
             });
             Aenderungen++;
         }

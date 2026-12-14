@@ -701,8 +701,17 @@ public static class StundenplanAenderungen
                     // Räume sind genau die Zusatzräume der gemeldeten Zeile (gelöschte Zusatzräume verschwinden).
                     var uid = a.UnterrichtId!.Value;
                     var gemeldet = a.ZeilenIndex ?? 0;
-                    var zeilen = Tagesplan.Berechnen(d, a.Datum).Stunde(a.StundeVon).Where(x => x.Unterricht?.Id == uid && x.Regel != null)
-                        .Select(x => (Zeile: x.Regel!.ZeilenIndex, Ursprung: x.Regel.RaumId)).Distinct().OrderBy(x => x.Zeile).ToList();
+                    var eintraege = Tagesplan.Berechnen(d, a.Datum).Stunde(a.StundeVon).Where(x => x.Unterricht?.Id == uid && x.Regel != null).ToList();
+                    // Teil einer Kopplung mit Zeilen verschiedener Fächer (UntPlanWeb: Raumänderung an der Karte eines Fachs, z. B. nur E neben
+                    // MPT): die Raumliste gilt nur für die Zeilen dieses Fachs – nur sie ziehen um, die übrigen bleiben in ihrem Raum
+                    var teil = !string.IsNullOrWhiteSpace(m.Fach) && fach is int tf && eintraege.Any(x => x.Regel!.FachId == tf)
+                               && eintraege.Any(x => x.Regel!.FachId is int xf && xf != tf);
+                    if (teil)
+                    {
+                        eintraege = eintraege.Where(x => x.Regel!.FachId == fach).ToList();
+                        if (!eintraege.Any(x => x.Regel!.ZeilenIndex == gemeldet)) gemeldet = eintraege.Min(x => x.Regel!.ZeilenIndex);
+                    }
+                    var zeilen = eintraege.Select(x => (Zeile: x.Regel!.ZeilenIndex, Ursprung: x.Regel.RaumId)).Distinct().OrderBy(x => x.Zeile).ToList();
                     if (!zeilen.Any(z => z.Zeile == gemeldet)) zeilen.Add((gemeldet, null));
                     var behalten = zeilen.Where(z => z.Ursprung is int ur && raeume.Contains(ur)).Select(z => z.Ursprung!.Value).ToHashSet();
                     var ersatz = raeume.Where(r => !behalten.Contains(r)).Cast<int?>().FirstOrDefault() ?? raeume[0];
@@ -713,7 +722,8 @@ public static class StundenplanAenderungen
                     {
                         // unveränderte weitere Zeilen bleiben ohne eigene Raumvertretung
                         if (zi != gemeldet && haupt[zi] == ursprung) continue;
-                        neu.AddRange(Raumvertretungen.Zuordnen(d, uid, zi, a.Datum, stunden, haupt[zi], false, RaumKollisionsLoesung.MitKollision, benutzer));
+                        neu.AddRange(Raumvertretungen.Zuordnen(d, uid, zi, a.Datum, stunden, haupt[zi], false, RaumKollisionsLoesung.MitKollision, benutzer,
+                            teil ? true : null));
                     }
                     foreach (var v in neu.Where(v => v.UnterrichtId == uid).Distinct())
                     {
@@ -724,7 +734,8 @@ public static class StundenplanAenderungen
                     }
                     // wieder genau der ursprüngliche Raum: bestehende Zusatzräume dieser Stunden entfernen
                     if (zusatz.Count == 0)
-                        foreach (var v in d.Vertretungen.Where(v => v.Datum == a.Datum && v.UnterrichtId == a.UnterrichtId && stunden.Contains(v.Stunde)))
+                        foreach (var v in d.Vertretungen.Where(v => v.Datum == a.Datum && v.UnterrichtId == a.UnterrichtId && stunden.Contains(v.Stunde)
+                                                                    && (!teil || zeilen.Any(z => z.Zeile == v.ZeilenIndex))))
                             v.ZusatzraumIds.Clear();
                     break;
                 }

@@ -490,7 +490,7 @@ final class Stundendaten: ObservableObject {
         guard let u = karte.unterricht else { return "" }
         let antwort = try await api.raumAendern(RaumAenderungDaten(
             datum: karte.datum, stundeVon: karte.von, stundeBis: karte.bis, unterricht: u,
-            klassen: klassen, aktion: aktion, raum: raum, alt: alt))
+            klassen: klassen, aktion: aktion, raum: raum, alt: alt, fach: karte.fach.isEmpty ? nil : karte.fach))
         let original = karte.raeume.map { w in (w.alt ?? "").isEmpty ? w.k : (w.alt ?? "") }.filter { !$0.isEmpty }
         if antwort.zurueckgesetzt {
             raeume = nil

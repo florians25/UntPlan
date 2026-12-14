@@ -1176,9 +1176,10 @@ export function karteDialog(karte, kontext = {}) {
     raumLaeuft = true;
     box.querySelectorAll('[data-raum-loeschen], [data-raum-ersetzen], [data-raum-plus], [data-raum-uebernehmen]').forEach(x => { x.disabled = true; });
     try {
-      // bisher = Räume dieses Blocks: bei Kopplungen mit Blöcken in eigenen Räumen bleiben die Räume der übrigen Blöcke erhalten
+      // bisher = Räume dieses Blocks: bei Kopplungen mit Blöcken in eigenen Räumen bleiben die Räume der übrigen Blöcke erhalten;
+      // fach = Fach der Karte: bei Kopplungen verschiedener Fächer (eigene Karten) gilt die Änderung nur für diesen Teil
       const bisher = (k.raeume || []).map(w => w.k).filter(x => x && x !== '???');
-      await senden('/api/app/meldungen/raumaenderung', { datum: k.datum, stundeVon: k.von, stundeBis: k.bis, unterricht: k.unterricht, raeume, bisher });
+      await senden('/api/app/meldungen/raumaenderung', { datum: k.datum, stundeVon: k.von, stundeBis: k.bis, unterricht: k.unterricht, raeume, bisher, fach: k.fach || null });
       const i = liste.indexOf(k);
       k = { ...k, raeume: raeumeNach(k.raeume, raeume), status: k.status === 'regulaer' ? 'geaendert' : k.status };
       if (i >= 0) liste[i] = k;

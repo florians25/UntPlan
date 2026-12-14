@@ -1260,9 +1260,10 @@ public static class Vertretungen
         if (v.UnterrichtId is not int uid || v.Id == 0 || v.Fixiert || v.GangId.HasValue) return null;
         if (v.Art is VertretungsArt.Veranstaltung or VertretungsArt.Pausenaufsicht or VertretungsArt.Vormerkung or VertretungsArt.Unterricht
             or VertretungsArt.Klausur or VertretungsArt.Sondereinsatz or VertretungsArt.SondereinsatzVormerkung) return null;
-        // Raumvertretung einer Kopplung im gemeinsamen Raum: alle, die gemeinsam aus einem Raum umziehen (auch andere Lehrkräfte)
+        // Raumvertretung einer Kopplung im gemeinsamen Raum: alle, die gemeinsam aus einem Raum umziehen (auch andere Lehrkräfte) – eine
+        // Raumänderung nur dieser Zeile (Teil der Kopplung) bleibt eine eigene Zeile
         if (v.Art == VertretungsArt.Raumvertretung)
-            return v.RaumId.HasValue ? $"KR{v.Datum}/{v.Stunde}/{v.RaumId}/{v.VertretungsraumId}/{string.Join(",", v.ZusatzraumIds)}/{v.RaumVerdraengt}/{v.Text}" : null;
+            return v.RaumId.HasValue && !v.RaumNurZeile ? $"KR{v.Datum}/{v.Stunde}/{v.RaumId}/{v.VertretungsraumId}/{string.Join(",", v.ZusatzraumIds)}/{v.RaumVerdraengt}/{v.Text}" : null;
         // sonst: dieselbe Lehrkraft (ohne Lehrkraft: derselbe Unterricht) mit gleichem Fach und Raum und gleicher Vertretung
         // geteilte Vertretung (Vertretung teilen): jede Hälfte bleibt eine eigene Zeile
         if (v.VertretungsKlassenIds != null) return null;

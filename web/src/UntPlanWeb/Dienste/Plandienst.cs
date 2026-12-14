@@ -398,7 +398,8 @@ public sealed class Plandienst
         var res = plan.Select(r =>
         {
             if (r.Unterricht is not int u || r.Status == "vorgemerkt") return r;
-            var neu = aenderungen.LastOrDefault(v => v.Unterricht == u && v.Stunde == r.Stunde);
+            // Raumänderung nur eines Teils der Kopplung (Fach der Meldung): nur die Zeilen dieses Fachs
+            var neu = aenderungen.LastOrDefault(v => v.Unterricht == u && v.Stunde == r.Stunde && (v.Fach.Length == 0 || Ci.Equals(v.Fach, r.Fach)));
             if (neu is null) return r;
             var liste = neu.Raeume.SelectMany(RaumListe).Where(x => x.Length > 0).ToList();
             if (liste.Count == 0) return r;
@@ -899,6 +900,8 @@ public sealed class Plandienst
         foreach (var x in roh)
         {
             if (x.Unterricht is not int u || x.Status is not ("vertreten" or "offen") || x.Vertretung is not int vid || !s.Vertretungen.TryGetValue(vid, out var v)) continue;
+            // Raumänderung nur dieser Zeile (Teil der Kopplung): die übrigen Zeilen bleiben in ihrem Raum
+            if (v.NurZeile) continue;
             var alt = RaumListe(v.Raum).Where(r => r != "???").ToHashSet(Ci);
             var neu = RaumListe(v.NeuerRaum).ToHashSet(Ci);
             if (alt.Count == 0 || neu.Count == 0 || alt.SetEquals(neu)) continue;
@@ -930,8 +933,10 @@ public sealed class Plandienst
     private void RaumaenderungAuflegen(Stand s, DateOnly d, string typ, string kurz, Rohstunde r, int uz, List<Rohstunde> roh, List<Karte> einzel,
         Dictionary<int, WebStundenzeit> zeiten)
     {
-        bool Laeuft(Karte x) => x.Unterricht == uz && r.Stunde >= x.Von && r.Stunde <= x.Bis && x.Status is not ("entfall" or "abwesend");
-        var zeilen = roh.Where(x => x.Unterricht == uz && x.Stunde == r.Stunde && x.Status is not ("entfall" or "vorgemerkt") && x.Art != "KlausurLoeschen").ToList();
+        // Raumänderung nur eines Teils der Kopplung (Fach der Meldung, z. B. nur E neben MPT): nur die Zeilen und Karten dieses Fachs
+        bool ImTeil(string fach) => r.Fach.Length == 0 || Ci.Equals(fach, r.Fach);
+        bool Laeuft(Karte x) => x.Unterricht == uz && r.Stunde >= x.Von && r.Stunde <= x.Bis && x.Status is not ("entfall" or "abwesend") && ImTeil(x.Fach);
+        var zeilen = roh.Where(x => x.Unterricht == uz && x.Stunde == r.Stunde && x.Status is not ("entfall" or "vorgemerkt") && x.Art != "KlausurLoeschen" && ImTeil(x.Fach)).ToList();
         var ziele = einzel.Select((x, j) => (x, j)).Where(t => Laeuft(t.x)).Select(t => t.j).ToList();
         // Raumplan des neuen Raums: die hierher verlegte Stunde anzeigen (alle Zeilen; wer nicht hierher kommt, fällt unten wieder heraus)
         if (ziele.Count == 0 && typ == Elementtyp.Raum && Enthaelt(r.Raeume, kurz))
