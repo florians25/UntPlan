@@ -36,6 +36,13 @@ public sealed record Simulationseinstellungen
     public bool Abwesenheiten { get; init; } = true;
     public bool Entschuldigungen { get; init; } = true;
     public bool Krankmeldungen { get; init; } = true;
+    /// <summary>
+    /// Krankmeldungen nur am Vorabend: Alle Meldungen der Lehrkräfte, die die Vertretungsplanung betreffen (Krankmeldung, Verlängerung, später
+    /// kommen, Nachträge, Gesundmeldung, „Abwesenheit melden“), kommen an Schultagen zwischen 16:00 und 22:30 Uhr bzw. an einem freien Tag davor,
+    /// nie am Morgen oder während des Unterrichts. Ausfälle, die erst am Tag selbst entstehen (im Lauf des Vormittags nach Hause, Anruf der
+    /// Kita), gibt es dann nicht; akute Erkrankungen werden am Abend davor gemeldet.
+    /// </summary>
+    public bool KrankmeldungenNurAbends { get; init; } = true;
     public bool Pruefungen { get; init; } = true;
     public bool Sprechtag { get; init; } = true;
     /// <summary>Simulierte Lehrkräfte antworten auf Mitteilungen von Benutzern (Rückfragen der Vertretungsplanung).</summary>
@@ -64,7 +71,7 @@ public sealed record Simulationslauf(int Ausgefuehrt, int Uebersprungen, string 
 ///   (keine zufälligen Einzelstunden), Arzttermine betreffen einzelne Stunden, Verspätungen gibt es nur in der 1. bis 3. Stunde.</item>
 /// <item>Entschuldigungen: Die Klassenleitung entschuldigt unregelmäßig mit einigen Tagen Verzug, mit Begründung und Nachweis; manches bleibt offen bzw. unentschuldigt.</item>
 /// <item>Krankmeldungen: Lehrkräfte melden sich bei der Verteilerliste „Vertretung“ krank (Erkältung bis längerer Ausfall, Verlängerungen, Gesundmeldungen),
-///   je Schultag einige neue Meldungen (gleichmäßig, mit der Größe des Kollegiums), meist nachmittags oder abends, manchmal nachts bzw. früh morgens. Ein Teil meldet sich zusätzlich
+///   je Schultag einige neue Meldungen (gleichmäßig, mit der Größe des Kollegiums), meist nachmittags oder abends, manchmal nachts bzw. früh morgens (mit „Krankmeldungen nur am Vorabend“ nur zwischen 16:00 und 22:30 Uhr bzw. an freien Tagen). Ein Teil meldet sich zusätzlich
 ///   über „Abwesenheit melden“ (teils unsauber: doppelt, überlappend, über freie Tage, nachträglich, früher zurück), was UntPlan als Absenz übernimmt;
 ///   sonst trägt die Schulleitung die Absenz selbst ein. Krankheitsneigung schief verteilt mit Ausreißern, Ansteckung unter engen Kontakten.</item>
 /// <item>Prüfungen: je Klasse und Fach genau eine Klassenarbeit bzw. Klausur im Halbjahr (nicht in Sport, Religion, Kunst, Musik …), höchstens zwei je Woche
@@ -391,6 +398,8 @@ public sealed partial class Schulsimulation : BackgroundService
         public Dictionary<string, List<string>> KlassenDerLehrkraft { get; init; } = new(Ci);
         public Simulationsintensitaet Intensitaet { get; init; } = new();
         public bool Klassentermine { get; init; } = true;
+        /// <summary>Meldungen der Lehrkräfte nur am Vorabend (siehe <see cref="Simulationseinstellungen.KrankmeldungenNurAbends"/>).</summary>
+        public bool NurAbends { get; init; }
         /// <summary>Eingetragene Abwesenheiten, zu denen sich die Lehrkraft selbst meldet (siehe <see cref="Einarbeiten"/>).</summary>
         public List<EingetrageneAbsenz> Eingetragen { get; init; } = new();
         /// <summary>Lehrkräfte mit Unterricht bzw. Pausenaufsicht am Tag (Stundenplan); ohne Angabe: alle.</summary>
@@ -490,7 +499,7 @@ public sealed partial class Schulsimulation : BackgroundService
     {
         var ausgenommen = Ausgenommen(e).ToHashSet(Ci);
         var bisTag = DateOnly.FromDateTime(bis).AddDays(21);
-        var schluessel = $"{e.I.Kennung}|{e.Seed}|{e.Start}|{s.Empfangen}|{string.Join(",", ausgenommen.Order(StringComparer.Ordinal))}|{bisTag:yyyy-MM-dd}|{s.Zusatzferien.Count}";
+        var schluessel = $"{e.I.Kennung}|{e.Seed}|{e.Start}|{s.Empfangen}|{string.Join(",", ausgenommen.Order(StringComparer.Ordinal))}|{bisTag:yyyy-MM-dd}|{s.Zusatzferien.Count}|{e.KrankmeldungenNurAbends}";
         if (_cache.TryGetValue(schluessel, out var w)) return w;
         if (_cache.Count > 8) _cache.Clear();
         var startTag = DateOnly.FromDateTime(start);
@@ -508,11 +517,11 @@ public sealed partial class Schulsimulation : BackgroundService
         var einsatz = EinsatzFuer(s);
         var gemeldet = SimulierteAbwesenheitsmeldungen();
         var bekannt = EingetrageneAbsenzen(s, schultage, ausgenommen).Select(x => Herkunft(x, gemeldet)).ToList();
-        var ausfaelle = Verketten(Einarbeiten(e.Seed, AusfaelleBerechnen(s, e.Seed, startTag, bisTag, tage, ausgenommen, klassenDerLehrkraft, e.I, einsatz, bekannt),
+        var ausfaelle = Verketten(Einarbeiten(e.Seed, AusfaelleBerechnen(s, e.Seed, startTag, bisTag, tage, ausgenommen, klassenDerLehrkraft, e.I, einsatz, bekannt, e.KrankmeldungenNurAbends),
             bekannt, out var eingetragen), (l, d) => einsatz(d).ContainsKey(l), schultage);
         w = new Weltstand
         {
-            Seed = e.Seed, Klassentermine = e.Klassentermine, Start = startTag, Bis = bisTag, Schultage = schultage, Tagesliste = tage, Ausgenommen = ausgenommen, Eingetragen = eingetragen, Einsatz = einsatz,
+            Seed = e.Seed, Klassentermine = e.Klassentermine, NurAbends = e.KrankmeldungenNurAbends, Start = startTag, Bis = bisTag, Schultage = schultage, Tagesliste = tage, Ausgenommen = ausgenommen, Eingetragen = eingetragen, Einsatz = einsatz,
             Ausfaelle = ausfaelle,
             Schuelerausfaelle = SchuelerausfaelleBerechnen(s, e.Seed, startTag, bisTag, tage, e.I), KlassenDerLehrkraft = klassenDerLehrkraft, Intensitaet = e.I,
         };
@@ -528,10 +537,11 @@ public sealed partial class Schulsimulation : BackgroundService
     /// (<see cref="Krankheitsneigung"/>: viele selten, wenige sehr oft, Ausreißer auch lange) und von Ansteckung: Nach einem ansteckenden Ausfall
     /// erkranken Lehrkräfte mit gemeinsamen Klassen bzw. aus demselben Fachbereich in den folgenden Schultagen häufiger, oft am selben Infekt.
     /// Wer im Lauf des Vormittags nach Hause geht, bleibt oft auch am nächsten Tag krank; kurz nach der Rückkehr gibt es Rückfälle.
+    /// Mit <paramref name="nurAbends"/> (Meldungen nur am Vorabend) gibt es keine Ausfälle, die erst im Lauf des Tages entstehen (früher gehen).
     /// </summary>
     public static List<Ausfall> AusfaelleBerechnen(Stand s, long seed, DateOnly start, DateOnly bis, List<DateOnly> tage, HashSet<string> ausgenommen,
         Dictionary<string, List<string>> klassenDerLehrkraft, Simulationsintensitaet? intensitaet = null, Func<DateOnly, Dictionary<string, List<int>>>? einsatz = null,
-        List<EingetrageneAbsenz>? eingetragen = null)
+        List<EingetrageneAbsenz>? eingetragen = null, bool nurAbends = false)
     {
         // von der Vertretungsplanung eingetragene Abwesenheiten (nicht aus Meldungen der Simulation): Während einer solchen Abwesenheit und in den
         // drei Schultagen davor erkrankt die Lehrkraft nicht zusätzlich simuliert, ein simulierter Ausfall endet vor ihrem Beginn
@@ -548,6 +558,8 @@ public sealed partial class Schulsimulation : BackgroundService
         var faktor = Simulationsintensitaet.F(it.Lehrerausfaelle);
         var lang = Simulationsintensitaet.F(it.LangeAusfaelle);
         double Gewicht(Ausfallart a) => a.Gewicht * (a.Max >= 8 ? lang : 1);
+        // nur am Vorabend gemeldet: was erst im Lauf des Tages entsteht (früher gehen), kann es nicht geben
+        var arten = nurAbends ? Ausfallarten.Where(a => a.Modus != "frueher").ToArray() : Ausfallarten;
         var lehrer = s.Paket.Elemente.Lehrer.Select(l => l.Kurz).Where(k => klassenDerLehrkraft.ContainsKey(k) && !ausgenommen.Contains(k) && k is not ("---" or "???" or "+++"))
             .Order(StringComparer.Ordinal).ToList();
         var res = new List<Ausfall>();
@@ -613,7 +625,7 @@ public sealed partial class Schulsimulation : BackgroundService
                     var w = zl.Wert();
                     var (art, bezug) = vorher.Laenge >= 6 && w < 0.5 ? (zl.Wahl(termine), "folgetermin")
                         : vorher.Art.Selbst && !vorher.Art.Teil && w < 0.8 ? (vorher.Art with { Min = 1, Max = Math.Min(3, vorher.Art.Max) }, "rueckfall")
-                        : (zl.Gewichtet(Ausfallarten.Where(a => a.Id != vorher.Art.Id && a.Max <= 6).ToList(), Gewicht), "erneut");
+                        : (zl.Gewichtet(arten.Where(a => a.Id != vorher.Art.Id && a.Max <= 6).ToList(), Gewicht), "erneut");
                     res.Add(Neu(l, art, zl, i) with { Bezug = bezug });
                     continue;
                 }
@@ -621,7 +633,7 @@ public sealed partial class Schulsimulation : BackgroundService
                 var wer = zl.Gewichtet(frei, x => neigung[x].Faktor * Ansteckend(x, i).Faktor);
                 var (_, quelle) = Ansteckend(wer, i);
                 // angesteckt: oft derselbe Infekt wie bei der Kollegin bzw. dem Kollegen
-                var neuArt = quelle is not null && zl.Chance(0.5) ? quelle : zl.Gewichtet(Ausfallarten, x => GewichtFuer(wer, x));
+                var neuArt = quelle is not null && (!nurAbends || quelle.Modus != "frueher") && zl.Chance(0.5) ? quelle : zl.Gewichtet(arten, x => GewichtFuer(wer, x));
                 var a = Neu(wer, neuArt, zl, i);
                 res.Add(a);
                 // im Lauf des Vormittags nach Hause gegangen: oft auch am nächsten Unterrichtstag krank
@@ -679,8 +691,12 @@ public sealed partial class Schulsimulation : BackgroundService
         }
     }
 
-    /// <summary>Erwartete neue Krankmeldungen je Schultag nach Größe des Kollegiums (22 Lehrkräfte: 1,5; 60: 2,3; 130: 3,9).</summary>
-    public static double Krankmeldungsbasis(int lehrkraefte) => lehrkraefte <= 0 ? 0 : 1.0 + 0.022 * lehrkraefte;
+    /// <summary>Erwartete neue Krankmeldungen je Schultag nach Größe des Kollegiums (22 Lehrkräfte: 1,3; 60: 2,0; 130: 3,4).</summary>
+    /// <remarks>Gegenüber früher (1,0 + 0,022 je Lehrkraft) um 12 % gesenkt; weiter über die Intensität (Krankmeldungen der Lehrkräfte) einstellbar.</remarks>
+    public static double Krankmeldungsbasis(int lehrkraefte) => lehrkraefte <= 0 ? 0 : Krankmeldungsanteil * (1.0 + 0.022 * lehrkraefte);
+
+    /// <summary>Anteil gegenüber der früheren Krankmeldungsbasis (leicht gesenkt).</summary>
+    public const double Krankmeldungsanteil = 0.88;
 
     /// <summary>
     /// Wochentag, Ferien und Jahreszeit: Montag und erster Tag nach Ferien am meisten, Freitag und letzter Tag vor Ferien ebenfalls mehr als

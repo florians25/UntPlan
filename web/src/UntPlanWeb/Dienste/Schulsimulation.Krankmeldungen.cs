@@ -173,7 +173,10 @@ public sealed partial class Schulsimulation
         sb.Append(string.Join("\n\n", teile));
         sb.Append("\n\n").Append(GrussVon(st, z)).Append('\n').Append(Signatur(s, lehrer, st));
         var text = sb.ToString().Replace(".. ", ". ").Replace("..\n", ".\n").Replace(" ,", ",");
-        // Zeitbezug zum Sendezeitpunkt: vormittags gesendet ist „heute Nachmittag“ bzw. „heute Abend“ schon gestern gewesen
+        // Zeitbezug zum Sendezeitpunkt: vormittags gesendet ist „heute Nachmittag“ bzw. „heute Abend“ schon gestern gewesen; abends gesendet ist
+        // das Kind nicht „heute Nacht aufgewacht“, sondern hat seit dem Nachmittag Fieber
+        if (_uhr.Jetzt.Hour >= 12)
+            text = text.Replace("Unser Kind ist heute Nacht mit Fieber aufgewacht", "Unser Kind hat seit heute Nachmittag Fieber");
         if (_uhr.Jetzt.Hour < 12)
             text = text.Replace("seit heute Nachmittag", "seit gestern Nachmittag").Replace("heute Abend", "gestern Abend").Replace("Seit dem Nachmittag", "Seit gestern Nachmittag")
                 .Replace("am Abend deutlich positiv", "gestern Abend deutlich positiv").Replace("Nach Halsschmerzen am Nachmittag", "Nach Halsschmerzen gestern Nachmittag");
@@ -357,24 +360,32 @@ public sealed partial class Schulsimulation
         var eigenesBis = eigene[^1];
         // Erste Meldung: Termine einige Tage vorher; später kommen am Morgen selbst; früher gehen im Lauf des Vormittags;
         // sonst meist am Nachmittag bzw. Abend davor, manchmal nachts bzw. früh morgens
+        // Mit „nur am Vorabend“ (w.NurAbends) alles am Abend davor bzw. an einem freien Tag davor (siehe Abendzeit)
         DateTime zeit;
         if (a.Art.Modus == "termin") zeit = Um(a.Von.AddDays(-z.Zahl(1, 5)), z.Zahl(14 * 60, 20 * 60 + 30));
-        else if (a.Art.Modus == "spaeter") zeit = Um(a.Von, z.Zahl(5 * 60 + 40, 7 * 60 + 15));
-        else if (a.Art.Modus == "frueher") zeit = Um(a.Von, z.Zahl(9 * 60 + 30, 11 * 60 + 30));
+        else if (a.Art.Modus == "spaeter") zeit = w.NurAbends ? Um(a.Von.AddDays(-1), z.Zahl(17 * 60, 21 * 60 + 30)) : Um(a.Von, z.Zahl(5 * 60 + 40, 7 * 60 + 15));
+        else if (a.Art.Modus == "frueher") zeit = w.NurAbends ? Um(a.Von.AddDays(-1), z.Zahl(17 * 60, 21 * 60)) : Um(a.Von, z.Zahl(9 * 60 + 30, 11 * 60 + 30));
         else
         {
             var vortag = a.Von.AddDays(-1);
             // überwiegend am Vortag zwischen 11:00 und 20:30 Uhr; früh morgens für den Tag selbst nur selten (akute Fälle wie Magen-Darm, krankes Kind,
-            // Unfall), später am Abend gelegentlich, nachts sehr selten
+            // Unfall), später am Abend gelegentlich, nachts sehr selten. Nur am Vorabend: zwischen 16:00 und 22:00 Uhr, akute Fälle eher spät am Abend
             var akut = a.Art.Id is "magen" or "kind" or "unfall" or "dienstunfall" or "migraene" or "fieber";
-            zeit = z.Gewichtet(new[] { (1, 48.0), (2, 34.0), (5, 6.0), (3, akut ? 2.5 : 0.3), (4, akut ? 16.0 : 3.0) }, x => x.Item2).Item1 switch
-            {
-                1 => Um(vortag, z.Zahl(17 * 60, 20 * 60 + 30)),
-                2 => Um(vortag, z.Zahl(11 * 60, 17 * 60)),
-                5 => Um(vortag, z.Zahl(20 * 60 + 31, 22 * 60 + 30)),
-                3 => z.Chance(0.5) ? Um(vortag, z.Zahl(22 * 60 + 30, 23 * 60 + 59)) : Um(a.Von, z.Zahl(0, 4 * 60 + 30)),
-                _ => Um(a.Von, z.Zahl(5 * 60 + 15, 7 * 60 + 15)),
-            };
+            zeit = w.NurAbends
+                ? z.Gewichtet(new[] { (1, 48.0), (2, 22.0), (5, akut ? 18.0 : 6.0) }, x => x.Item2).Item1 switch
+                {
+                    1 => Um(vortag, z.Zahl(17 * 60, 20 * 60 + 30)),
+                    2 => Um(vortag, z.Zahl(16 * 60, 17 * 60)),
+                    _ => Um(vortag, z.Zahl(20 * 60 + 31, 22 * 60)),
+                }
+                : z.Gewichtet(new[] { (1, 48.0), (2, 34.0), (5, 6.0), (3, akut ? 2.5 : 0.3), (4, akut ? 16.0 : 3.0) }, x => x.Item2).Item1 switch
+                {
+                    1 => Um(vortag, z.Zahl(17 * 60, 20 * 60 + 30)),
+                    2 => Um(vortag, z.Zahl(11 * 60, 17 * 60)),
+                    5 => Um(vortag, z.Zahl(20 * 60 + 31, 22 * 60 + 30)),
+                    3 => z.Chance(0.5) ? Um(vortag, z.Zahl(22 * 60 + 30, 23 * 60 + 59)) : Um(a.Von, z.Zahl(0, 4 * 60 + 30)),
+                    _ => Um(a.Von, z.Zahl(5 * 60 + 15, 7 * 60 + 15)),
+                };
             // nach einem Wochenende bzw. Ferien: meist am letzten freien Tag (Sonntag bzw. letzter Ferientag) nachmittags oder abends, gelegentlich schon
             // am Samstag bzw. einige Tage vorher (Erkrankung seit Freitag), selten erst am Morgen
             if (!w.Schultag(vortag) && z.Chance(0.12))
@@ -386,6 +397,7 @@ public sealed partial class Schulsimulation
             // geplante Operation bzw. Reha: einige Tage vorher angekündigt
             if (a.Art.Id is "op" or "reha" && z.Chance(0.6)) zeit = Um(a.Von.AddDays(-z.Zahl(3, 10)), z.Zahl(13 * 60, 20 * 60));
         }
+        if (!a.Eingetragen) zeit = Abendzeit(w, zeit, a.Von);
         // eingetragene Abwesenheit: nie vor dem Zeitpunkt, zu dem sie bekannt war; erst am ersten Tag nach Unterrichtsbeginn bekannt, gibt es keine
         // (rückdatierte) Meldung, nur eine anschließende Verlängerung; genannt wird das zuerst eingetragene Ende, eine spätere Verlängerung kommt
         // als eigene Meldung
@@ -395,6 +407,8 @@ public sealed partial class Schulsimulation
         {
             var bekannt = GesehenAm(a.Lehrer, a.Von).AddMinutes(Zufall.Fuer(w.Seed, "kme", a.Lehrer, a.Von).Zahl(10, 90));
             if (zeit < bekannt) zeit = bekannt;
+            // nur am Vorabend: nie früher als bekannt, also gegebenenfalls erst am Abend (für den ersten Tag dann zu spät, siehe unten)
+            zeit = Fenster(w, zeit);
             if (zeit > Um(a.Von, 7 * 60 + 30))
             {
                 if (a.Folge.Count == 0) yield break;
@@ -416,6 +430,7 @@ public sealed partial class Schulsimulation
             var zeitV = Um(fe, zv.Zahl(12 * 60, 19 * 60));
             var bekannt = GesehenAm(a.Lehrer, a.Von, eigenesBis).AddMinutes(zv.Zahl(10, 90));
             if (zeitV < bekannt) zeitV = bekannt;
+            zeitV = Fenster(w, zeitV);
             yield return ($"{basis}|verl|{eigenesBis:yyyy-MM-dd}", Max(zeitV, startZeit), () => Verlaengerung(s, w, a, eigenesBis, Zufall.Fuer(w.Seed, "kmv", a.Lehrer, a.Von, eigenesBis, "text")), eigenesBis);
             genannt = eigenesBis;
         }
@@ -429,7 +444,7 @@ public sealed partial class Schulsimulation
                 // liegt ein Wochenende dazwischen, kommt die Folgebescheinigung oft erst am Samstag bzw. Sonntag
                 var naechster = eigene[i];
                 var wochenende = Enumerable.Range(1, Math.Max(0, naechster.DayNumber - tag.DayNumber - 1)).Select(n => tag.AddDays(n)).ToList();
-                var zeitV = wochenende.Count > 0 && zv.Chance(0.45) ? Um(zv.Wahl(wochenende), zv.Zahl(11 * 60, 20 * 60 + 30)) : Um(tag, zv.Zahl(12 * 60, 19 * 60));
+                var zeitV = Abendzeit(w, wochenende.Count > 0 && zv.Chance(0.45) ? Um(zv.Wahl(wochenende), zv.Zahl(11 * 60, 20 * 60 + 30)) : Um(tag, zv.Zahl(12 * 60, 19 * 60)), naechster);
                 yield return ($"{basis}|verl|{i}", Max(zeitV, startZeit), () => Verlaengerung(s, w, a, bis, Zufall.Fuer(w.Seed, "kmv", a.Lehrer, a.Von, i, "text")), bis);
                 genannt = bis;
             }
@@ -445,6 +460,7 @@ public sealed partial class Schulsimulation
             if (f.Eingetragen && GesehenAm(a.Lehrer, f.Von, f.Bis).AddMinutes(zf.Zahl(10, 90)) is var bekannt && zeitF < bekannt) zeitF = bekannt;
             // nicht am selben Abend wie die Erstmeldung
             if (!ohneStart && zeitF < erstZeit.AddHours(12)) zeitF = erstZeit.AddHours(12);
+            zeitF = f.Eingetragen ? Fenster(w, zeitF) : Abendzeit(w, zeitF, f.Von);
             var bisF = f.Bis;
             // ohne eigene Erstmeldung trägt die Verlängerung die weiteren Meldungen („fort“)
             yield return ($"{basis}|{(ohneStart ? "fort" : "verl")}|{bisF:yyyy-MM-dd}", Max(zeitF, startZeit), () => Verlaengerung(s, w, a, bisF, Zufall.Fuer(w.Seed, "kmf", a.Lehrer, a.Von, bisF, "text")), bisF);
@@ -456,17 +472,61 @@ public sealed partial class Schulsimulation
         var freiImAusfall = Enumerable.Range(1, Math.Max(0, a.Bis.DayNumber - a.Von.DayNumber - 1)).Select(n => a.Von.AddDays(n)).Where(t => !a.Tage.Contains(t)).ToList();
         DateOnly Nachtragstag() => freiImAusfall.Count > 0 && za.Chance(0.4) ? za.Wahl(freiImAusfall) : a.Tage[1];
         if (a.Art.Selbst && !a.Art.Teil && a.Tage.Count >= 3 && za.Chance(0.35))
-            yield return ($"{basis}|au", Max(Um(Nachtragstag(), za.Zahl(11 * 60, 18 * 60)), startZeit), () => AuNachgereicht(s, w, a, Zufall.Fuer(w.Seed, "kma", a.Lehrer, a.Von, "au")), null);
+            yield return ($"{basis}|au", Max(Fenster(w, Um(Nachtragstag(), za.Zahl(11 * 60, 18 * 60))), startZeit), () => AuNachgereicht(s, w, a, Zufall.Fuer(w.Seed, "kma", a.Lehrer, a.Von, "au")), null);
         if (a.Art.Id == "corona" && a.Tage.Count >= 3 && za.Chance(0.6))
-            yield return ($"{basis}|update", Max(Um(Nachtragstag(), za.Zahl(15 * 60, 20 * 60)), startZeit), () => CoronaZwischenstand(s, w, a, Zufall.Fuer(w.Seed, "kma", a.Lehrer, a.Von, "up")), null);
+            yield return ($"{basis}|update", Max(Fenster(w, Um(Nachtragstag(), za.Zahl(15 * 60, 20 * 60))), startZeit), () => CoronaZwischenstand(s, w, a, Zufall.Fuer(w.Seed, "kma", a.Lehrer, a.Von, "up")), null);
         if (a.Tage.Count >= 2 && z.Chance(0.5) || a.Tage.Count >= 8 && z.Chance(0.8))
         {
             var zg = Zufall.Fuer(w.Seed, "kmg", a.Lehrer, a.Von);
             // vor einem Wochenende bzw. Ferien: auch am Sonntag bzw. letzten Ferientag
             var wieder = w.NaechsterEinsatz(a.Lehrer, a.Bis);
             var tagG = wieder.DayNumber - a.Bis.DayNumber > 1 && zg.Chance(0.4) ? wieder.AddDays(-1) : a.Bis;
-            yield return ($"{basis}|gesund", Max(Um(tagG, zg.Zahl(15 * 60, 20 * 60 + 30)), startZeit), () => Gesundmeldung(s, w, a, Zufall.Fuer(w.Seed, "kmg", a.Lehrer, a.Von, "text")), null);
+            yield return ($"{basis}|gesund", Max(Fenster(w, Um(tagG, zg.Zahl(15 * 60, 20 * 60 + 30))), startZeit), () => Gesundmeldung(s, w, a, Zufall.Fuer(w.Seed, "kmg", a.Lehrer, a.Von, "text")), null);
         }
+    }
+
+    /// <summary>Ende des Abendfensters (Meldungen nur am Vorabend).</summary>
+    private const int Abendende = 22 * 60 + 30;
+
+    /// <summary>
+    /// Nur am Vorabend (<see cref="Weltstand.NurAbends"/>): Zeitpunkt in das Fenster schieben, in dem die Vertretungsplanung Meldungen bearbeiten kann,
+    /// an Schultagen 16:00 bis 22:30 Uhr, an freien Tagen 9:00 bis 22:30 Uhr. Nur nach vorn (nie früher als <paramref name="t"/>): vor dem
+    /// Fenster in das Fenster desselben Tages, danach in das des nächsten Tages. Sonst unverändert.
+    /// </summary>
+    private static DateTime Fenster(Weltstand w, DateTime t)
+    {
+        if (!w.NurAbends) return t;
+        for (var i = 0; i < 3; i++)
+        {
+            var tag = DateOnly.FromDateTime(t);
+            var m = (int)t.TimeOfDay.TotalMinutes;
+            var ab = w.Schultag(tag) ? 16 * 60 : 9 * 60;
+            if (m >= ab && m <= Abendende) return t;
+            // vor dem Fenster: gestreut in dessen erste Stunden; danach: am nächsten Tag
+            if (m < ab) return Um(tag, ab + m % Math.Min(240, Abendende - ab));
+            t = Um(tag.AddDays(1), m % 60);
+        }
+        return t;
+    }
+
+    /// <summary>
+    /// Nur am Vorabend: wie <see cref="Fenster"/>, aber höchstens bis zum Abend vor <paramref name="ersterTag"/> (22:30 Uhr); läge der Zeitpunkt
+    /// später (am Morgen bzw. im Lauf des Tages selbst), kommt die Meldung am Abend davor zwischen 16:00 und 22:00 Uhr.
+    /// </summary>
+    private static DateTime Abendzeit(Weltstand w, DateTime t, DateOnly ersterTag)
+    {
+        if (!w.NurAbends) return t;
+        var f = Fenster(w, t);
+        var frist = Um(ersterTag.AddDays(-1), Abendende);
+        return f <= frist ? f : Um(ersterTag.AddDays(-1), 16 * 60 + (int)t.TimeOfDay.TotalMinutes % 360);
+    }
+
+    /// <summary>Nur am Vorabend: Folgezeitpunkt (kurz nach einer Meldung) höchstens bis 22:30 Uhr desselben Tages, nie vor <paramref name="nach"/>.</summary>
+    private static DateTime Bis2230(Weltstand w, DateTime t, DateTime nach)
+    {
+        if (!w.NurAbends) return t;
+        var grenze = Um(DateOnly.FromDateTime(nach), Abendende);
+        return t <= grenze ? t : grenze < nach ? nach : grenze;
     }
 
     // ------------------------------------------------------------------------------------------ Texte
@@ -515,18 +575,18 @@ public sealed partial class Schulsimulation
                 var ab = a.StundeBis + 1;
                 einleitung = st.Ton switch
                 {
-                    0 => z.Wahl(new[] { $"{kurz}, komme heute erst zur {ab}. Stunde.", $"bin heute erst ab der {ab}. Stunde da ({kurz})." }),
-                    3 => $"wegen {art.Wegen} kann ich heute erst zur {ab}. Stunde zum Dienst erscheinen.",
-                    _ => z.Wahl(new[] { $"{satz}, deshalb komme ich heute erst zur {ab}. Stunde.", $"{satz}. Ich bin heute frühestens zur {ab}. Stunde in der Schule." }),
+                    0 => z.Wahl(new[] { $"{kurz}, komme {tag} erst zur {ab}. Stunde.", $"bin {tag} erst ab der {ab}. Stunde da ({kurz})." }),
+                    3 => $"wegen {art.Wegen} kann ich {tag} erst zur {ab}. Stunde zum Dienst erscheinen.",
+                    _ => z.Wahl(new[] { $"{satz}, deshalb komme ich {tag} erst zur {ab}. Stunde.", $"{satz}. Ich bin {tag} frühestens zur {ab}. Stunde in der Schule." }),
                 };
                 break;
             }
             case "frueher":
                 einleitung = st.Ton switch
                 {
-                    0 => z.Wahl(new[] { $"{kurz}, ich muss gleich los und bin {stunden} nicht mehr da.", $"muss heute früher weg ({kurz}), {stunden} bin ich nicht mehr da." }),
-                    3 => $"wegen {art.Wegen} muss ich heute den Dienst vorzeitig beenden und bin {stunden} nicht mehr anwesend.",
-                    _ => z.Wahl(new[] { $"{satz}. Ich muss deshalb heute früher gehen und bin {stunden} nicht mehr da.", $"{satz}, deshalb bin ich heute {stunden} nicht mehr im Haus." }),
+                    0 => z.Wahl(new[] { tag == "heute" ? $"{kurz}, ich muss gleich los und bin {stunden} nicht mehr da." : $"{kurz}, ich bin {tag} {stunden} nicht mehr da.", $"muss {tag} früher weg ({kurz}), {stunden} bin ich nicht mehr da." }),
+                    3 => $"wegen {art.Wegen} muss ich {tag} den Dienst vorzeitig beenden und bin {stunden} nicht mehr anwesend.",
+                    _ => z.Wahl(new[] { $"{satz}. Ich muss deshalb {tag} früher gehen und bin {stunden} nicht mehr da.", $"{satz}, deshalb bin ich {tag} {stunden} nicht mehr im Haus." }),
                 };
                 break;
             default:
@@ -600,8 +660,8 @@ public sealed partial class Schulsimulation
         var betreff = art.Modus switch
         {
             "termin" => z.Wahl(new[] { $"{Gross(kurz)} {Datum(a.Von)}", $"Abwesenheit {Datum(a.Von)}, {stunden}", $"Abwesenheit wegen {kurz}", $"Fehle {Kurztag(a.Von)} {Stunden(a.StundeVon, Math.Min(a.StundeBis, 10))} Std." }),
-            "spaeter" => z.Wahl(new[] { $"Komme heute später", $"Später da ({kurz})", $"Heute erst ab der {a.StundeBis + 1}. Stunde" }),
-            "frueher" => z.Wahl(new[] { "Muss heute früher gehen", $"Ab der {a.StundeVon}. Stunde nicht mehr da", $"Kurzfristig: {kurz}" }),
+            "spaeter" => z.Wahl(new[] { $"Komme {tag} später", $"Später da ({kurz})", $"{Gross(tag)} erst ab der {a.StundeBis + 1}. Stunde" }),
+            "frueher" => z.Wahl(new[] { $"Muss {tag} früher gehen", $"Ab der {a.StundeVon}. Stunde nicht mehr da", $"Kurzfristig: {kurz}" }),
             _ => st.Ton switch
             {
                 0 => z.Wahl(new[] { "Krank", "Krankmeldung", mehrtaegig ? $"Fehle ab {Kurztag(a.Von)}" : $"Fehle {Kurztag(a.Von)}", $"{Gross(kurz)}" }),

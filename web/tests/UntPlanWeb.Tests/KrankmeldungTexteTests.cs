@@ -122,7 +122,8 @@ public class KrankmeldungTexteTests
                         // erste Meldung dieses Ausfalls: die letzte vor bzw. am ersten Ausfalltag
                         var m = meldungen.Where(x => x.Lehrer == g.Key && DateOnly.FromDateTime(x.Zeit) <= l[i].Von && DateOnly.FromDateTime(x.Zeit) > l[i - 1].Von)
                             .OrderBy(x => x.Zeit).LastOrDefault();
-                        if (m.Text is { } t) Assert.Matches("kaum wieder da|letzten Abwesenheit|gerade erst wieder da", t);
+                        // ohne Anrede beginnt der Text groß („Kaum wieder da …“)
+                        if (m.Text is { } t) Assert.Matches("(?i)kaum wieder da|letzten Abwesenheit|gerade erst wieder da", t);
                     }
                 }
             }

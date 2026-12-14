@@ -21,8 +21,8 @@ public class KrankmeldungRealismusTests
     private static readonly long[] Seeds = { 4711, 11, 12 };
     private static bool Ci(string? a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-    private static Schulsimulation.Weltstand Welt(Schulsimulation sim, Stand st, long seed, Simulationsintensitaet? i = null) =>
-        sim.Welt(st, sim.Laden() with { Seed = seed, Start = "2026-09-01 07:00", Intensitaet = i }, Von, Bis);
+    private static Schulsimulation.Weltstand Welt(Schulsimulation sim, Stand st, long seed, Simulationsintensitaet? i = null, bool nurAbends = true) =>
+        sim.Welt(st, sim.Laden() with { Seed = seed, Start = "2026-09-01 07:00", Intensitaet = i, KrankmeldungenNurAbends = nurAbends }, Von, Bis);
 
     private static List<Schulsimulation.Ausfall> Simuliert(Schulsimulation.Weltstand w) => w.Ausfaelle.Where(a => !a.Eingetragen && a.Bis <= new DateOnly(2027, 6, 20)).ToList();
 
@@ -105,7 +105,8 @@ public class KrankmeldungRealismusTests
         var mit = Verhaeltnis(100);
         Assert.True(mit > 1.5 && mit > ohne * 1.3, $"ohne {ohne:F2}, mit {mit:F2}");
 
-        var w0 = Welt(sim, st, 4711);
+        // Heimgehen im Lauf des Tages gibt es nur ohne „Krankmeldungen nur am Vorabend“
+        var w0 = Welt(sim, st, 4711, nurAbends: false);
         var aus = Simuliert(w0);
         // im Lauf des Tages erkrankt (ab der 3. bis 6. Stunde nach Hause), oft am nächsten Unterrichtstag weiter krank
         var heim = aus.Where(a => a.Art.Id == "unwohl").ToList();
@@ -120,7 +121,7 @@ public class KrankmeldungRealismusTests
         var mitte = new[] { DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday }.Average(d => neu[d]);
         Assert.True(neu[DayOfWeek.Monday] > mitte && neu[DayOfWeek.Friday] > mitte, string.Join(", ", neu.Select(x => $"{x.Key}: {x.Value:F2}")));
         // Meldungstexte zum Heimgehen und zur Fortsetzung
-        var m = sim.KrankmeldungenJeAusfall(st, sim.Laden() with { Seed = 4711, Start = "2026-09-01 07:00" }, Von, Bis);
+        var m = sim.KrankmeldungenJeAusfall(st, sim.Laden() with { Seed = 4711, Start = "2026-09-01 07:00", KrankmeldungenNurAbends = false }, Von, Bis);
         Assert.Contains(m, x => x.Ausfall.Bezug == "heimgegangen" && x.Schluessel.EndsWith("|start") && (x.Text.Contains("Heimgehen") || x.Text.Contains("nach Hause")));
     }
 
@@ -134,7 +135,8 @@ public class KrankmeldungRealismusTests
         int ausfaelle = 0, gemeldet = 0, unsauber = 0;
         foreach (var seed in Seeds)
         {
-            var e = sim.Laden() with { Seed = seed, Start = "2026-09-01 07:00" };
+            // alle Varianten (auch „nachträglich“) nur ohne „Krankmeldungen nur am Vorabend“
+            var e = sim.Laden() with { Seed = seed, Start = "2026-09-01 07:00", KrankmeldungenNurAbends = false };
             var w = sim.Welt(st, e, Von, Bis);
             var plan = sim.Abwesenheitsmeldungsplan(st, e, Von, Bis);
             var aus = Simuliert(w).Where(a => a.Von > new DateOnly(2026, 9, 2)).ToList();
