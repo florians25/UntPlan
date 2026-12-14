@@ -7,13 +7,13 @@ namespace UntPlanWeb.Dienste;
 /// <summary>Rückmeldung (Absenzmeldung, Raumbuchung, Klausur, Nachricht) mit Bearbeitungsstand.</summary>
 public sealed record Meldung(string Id, string Typ, string Erstellt, int? BenutzerId, string Absender, string? Lehrer, string? Von, string? Bis,
     int? StundeVon, int? StundeBis, string? Raum, List<string> Raeume, List<string> Klassen, List<string> WeitereLehrer, string? Titel, string? Grund,
-    string? Text, string Status, string? Quittiert, int? Unterricht = null)
+    string? Text, string Status, string? Quittiert, int? Unterricht = null, string? Fach = null)
 {
     public WebRueckmeldung AlsVertrag() => new()
     {
         Id = Id, Typ = Typ, Erstellt = DateTime.TryParse(Erstellt, out var e) ? e : DateTime.MinValue, Absender = Absender, Lehrer = Lehrer, Von = Von, Bis = Bis,
         StundeVon = StundeVon, StundeBis = StundeBis, Raum = Raum, Grund = Grund, Text = Text, Titel = Titel, Klassen = Klassen, Raeume = Raeume, WeitereLehrer = WeitereLehrer,
-        UnterrichtNr = Unterricht,
+        UnterrichtNr = Unterricht, Fach = Fach,
     };
 }
 
@@ -58,7 +58,7 @@ public sealed class Rueckmeldungsdienst
     private static Meldung Lesen(System.Data.Common.DbDataReader r) => new(r.Text("id"), r.Text("typ"), r.Text("erstellt"), r.ZahlOderNull("benutzer_id"), r.Text("absender"),
         r.TextOderNull("lehrer"), r.TextOderNull("von"), r.TextOderNull("bis"), r.ZahlOderNull("stunde_von"), r.ZahlOderNull("stunde_bis"), r.TextOderNull("raum"),
         Liste(r.Text("raeume")), Liste(r.Text("klassen")), Liste(r.Text("weitere_lehrer")), r.TextOderNull("titel"), r.TextOderNull("grund"), r.TextOderNull("text"),
-        r.Text("status"), r.TextOderNull("quittiert"), r.ZahlOderNull("unterricht"));
+        r.Text("status"), r.TextOderNull("quittiert"), r.ZahlOderNull("unterricht"), r.TextOderNull("fach"));
 
     public List<Meldung> Offene() => _db.Liste("SELECT * FROM rueckmeldungen WHERE status = 'offen' ORDER BY erstellt", Lesen);
     public List<Meldung> Alle(int max = 500) => _db.Liste("SELECT * FROM rueckmeldungen ORDER BY erstellt DESC LIMIT @n", Lesen, Db.P("@n", max));
@@ -127,12 +127,12 @@ public sealed class Rueckmeldungsdienst
     private Meldung Speichern(Meldung m)
     {
         _db.Ausfuehren("""
-            INSERT INTO rueckmeldungen (id, typ, erstellt, benutzer_id, absender, lehrer, von, bis, stunde_von, stunde_bis, raum, raeume, klassen, weitere_lehrer, titel, grund, text, status, unterricht)
-            VALUES (@id, @typ, @e, @b, @a, @l, @von, @bis, @sv, @sb, @r, @rs, @k, @wl, @t, @g, @x, 'offen', @u)
+            INSERT INTO rueckmeldungen (id, typ, erstellt, benutzer_id, absender, lehrer, von, bis, stunde_von, stunde_bis, raum, raeume, klassen, weitere_lehrer, titel, grund, text, status, unterricht, fach)
+            VALUES (@id, @typ, @e, @b, @a, @l, @von, @bis, @sv, @sb, @r, @rs, @k, @wl, @t, @g, @x, 'offen', @u, @f)
             """, Db.P("@id", m.Id), Db.P("@typ", m.Typ), Db.P("@e", m.Erstellt), Db.P("@b", m.BenutzerId), Db.P("@a", m.Absender), Db.P("@l", m.Lehrer),
             Db.P("@von", m.Von), Db.P("@bis", m.Bis), Db.P("@sv", m.StundeVon), Db.P("@sb", m.StundeBis), Db.P("@r", m.Raum),
             Db.P("@rs", JsonSerializer.Serialize(m.Raeume)), Db.P("@k", JsonSerializer.Serialize(m.Klassen)), Db.P("@wl", JsonSerializer.Serialize(m.WeitereLehrer)),
-            Db.P("@t", m.Titel), Db.P("@g", m.Grund), Db.P("@x", m.Text), Db.P("@u", m.Unterricht));
+            Db.P("@t", m.Titel), Db.P("@g", m.Grund), Db.P("@x", m.Text), Db.P("@u", m.Unterricht), Db.P("@f", m.Fach));
         if (m.Typ == WebRueckmeldungsTypen.Absenz) AbsenzenAktualisieren();
         return m;
     }
@@ -280,14 +280,23 @@ public sealed class Rueckmeldungsdienst
     /// Räumen): raeume ist dann die neue Raumliste nur dieses Blocks – die Räume der übrigen Blöcke bleiben in der gespeicherten Liste des
     /// Unterrichts. Ohne Angabe (ältere Oberflächen) gilt raeume für den ganzen Unterricht.
     /// </param>
-    public Meldung? Raumaenderung(Stand s, Benutzer b, DateOnly d, int stundeVon, int stundeBis, int unterricht, IEnumerable<string> raeume, IEnumerable<string>? bisherKarte = null)
+    /// <param name="fachKarte">
+    /// Fach der Karte. Hat der Unterricht zu dieser Zeit Kopplungszeilen verschiedener Fächer (z. B. MPT und E – eigene Karten), gilt die
+    /// Änderung nur für die Zeilen dieses Fachs: raeume ist die neue Raumliste dieses Teils, die übrigen Zeilen bleiben in ihrem Raum.
+    /// </param>
+    public Meldung? Raumaenderung(Stand s, Benutzer b, DateOnly d, int stundeVon, int stundeBis, int unterricht, IEnumerable<string> raeume, IEnumerable<string>? bisherKarte = null,
+        string? fachKarte = null)
     {
         if (!b.Kollegium) throw new ArgumentException("Nur Lehrkräfte können Räume buchen.");
         if (!Rechtedienst.Darf(b, Recht.BuchungRaum)) throw new UnauthorizedAccessException("Ihr Konto darf keine Räume buchen.");
         if (d < _uhr.Heute) throw new ArgumentException("Räume können nicht rückwirkend gebucht werden.");
         if (_plan.Frei(s, d).Frei) throw new ArgumentException("An diesem Tag ist kein Unterricht.");
         var (v, bi) = Stunden(s, stundeVon, stundeBis);
-        var stunden = _plan.Rohstunden(s, d).Where(r => r.Unterricht == unterricht && r.Stunde >= v && r.Stunde <= bi && r.Status != "entfall").ToList();
+        var alle = _plan.Rohstunden(s, d).Where(r => r.Unterricht == unterricht && r.Stunde >= v && r.Stunde <= bi && r.Status != "vorgemerkt").ToList();
+        var stunden = alle.Where(r => r.Status != "entfall").ToList();
+        // Teil einer Kopplung (Zeilen verschiedener Fächer, je Fach eine eigene Karte): nur die Zeilen des Fachs der Karte
+        var teil = TeilDerKopplung(alle, fachKarte);
+        if (teil != null) stunden = stunden.Where(r => Ci.Equals(r.Fach, teil)).ToList();
         if (stunden.Count == 0) throw new ArgumentException("Zu dieser Stunde gibt es keinen Unterricht.");
         var bisher = stunden.SelectMany(r => r.Raeume).Distinct(Ci).ToList();
         var neu = raeume.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(Ci).ToList();
@@ -295,7 +304,7 @@ public sealed class Rueckmeldungsdienst
         neu = neu.Select(x => s.Raeume[x].Kurz).ToList();
         // nur ein Block des Unterrichts (Kopplung mit eigenen Räumen): die Räume der übrigen Blöcke bleiben
         var block = (bisherKarte ?? Array.Empty<string>()).SelectMany(Plandienst.RaumListe).Where(x => x.Length > 0 && x != "???").Distinct(Ci).ToList();
-        if (block.Count > 0)
+        if (block.Count > 0 && teil is null)
         {
             // aktuelle Räume des Unterrichts: mit einer noch offenen Raumänderung derselben Stunde deren Liste
             var vorige = _db.Liste("SELECT * FROM rueckmeldungen WHERE status = 'offen' AND typ = 'raumbuchung' AND unterricht = @u AND von = @d AND stunde_von <= @b AND stunde_bis >= @v ORDER BY erstellt",
@@ -310,9 +319,10 @@ public sealed class Rueckmeldungsdienst
             if (!original.Contains(x, Ci) && !Buchbar(s).Any(r => Ci.Equals(r.Kurz, x))) throw new ArgumentException($"Raum {x} ist nicht buchbar.");
             if (!RaumFrei(s, d, x, v, bi, unterricht)) throw new ArgumentException($"Raum {x} ist in dieser Zeit nicht frei.");
         }
-        // frühere, noch nicht übernommene Raumänderungen derselben Stunde ersetzen
-        _db.Ausfuehren("DELETE FROM rueckmeldungen WHERE status = 'offen' AND typ = 'raumbuchung' AND unterricht = @u AND von = @d AND stunde_von <= @b AND stunde_bis >= @v",
-            Db.P("@u", unterricht), Db.P("@d", Plandienst.Iso(d)), Db.P("@v", v), Db.P("@b", bi));
+        // frühere, noch nicht übernommene Raumänderungen derselben Stunde ersetzen (beim Teil einer Kopplung nur die dieses Teils)
+        _db.Ausfuehren("DELETE FROM rueckmeldungen WHERE status = 'offen' AND typ = 'raumbuchung' AND unterricht = @u AND von = @d AND stunde_von <= @b AND stunde_bis >= @v"
+                       + (teil is null ? "" : " AND fach = @f"),
+            Db.P("@u", unterricht), Db.P("@d", Plandienst.Iso(d)), Db.P("@v", v), Db.P("@b", bi), Db.P("@f", teil));
         if (neu.Count == bisher.Count && neu.All(x => bisher.Contains(x, Ci))) return null;
         // Klassen der betroffenen Zeile(n): UntPlan ordnet die Meldung über Unterricht und Klassen EINER Zeile zu – Klassen mehrerer
         // Zeilen (Kopplung: je Klasse eine Zeile) fände dort keine Stunde und würde zur zusätzlichen Stunde. Betroffen sind die Zeilen, deren
@@ -324,8 +334,20 @@ public sealed class Rueckmeldungsdienst
         return Speichern(Neu(WebRueckmeldungsTypen.Raumbuchung, b) with
         {
             Von = Plandienst.Iso(d), StundeVon = v, StundeBis = bi, Raum = neu.FirstOrDefault(x => !bisher.Contains(x, Ci)), Raeume = neu, Klassen = klassen,
-            Titel = null, Text = null, Unterricht = unterricht,
+            Titel = null, Text = null, Unterricht = unterricht, Fach = teil,
         });
+    }
+
+    /// <summary>
+    /// Teil einer Kopplung: Hat der Unterricht zu dieser Zeit Zeilen verschiedener Fächer (eigene Karten, z. B. MPT und E), ist die Karte
+    /// des Fachs <paramref name="fach"/> ein eigener Teil – Ergebnis dessen Fach (Schreibweise des Plans), sonst null (ganzer Unterricht).
+    /// </summary>
+    internal static string? TeilDerKopplung(IReadOnlyCollection<Rohstunde> zeilen, string? fach)
+    {
+        if (string.IsNullOrWhiteSpace(fach)) return null;
+        var f = fach.Trim();
+        var eigene = zeilen.FirstOrDefault(r => Ci.Equals(r.Fach, f));
+        return eigene != null && zeilen.Any(r => r.Fach.Length > 0 && !Ci.Equals(r.Fach, f)) ? eigene.Fach : null;
     }
 
     /// <summary>
@@ -556,8 +578,9 @@ public sealed class Rueckmeldungsdienst
         }
         if (m.Typ == WebRueckmeldungsTypen.Raumbuchung && m.Unterricht is int u && m.Raeume.Count > 0)
         {
-            var stunden = _plan.Rohstunden(s, d).Where(r => r.Unterricht == u && r.Stunde >= von && r.Stunde <= bis && r.Status != "entfall").ToList();
-            // Kopplung: die Raumliste gilt für den ganzen Unterricht (alle Zeilen zusammen, je Stunde)
+            var stunden = _plan.Rohstunden(s, d).Where(r => r.Unterricht == u && r.Stunde >= von && r.Stunde <= bis && r.Status != "entfall"
+                && (string.IsNullOrEmpty(m.Fach) || Ci.Equals(r.Fach, m.Fach))).ToList();
+            // Kopplung: die Raumliste gilt für den ganzen Unterricht (alle Zeilen zusammen, je Stunde) bzw. für den Teil des Fachs
             return stunden.Count > 0 && stunden.GroupBy(r => r.Stunde).All(g => g.SelectMany(r => r.Raeume.SelectMany(Plandienst.RaumListe)).Where(x => x.Length > 0).ToHashSet(Ci).SetEquals(m.Raeume))
                    && stunden.Any(r => r.Status != "regulaer");
         }
@@ -582,7 +605,8 @@ public sealed class Rueckmeldungsdienst
             if (!string.IsNullOrEmpty(m.Lehrer)) lehrer.Add(m.Lehrer);
             lehrer.AddRange(m.WeitereLehrer);
             for (var st = m.StundeVon ?? 1; st <= (m.StundeBis ?? m.StundeVon ?? 1); st++)
-                yield return new Rohstunde(st, m.Typ == WebRueckmeldungsTypen.Raumbuchung ? m.Unterricht : null, "", m.Klassen, lehrer,
+                yield return new Rohstunde(st, m.Typ == WebRueckmeldungsTypen.Raumbuchung ? m.Unterricht : null,
+                    m.Typ == WebRueckmeldungsTypen.Raumbuchung && m.Unterricht.HasValue ? m.Fach ?? "" : "", m.Klassen, lehrer,
                     m.Raeume.Count > 0 || m.Unterricht.HasValue ? m.Raeume : (m.Raum is null ? new List<string>() : new List<string> { m.Raum }),
                     "vorgemerkt", null, m.Titel ?? "", m.Typ switch { WebRueckmeldungsTypen.Klausur => "Klausur", WebRueckmeldungsTypen.KlausurLoeschen => "KlausurLoeschen", _ => "Raumbuchung" })
                 { Beschreibung = m.Typ == WebRueckmeldungsTypen.Klausur ? m.Text ?? "" : "" };

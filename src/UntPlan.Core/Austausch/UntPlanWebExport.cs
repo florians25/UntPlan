@@ -208,6 +208,7 @@ public static class UntPlanWebExport
                         Text = amTag.TryGetValue(z.Id, out var zv) && Klausurabsage.IstAutomatischerText(d, zv) ? "" : StundenplanAenderungen.ExportText(z.Text),
                         NurLehrer = z.Art == Vertretungsplan.ArtText(d, VertretungsArt.Pausenaufsicht),
                         Veranstaltung = z.VeranstaltungId, AlleKlassen = z.AlleKlassen, AlleLehrer = z.AlleLehrer, Schuelergruppe = pr ? "" : z.Gruppe.Trim(),
+                        NurZeile = zv?.RaumNurZeile == true,
                     });
                 }
             }

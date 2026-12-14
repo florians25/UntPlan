@@ -256,6 +256,11 @@ public sealed record WebVertretung
     public bool AlleLehrer { get; init; }
     /// <summary>Schülergruppe der Vertretungszeile (Spalte „Schülergruppe“ im Vertretungsfenster). Ältere Pakete: leer.</summary>
     public string Schuelergruppe { get; init; } = "";
+    /// <summary>
+    /// Raumänderung nur dieser Kopplungszeile (Teil einer Kopplung): Die übrigen Zeilen desselben Unterrichts im gemeinsamen Raum bleiben
+    /// in ihrem Raum. Ältere Pakete: false (die Raumänderung gilt für die ganze Kopplung im gemeinsamen Raum).
+    /// </summary>
+    public bool NurZeile { get; init; }
 }
 
 public sealed record WebAbsenz
@@ -329,7 +334,11 @@ public sealed record WebRueckmeldung
     public List<string> Raeume { get; init; } = new();
     /// <summary>Weitere Lehrkräfte (z. B. Klausuraufsichten).</summary>
     public List<string> WeitereLehrer { get; init; } = new();
-    /// <summary>Fach (Kurzname) bei zusätzlichem Unterricht (Aktivität) oder Prüfung, sonst leer.</summary>
+    /// <summary>
+    /// Fach (Kurzname) bei zusätzlichem Unterricht (Aktivität) oder Prüfung. Bei einer Raumänderung eines Unterrichts (<see cref="UnterrichtNr"/>):
+    /// die Änderung gilt nur für die Kopplungszeilen dieses Fachs (Teil einer Kopplung mit verschiedenen Fächern, z. B. nur E neben MPT) –
+    /// <see cref="Raeume"/> ist dann die neue Raumliste dieses Teils. Sonst leer (ältere Server: immer leer, die Raumliste gilt für den ganzen Unterricht).
+    /// </summary>
     public string? Fach { get; init; }
     /// <summary>Unterrichtsnummer, falls sich die Änderung auf einen bestehenden Unterricht bezieht (z. B. Raumänderung).</summary>
     public int? UnterrichtNr { get; init; }

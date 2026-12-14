@@ -833,6 +833,11 @@ public sealed class Db
             ergebnis VARCHAR(300) NOT NULL DEFAULT ''
         );
         """),
+
+        // 69: Raumänderung nur für einen Teil einer Kopplung (Zeilen eines Fachs, z. B. nur E neben MPT) – nur Standard-SQL
+        Nr(69, """
+        ALTER TABLE rueckmeldungen ADD COLUMN fach VARCHAR(50);
+        """),
     };
 
 

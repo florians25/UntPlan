@@ -229,6 +229,11 @@ public sealed class Vertretung
     /// </summary>
     public bool RaumVerdraengt { get; set; }
     /// <summary>
+    /// Raumänderung nur für diese Kopplungszeile (Teil einer Kopplung, z. B. nur die Gruppe einer Lehrkraft zieht um): Die übrigen Zeilen
+    /// desselben Unterrichts im gemeinsamen Raum bleiben in ihrem Raum – kein Angleichen der Kopplung, auch nicht in UntPlanWeb.
+    /// </summary>
+    public bool RaumNurZeile { get; set; }
+    /// <summary>
     /// Der Raum der Stunde ist gesperrt (Raumabsenz bzw. Veranstaltung im Raum), die Zeile hat aber einen anderen Grund (z. B. abwesende
     /// Lehrkraft): Beide Gründe gelten – Vertretung und Raumvertretung in einer Zeile. Ohne Ersatzraum ist der Raum offen („???“).
     /// Wird bei jeder Neuberechnung neu bestimmt (entfällt die Raumabsenz, entfällt das Kennzeichen; die Lehrervertretung bleibt).

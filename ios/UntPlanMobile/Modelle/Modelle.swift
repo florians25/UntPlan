@@ -1845,6 +1845,8 @@ struct RaumAenderungDaten: Encodable, Sendable {
     var raum: String
     var alt: String?
     var titel: String = "Raumbuchung"
+    /// Fach der Karte: bei Kopplungen verschiedener Fächer (eigene Karten) gilt die Änderung nur für diesen Teil
+    var fach: String? = nil
 }
 
 /// Antwort auf eine Raumänderung: neue Raumliste der Stunde.

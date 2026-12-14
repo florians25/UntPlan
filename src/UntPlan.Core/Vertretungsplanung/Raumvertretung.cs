@@ -221,7 +221,8 @@ public static class Raumvertretungen
     public static void KopplungAngleichen(Schuldatei d, DateOnly datum)
     {
         // neuer Raum, Zusatzraum, verdrängter oder gelöschter Raum („???“: manuelle Raumvertretung ohne Raum) – jede Raumänderung
-        var quellen = d.Vertretungen.Where(v => v.Datum == datum && v.Art == VertretungsArt.Raumvertretung && v.UnterrichtId.HasValue
+        // (nicht bei einer Raumänderung nur dieser Zeile: der übrige Teil der Kopplung bleibt in seinem Raum)
+        var quellen = d.Vertretungen.Where(v => v.Datum == datum && v.Art == VertretungsArt.Raumvertretung && v.UnterrichtId.HasValue && !v.RaumNurZeile
                                                 && v.RaumId.HasValue && (v.VertretungsraumId != v.RaumId || v.ZusatzraumIds.Count > 0 || v.RaumVerdraengt)
                                                 && (v.VertretungsraumId != null || v.ZusatzraumIds.Count > 0 || v.RaumVerdraengt || v.Quelle == VertretungsQuelle.Manuell)).ToList();
         if (quellen.Count == 0) return;
@@ -274,8 +275,10 @@ public static class Raumvertretungen
     /// <summary>
     /// Raum für die Stunde(n) eines Unterrichts zuordnen (null = Raum löschen). Liefert die geänderten bzw. neuen Vertretungszeilen.
     /// </summary>
+    /// <param name="nurZeile">true: nur diese Kopplungszeile zieht um (die übrigen Zeilen im gemeinsamen Raum bleiben); false: die Kopplung im
+    /// gemeinsamen Raum zieht mit um; null: wie bisher für diese Zeile festgelegt (neue Zeilen: die ganze Kopplung).</param>
     public static List<Vertretung> Zuordnen(Schuldatei d, int unterrichtId, int zeile, DateOnly datum, IEnumerable<int> stunden, int? raumId, bool zusaetzlich,
-        RaumKollisionsLoesung loesung, string benutzer = "")
+        RaumKollisionsLoesung loesung, string benutzer = "", bool? nurZeile = null)
     {
         var res = new List<Vertretung>();
         if (loesung == RaumKollisionsLoesung.NichtVerplanen) return res;
@@ -284,13 +287,14 @@ public static class Raumvertretungen
             var tp = Tagesplan.Berechnen(d, datum);
             var e = tp.Stunde(s).FirstOrDefault(x => x.Findetstatt && Gehoert(x, unterrichtId, zeile));
             if (e is null) continue;
-            res.AddRange(ZuordnenEintrag(d, tp, e, raumId, zusaetzlich, loesung, benutzer));
+            res.AddRange(ZuordnenEintrag(d, tp, e, raumId, zusaetzlich, loesung, benutzer, nurZeile));
         }
         return res;
     }
 
     /// <summary>Raum für eine Vertretungszeile zuordnen (Vertretungsfenster, Vertretungsvorschlag), auch für Stunden ohne Unterricht (Sondereinsatz).</summary>
-    public static List<Vertretung> Zuordnen(Schuldatei d, Vertretung v, int? raumId, bool zusaetzlich, RaumKollisionsLoesung loesung, string benutzer = "")
+    /// <param name="nurZeile">Siehe <see cref="Zuordnen(Schuldatei, int, int, DateOnly, IEnumerable{int}, int?, bool, RaumKollisionsLoesung, string, bool?)"/>.</param>
+    public static List<Vertretung> Zuordnen(Schuldatei d, Vertretung v, int? raumId, bool zusaetzlich, RaumKollisionsLoesung loesung, string benutzer = "", bool? nurZeile = null)
     {
         if (loesung == RaumKollisionsLoesung.NichtVerplanen) return new();
         var tp = Tagesplan.Berechnen(d, v.Datum);
@@ -299,13 +303,15 @@ public static class Raumvertretungen
         {
             // Stunde findet nicht statt (z. B. offene Raumvertretung einer entfallenen Stunde): nur die Zeile ändern
             RaumSetzen(v, raumId, zusaetzlich, v.VertretungsraumId ?? v.RaumId, benutzer);
+            if (nurZeile is bool nz) v.RaumNurZeile = nz;
             return new() { v };
         }
         if (e.Vertretung is null) e.Vertretung = v;
-        return ZuordnenEintrag(d, tp, e, raumId, zusaetzlich, loesung, benutzer);
+        return ZuordnenEintrag(d, tp, e, raumId, zusaetzlich, loesung, benutzer, nurZeile);
     }
 
-    private static List<Vertretung> ZuordnenEintrag(Schuldatei d, Tagesplan tp, TagesEintrag e, int? raumId, bool zusaetzlich, RaumKollisionsLoesung loesung, string benutzer)
+    private static List<Vertretung> ZuordnenEintrag(Schuldatei d, Tagesplan tp, TagesEintrag e, int? raumId, bool zusaetzlich, RaumKollisionsLoesung loesung, string benutzer,
+        bool? nurZeile)
     {
         var res = new List<Vertretung>();
         // nur freie Stunden: belegte bzw. gesperrte Stunden bleiben unverändert
@@ -319,16 +325,22 @@ public static class Raumvertretungen
         var v = ZeileFuer(d, tp, e, benutzer);
         RaumSetzen(v, raumId, zusaetzlich, bisher, benutzer);
         res.Add(v);
+        // Raumänderung nur dieser Zeile (Teil der Kopplung): ausdrücklich gewählt bzw. – ohne Angabe – wie bisher für die Zeile festgelegt.
+        // Eine Prüfungszeile zieht nie die übrigen Zeilen mit: Zeilen anderer Lehrkräfte gehören nicht zur Prüfung (eigener Block daneben)
+        var nurDiese = nurZeile ?? v.RaumNurZeile;
+        if (v.Art == VertretungsArt.Raumvertretung || nurZeile.HasValue) v.RaumNurZeile = nurDiese;
         // Kopplung im gemeinsamen Raum: die übrigen Zeilen desselben Unterrichts ziehen mit um (wie im Vorbild – in der
-        // Vertretungsliste eine Zeile mit allen Klassen); Zeilen in eigenen Räumen bzw. mit anderer Vertretung bleiben
-        if (e.Regel is { } er && bisher is int gemeinsam)
+        // Vertretungsliste eine Zeile mit allen Klassen); Zeilen in eigenen Räumen bzw. mit anderer Vertretung bleiben. Ist diese Zeile
+        // zuvor allein umgezogen (Teil der Kopplung), kommen die Zeilen mit, die noch im gemeinsamen Raum laut Stundenplan sitzen
+        if (e.Regel is { } er && bisher is int gemeinsam && !nurDiese && v.Art != VertretungsArt.Klausur)
             foreach (var k in tp.Stunde(e.Stunde).Where(x => x != e && x.Findetstatt && x.Regel is { } kr
                          && GemeinsamerUnterricht(kr, er.Unterricht.Id, er.ZeilenIndex, er.LehrerId, er.FachId)
-                         && x.RaumIds.Count > 0 && x.RaumIds[0] == gemeinsam
+                         && x.RaumIds.Count > 0 && (x.RaumIds[0] == gemeinsam || (er.RaumId is int ur && kr.RaumId == ur && x.RaumIds[0] == ur))
                          && (x.Vertretung is null || x.Vertretung.Art == VertretungsArt.Raumvertretung)).ToList())
             {
                 var w = ZeileFuer(d, tp, k, benutzer);
-                RaumSetzen(w, raumId, zusaetzlich, gemeinsam, benutzer);
+                RaumSetzen(w, raumId, zusaetzlich, k.RaumIds[0], benutzer);
+                w.RaumNurZeile = false;
                 res.Add(w);
             }
         foreach (var h in hindernisse)

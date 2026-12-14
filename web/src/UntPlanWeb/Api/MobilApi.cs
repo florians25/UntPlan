@@ -18,7 +18,8 @@ namespace UntPlanWeb.Api;
 public static class MobilApi
 {
     /// <summary>Aktion: ersetzen (alt → raum), hinzufuegen (raum) oder loeschen (raum).</summary>
-    public sealed record RaumAenderung(DateOnly Datum, int StundeVon, int? StundeBis, int? Unterricht, List<string>? Klassen, string Aktion, string Raum, string? Alt, string? Titel);
+    public sealed record RaumAenderung(DateOnly Datum, int StundeVon, int? StundeBis, int? Unterricht, List<string>? Klassen, string Aktion, string Raum, string? Alt, string? Titel,
+        string? Fach = null);
 
     private static readonly StringComparer Ci = StringComparer.OrdinalIgnoreCase;
 
@@ -55,19 +56,24 @@ public static class MobilApi
         if (raum.Length == 0) throw new ArgumentException("Bitte einen Raum wählen.");
 
         // Ursprüngliche Räume der Stunde (Plan ohne Vormerkungen)
-        var stunde = plan.Rohstunden(s, d.Datum).FirstOrDefault(x => x.Stunde == von && x.Status != "entfall" &&
+        var roh = plan.Rohstunden(s, d.Datum);
+        // Teil einer Kopplung (Zeilen verschiedener Fächer, je Fach eine eigene Karte): nur die Zeilen des Fachs der Karte
+        var teil = d.Unterricht is int tu ? Rueckmeldungsdienst.TeilDerKopplung(roh.Where(x => x.Stunde == von && x.Unterricht == tu).ToList(), d.Fach) : null;
+        bool ImTeil(Rohstunde x) => teil is null || Ci.Equals(x.Fach, teil);
+        var stunde = roh.FirstOrDefault(x => x.Stunde == von && x.Status != "entfall" && ImTeil(x) &&
             (d.Unterricht is int u ? x.Unterricht == u : x.Klassen.Any(k => klassen.Contains(k, Ci))))
             ?? throw new ArgumentException("Die Stunde wurde im Plan nicht gefunden.");
         // Unterricht mit mehreren Zeilen (Kopplung, Stunde mehrerer Klassen): die Raumliste gilt für den ganzen Unterricht – alle Räume
-        // seiner Zeilen (Blöcke in eigenen Räumen behalten ihren Raum, ersetzt wird nur der gewählte)
+        // seiner Zeilen (Blöcke in eigenen Räumen behalten ihren Raum, ersetzt wird nur der gewählte); beim Teil einer Kopplung nur dessen Zeilen
         var original = (stunde.Unterricht is int su
-                ? plan.Rohstunden(s, d.Datum).Where(x => x.Stunde == von && x.Status != "entfall" && x.Unterricht == su).SelectMany(x => x.Raeume.SelectMany(Plandienst.RaumListe))
+                ? roh.Where(x => x.Stunde == von && x.Status != "entfall" && x.Unterricht == su && ImTeil(x)).SelectMany(x => x.Raeume.SelectMany(Plandienst.RaumListe))
                 : stunde.Raeume.SelectMany(Plandienst.RaumListe))
             .Where(x => x.Length > 0 && x != "???").Distinct(Ci).ToList();
 
-        // Eigene offene Raumänderungen dieser Stunde – die neue ersetzt sie
+        // Eigene offene Raumänderungen dieser Stunde (bzw. dieses Teils der Kopplung) – die neue ersetzt sie
         var offen = r.VonBenutzer(b.Id).Where(m => m.Typ == WebRueckmeldungsTypen.Raumbuchung && m.Status == "offen" && m.Von == Plandienst.Iso(d.Datum) &&
-                                                   (m.StundeVon ?? 1) <= bis && (m.StundeBis ?? m.StundeVon ?? 1) >= von && m.Klassen.Any(k => klassen.Contains(k, Ci))).ToList();
+                                                   (m.StundeVon ?? 1) <= bis && (m.StundeBis ?? m.StundeVon ?? 1) >= von && m.Klassen.Any(k => klassen.Contains(k, Ci))
+                                                   && (teil is null || Ci.Equals(m.Fach, teil))).ToList();
         var aktuell = offen.LastOrDefault() is { } letzte && (letzte.Raeume.Count > 0 || letzte.Raum != null)
             ? (letzte.Raeume.Count > 0 ? letzte.Raeume : new List<string> { letzte.Raum! })
             : original;
@@ -113,12 +119,12 @@ public static class MobilApi
         if (neu.Count == original.Count && neu.All(x => Enthaelt(original, x))) return (original, true);
 
         db.Ausfuehren("""
-            INSERT INTO rueckmeldungen (id, typ, erstellt, benutzer_id, absender, lehrer, von, bis, stunde_von, stunde_bis, raum, raeume, klassen, weitere_lehrer, titel, grund, text, status, unterricht)
-            VALUES (@id, @typ, @e, @b, @a, @l, @von, NULL, @sv, @sb, @r, @rs, @k, '[]', @t, NULL, '', 'offen', @u)
+            INSERT INTO rueckmeldungen (id, typ, erstellt, benutzer_id, absender, lehrer, von, bis, stunde_von, stunde_bis, raum, raeume, klassen, weitere_lehrer, titel, grund, text, status, unterricht, fach)
+            VALUES (@id, @typ, @e, @b, @a, @l, @von, NULL, @sv, @sb, @r, @rs, @k, '[]', @t, NULL, '', 'offen', @u, @f)
             """, Db.P("@id", Guid.NewGuid().ToString("N")), Db.P("@typ", WebRueckmeldungsTypen.Raumbuchung), Db.P("@e", uhr.Jetzt.ToString("yyyy-MM-ddTHH:mm:ss")),
             Db.P("@b", b.Id), Db.P("@a", b.LehrerKuerzel ?? b.Login), Db.P("@l", b.LehrerKuerzel), Db.P("@von", Plandienst.Iso(d.Datum)), Db.P("@sv", von), Db.P("@sb", bis),
             Db.P("@r", neu[0]), Db.P("@rs", JsonSerializer.Serialize(neu)), Db.P("@k", JsonSerializer.Serialize(klassen)),
-            Db.P("@t", string.IsNullOrWhiteSpace(d.Titel) ? "Raumänderung" : d.Titel.Trim()), Db.P("@u", stunde.Unterricht));
+            Db.P("@t", string.IsNullOrWhiteSpace(d.Titel) ? "Raumänderung" : d.Titel.Trim()), Db.P("@u", stunde.Unterricht), Db.P("@f", teil));
         return (neu, false);
     }
 }

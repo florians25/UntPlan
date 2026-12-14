@@ -243,4 +243,114 @@ public class KopplungRaumTests
         // gemeinsamer Raum einer Kopplung entspricht demselben Raum in jeder Zeile
         Assert.Equal(new Planstunde { Raeume = new() { 5 } }.RaumKennung(2), new Planstunde { Raeume = new() { 5, 5 } }.RaumKennung(2));
     }
+
+    /// <summary>Freier Raum zur Stunde (weder Raum der Kopplung noch belegt).</summary>
+    private static int FreierRaum(Schuldatei d, DateOnly tag, int stunde, params int[] ausser)
+    {
+        var tp = Tagesplan.Berechnen(d, tag);
+        return d.Raeume.First(x => !ausser.Contains(x.Id) && !tp.Stunde(stunde).Any(e => e.RaumIds.Contains(x.Id))).Id;
+    }
+
+    /// <summary>Raumvertretungen der Kopplung zur Stunde.</summary>
+    private static List<Vertretung> Raumaenderungen(Schuldatei d, DateOnly tag, Unterricht u, int stunde) =>
+        d.Vertretungen.Where(v => v.Datum == tag && v.UnterrichtId == u.Id && v.Stunde == stunde && v.Art == VertretungsArt.Raumvertretung).ToList();
+
+    [Fact]
+    public void RaumaenderungNurFuerEinenTeilDerKopplung()
+    {
+        // gemeinsamer Raum, nur die zweite Zeile (z. B. die E-Gruppe neben MPT) zieht um: die erste bleibt im bisherigen Raum – auch
+        // nach dem Abgleich, nach Speichern und Laden (Angleichen älterer Dateien) und im Export für UntPlanWeb
+        var (d, tag, u, p, s) = Kopplung((int?)null);
+        var r = p.Raeume[0]!.Value;
+        var neu = FreierRaum(d, tag, s, r);
+        var vs = Raumvertretungen.Zuordnen(d, u.Id, 1, tag, new[] { s }, neu, false, RaumKollisionsLoesung.MitKollision, nurZeile: true);
+        var v = Assert.Single(vs);
+        Assert.Equal((1, (int?)neu, true), (v.ZeilenIndex, v.VertretungsraumId, v.RaumNurZeile));
+        void Pruefen(Schuldatei x)
+        {
+            var z = Zeilen(x, tag, u, s);
+            Assert.Equal(new[] { r }, z[0].RaumIds);
+            Assert.Equal(new[] { neu }, z[1].RaumIds);
+            Assert.Equal(1, Assert.Single(Raumaenderungen(x, tag, u, s)).ZeilenIndex);
+        }
+        Pruefen(d);
+        Vertretungen.Aktualisieren(d, tag);
+        Raumvertretungen.KopplungAngleichen(d, tag);
+        Pruefen(d);
+        // Speichern und Laden: das Kennzeichen bleibt, das Angleichen älterer Dateien zieht die übrige Kopplung nicht nach
+        var geladen = System.Text.Json.JsonSerializer.Deserialize<Schuldatei>(System.Text.Json.JsonSerializer.Serialize(d, Dokument.JsonOptionen), Dokument.JsonOptionen)!;
+        Assert.True(Assert.Single(Raumaenderungen(geladen, tag, u, s)).RaumNurZeile);
+        Raumvertretungen.KopplungAngleichen(geladen, tag);
+        Pruefen(geladen);
+        // eigene Zeile in der Vertretungsliste (keine Zusammenfassung mit der übrigen Kopplung)
+        Assert.Null(Vertretungen.KopplungsSchluessel(v));
+        // erneute Raumänderung dieser Zeile (z. B. in der Vertretungsliste) bleibt beim Teil
+        var neu2 = FreierRaum(d, tag, s, r, neu);
+        Raumvertretungen.Zuordnen(d, v, neu2, false, RaumKollisionsLoesung.MitKollision);
+        Assert.Equal(new[] { r }, Zeilen(d, tag, u, s)[0].RaumIds);
+        Assert.Equal(new[] { neu2 }, Zeilen(d, tag, u, s)[1].RaumIds);
+        // Export: Raumänderung nur dieser Zeile gekennzeichnet, die übrige Zeile im bisherigen Raum
+        var paket = UntPlanWebExport.PaketErstellen(d, tag);
+        var webTag = paket.Tage.Single(t => t.Datum == tag.ToString("yyyy-MM-dd"));
+        var wv = Assert.Single(paket.Vertretungen, x => x.Id == v.Id);
+        Assert.True(wv.NurZeile);
+        var raum = d.Raeume.First(x => x.Id == r).Kurzname;
+        Assert.Contains(webTag.Stunden, x => x.Unterricht == u.Id && x.Vertretung is null && x.Raeume.Contains(raum));
+        // ausdrücklich für die ganze Kopplung: die übrige Zeile zieht wieder mit um
+        Raumvertretungen.Zuordnen(d, u.Id, 1, tag, new[] { s }, neu2, false, RaumKollisionsLoesung.MitKollision, nurZeile: false);
+        Assert.All(Zeilen(d, tag, u, s), e => Assert.Equal(new[] { neu2 }, e.RaumIds));
+        Assert.All(Raumaenderungen(d, tag, u, s), x => Assert.False(x.RaumNurZeile));
+    }
+
+    [Fact]
+    public void RaumaenderungDerPruefungszeileZiehtDieKopplungNichtMit()
+    {
+        // Prüfung nur der zweiten Zeile (Aufsicht = deren Lehrkraft, z. B. E neben MPT) im gemeinsamen Raum: Wird der Raum der Prüfung am
+        // Desktop geändert, bleibt die erste Zeile (keine Aufsicht, eigener Block neben der Prüfung) im bisherigen Raum
+        var (d, tag, u, p, s) = Kopplung((int?)null);
+        var r = p.Raeume[0]!.Value;
+        u.Zeilen[1].FachId = d.Faecher.First(f => !f.Bereitschaft && !f.KeineVertretung && f.Id != u.Zeilen[0].FachId).Id;
+        d.Klausuren.Add(new Klausur
+        {
+            Id = d.NeueId(), Name = "Klausur", Datum = tag, StundeVon = s, StundeBis = s, KlassenIds = u.Zeilen[1].KlassenIds.ToList(),
+            LehrerIds = { u.Zeilen[1].LehrerId!.Value }, RaumIds = { r },
+        });
+        Vertretungen.Aktualisieren(d, tag);
+        var pruefung = Assert.Single(d.Vertretungen, v => v.Datum == tag && v.Art == VertretungsArt.Klausur);
+        var neu = FreierRaum(d, tag, s, r);
+        Raumvertretungen.Zuordnen(d, pruefung, neu, false, RaumKollisionsLoesung.MitKollision);
+        Vertretungen.Aktualisieren(d, tag);
+        Assert.Empty(Raumaenderungen(d, tag, u, s));
+        var mpt = Tagesplan.Berechnen(d, tag).Stunde(s).Single(e => e.Unterricht?.Id == u.Id && e.Regel?.ZeilenIndex == 0 && e.Vertretung is null);
+        Assert.Equal(new[] { r }, mpt.RaumIds);
+        Assert.Equal(new[] { neu }, d.Klausuren.Single().RaumIds);
+    }
+
+    [Fact]
+    public void RaumaenderungAusDemWebNurFuerDenTeilEinesFachs()
+    {
+        // Kopplung verschiedener Fächer im gemeinsamen Raum (je Fach eine Karte im Web): Raumänderung an der Karte der zweiten Zeile mit
+        // deren Fach – nur diese Zeile zieht um, die erste bleibt
+        var (d, tag, u, p, s) = Kopplung((int?)null);
+        var r = p.Raeume[0]!.Value;
+        var fach = d.Faecher.First(f => !f.Bereitschaft && !f.KeineVertretung && f.Id != u.Zeilen[0].FachId);
+        u.Zeilen[1].FachId = fach.Id;
+        var neu = FreierRaum(d, tag, s, r);
+        var m = Meldung(d, tag, s, u, u.Zeilen[1].KlassenIds, new[] { neu }, true) with { Fach = fach.Kurzname };
+        var (ok, nein) = StundenplanAenderungen.Uebernehmen(d, StundenplanAenderungen.Analysieren(d, new[] { m }, tag, tag, false), "test");
+        Assert.Empty(nein);
+        var z = Zeilen(d, tag, u, s);
+        Assert.Equal(new[] { r }, z[0].RaumIds);
+        Assert.Equal(new[] { neu }, z[1].RaumIds);
+        Assert.True(Assert.Single(Raumaenderungen(d, tag, u, s)).RaumNurZeile);
+        Vertretungen.Aktualisieren(d, tag);
+        Assert.Equal(new[] { r }, Zeilen(d, tag, u, s)[0].RaumIds);
+        // ohne Fach (ältere Server): die Raumliste gilt wie bisher für den ganzen Unterricht
+        var (d2, tag2, u2, p2, s2) = Kopplung((int?)null);
+        u2.Zeilen[1].FachId = fach.Id;
+        var neu2 = FreierRaum(d2, tag2, s2, p2.Raeume[0]!.Value);
+        var m2 = Meldung(d2, tag2, s2, u2, u2.Zeilen[1].KlassenIds, new[] { neu2 }, true);
+        Assert.Empty(StundenplanAenderungen.Uebernehmen(d2, StundenplanAenderungen.Analysieren(d2, new[] { m2 }, tag2, tag2, false), "test").Abgelehnt);
+        Assert.All(Zeilen(d2, tag2, u2, s2), e => Assert.Equal(new[] { neu2 }, e.RaumIds));
+    }
 }
