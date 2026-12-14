@@ -89,7 +89,9 @@ export async function zeigen(ziel, kontext, neu) {
         <label class="sim-wahltitel" for="sim-verteiler">Verteilerliste im Mitteilungsmodul</label>
         <input id="sim-verteiler" class="form-control" name="verteiler" maxlength="100" value="${e(w.verteiler)}" style="max-width: 320px">
         <small class="sim-wahlhilfe">${d.verteilerVorhanden ? 'Die Liste ist vorhanden. Die Krankmeldungen gehen an ihre Mitglieder.'
-          : 'Die Liste gibt es noch nicht. Beim Einschalten wird sie mit der Schulleitung und Administration angelegt.'}</small>`)}
+          : 'Die Liste gibt es noch nicht. Beim Einschalten wird sie mit der Schulleitung und Administration angelegt.'}</small>
+        <label class="wt-modul sim-modul mt-2"><input class="form-check-input mt-1" type="checkbox" name="krankmeldungenNurAbends" ${w.krankmeldungenNurAbends !== false ? 'checked' : ''}>
+          <span>Krankmeldungen nur am Vorabend (keine Meldungen am Morgen)<small>Für eine Vertretungsplanung, die nur abends möglich ist: Alle Meldungen, die eine Planung erfordern, kommen am Vortag zwischen 16:00 und 22:30 Uhr oder an einem freien Tag davor. Ausfälle, die erst im Lauf des Schultags entstehen, kommen nicht vor.</small></span></label>`)}
       <details class="wt-karte sim-abschnitt sim-klapp" data-intensitaet>
         <summary><h4>Intensität</h4><span class="sim-klapphinweis">${(d.intensitaetRegler ?? []).filter(r => Number(w.intensitaet?.[r.schluessel] ?? r.standard) !== r.standard).length || w.intensitaet?.grippewellen === false
           ? 'Angepasst' : 'Standardwerte'}</span></summary>
@@ -178,6 +180,7 @@ export async function zeigen(ziel, kontext, neu) {
     const daten = { aktiv: form.aktiv.checked, verteiler: form.verteiler.value, klausurraumanteil: Number(form.klausurraumanteil.value),
       ausgenommen: wahl.aus.wert, pruefungSekI: wahl.sek1.wert, pruefungSekII: wahl.sek2.wert, klausurraeume: wahl.kr.wert, raeumeAusgeschlossen: wahl.ra.wert };
     BEREICHE.forEach(([n]) => { daten[n] = form[n].checked; });
+    daten.krankmeldungenNurAbends = form.krankmeldungenNurAbends.checked;
     daten.intensitaet = { grippewellen: form.grippewellen.checked };
     regler.forEach(r => { daten.intensitaet[r.dataset.int] = Number(r.value); });
     try {

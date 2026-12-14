@@ -88,7 +88,8 @@ public class SchulsimulationTests
         await using var _ = s;
         var sim = s.Dienst<Schulsimulation>();
         var paket = s.Dienst<Paketdienst>().Aktuell!;
-        var e = new Simulationseinstellungen { Aktiv = true, Seed = 4711, Start = "2026-10-12 06:00", Ausgenommen = new() { "MUE" } };
+        // Verteilung der Uhrzeiten ohne „Krankmeldungen nur am Vorabend“ (mit der Einstellung siehe KrankmeldungNurAbendsTests)
+        var e = new Simulationseinstellungen { Aktiv = true, Seed = 4711, Start = "2026-10-12 06:00", Ausgenommen = new() { "MUE" }, KrankmeldungenNurAbends = false };
         var start = new DateTime(2026, 10, 12, 6, 0, 0);
         var w = sim.Welt(paket, e, start, new DateTime(2027, 1, 20));
         var tage = w.Tagesliste.Where(d => d > new DateOnly(2026, 10, 12) && d < new DateOnly(2027, 1, 15)).ToList();

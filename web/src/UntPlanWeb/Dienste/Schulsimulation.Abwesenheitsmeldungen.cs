@@ -90,7 +90,7 @@ public sealed partial class Schulsimulation
         {
             var zf = Zufall.Fuer(w.Seed, "kwf", a.Lehrer, a.Von, f.Bis);
             if (!zf.Chance(w.Intensitaet.Abwesenheitsmeldungen / 100.0)) continue;
-            var zeitF = verlaengerungen.TryGetValue(f.Bis, out var v) ? v.AddMinutes(zf.Zahl(3, 45)) : Um(f.Von.AddDays(-1), zf.Zahl(16 * 60, 21 * 60));
+            var zeitF = verlaengerungen.TryGetValue(f.Bis, out var v) ? Bis2230(w, v.AddMinutes(zf.Zahl(3, 45)), v) : Um(f.Von.AddDays(-1), zf.Zahl(16 * 60, 21 * 60));
             // ab dem Tag nach dem bisherigen Ende (freie Tage dazwischen eingeschlossen), damit die Übernahme lückenlos verlängert
             var ab = a.Tage.Last(t => t < f.Von).AddDays(1);
             yield return new($"kw|{a.Lehrer}|{a.Von:yyyy-MM-dd}|f{f.Bis:yyyy-MM-dd}", a.Lehrer, Max(zeitF, startZeit), "melden", ab, f.Bis, null, null, "sauber", a);
@@ -110,14 +110,18 @@ public sealed partial class Schulsimulation
         void Neu(string teil, DateTime zeit, string art, DateOnly von, DateOnly bis, string variante, int? sv = null, int? sb = null) =>
             res.Add(new($"{basis}|{teil}", a.Lehrer, Max(zeit, startZeit), art, von, bis, sv, sb, variante, a));
 
-        // Zeitpunkt: kurz nach der ersten Mitteilung an die Verteilerliste; ohne Mitteilung am Vortag bzw. am Morgen
+        // Zeitpunkt: kurz nach der ersten Mitteilung an die Verteilerliste; ohne Mitteilung am Vortag bzw. am Morgen (nur am Vorabend: immer am Vortag,
+        // spätestens 22:30 Uhr)
         var erste = a.Eingetragen ? null : Entwuerfe(s, e, w, a).Where(x => x.Schluessel.EndsWith("|start", StringComparison.Ordinal)).Select(x => (DateTime?)x.Zeit).FirstOrDefault();
-        var zeit = erste?.AddMinutes(z.Zahl(3, 45))
-            ?? (a.Eingetragen || z.Chance(0.3) ? Um(a.Von, z.Zahl(5 * 60 + 40, 7 * 60 + 20)) : Um(a.Von.AddDays(-1), z.Zahl(16 * 60, 21 * 60)));
+        var zeit = erste is { } ez ? Bis2230(w, ez.AddMinutes(z.Zahl(3, 45)), ez)
+            : (a.Eingetragen || z.Chance(0.3)) && !(w.NurAbends && !a.Eingetragen) ? Um(a.Von, z.Zahl(5 * 60 + 40, 7 * 60 + 20)) : Um(a.Von.AddDays(-1), z.Zahl(16 * 60, 21 * 60));
         var variante = z.Chance(it.UnsaubereMeldungen / 100.0) ? z.Wahl(Meldungsvarianten) : "sauber";
+        // nur am Vorabend: keine nachträgliche (rückwirkende) Meldung, die Vertretungsplanung kennt den Ausfall rechtzeitig
+        if (w.NurAbends && variante == "nachtraeglich") variante = "doppelt";
         if (a.Eingetragen) variante = "eingetragen";
         // eingetragene Abwesenheit: erst, wenn sie bekannt ist (sonst sähe die eingetragene Absenz wie eine aus dieser Meldung übernommene aus)
         if (a.Eingetragen && GesehenAm(a.Lehrer, a.Von).AddMinutes(Zufall.Fuer(w.Seed, "kwe", a.Lehrer, a.Von).Zahl(10, 90)) is var bekannt && zeit < bekannt) zeit = bekannt;
+        if (a.Eingetragen) zeit = Fenster(w, zeit);
 
         if (a.Art.Teil)
         {
@@ -126,7 +130,7 @@ public sealed partial class Schulsimulation
             if (variante == "nachtraeglich") zeit = Um(a.Von, z.Zahl(12 * 60, 16 * 60));
             else if (variante != "eingetragen") variante = variante == "doppelt" ? "doppelt" : "sauber";
             Neu("1", zeit, "melden", a.Von, a.Von, variante, a.StundeVon, sb);
-            if (variante == "doppelt") Neu("2", zeit.AddMinutes(z.Zahl(20, 300)), "melden", a.Von, a.Von, variante, a.StundeVon, sb);
+            if (variante == "doppelt") Neu("2", Bis2230(w, zeit.AddMinutes(z.Zahl(20, 300)), zeit), "melden", a.Von, a.Von, variante, a.StundeVon, sb);
             return res;
         }
 
@@ -179,12 +183,12 @@ public sealed partial class Schulsimulation
         {
             // zuerst zu kurz gemeldet, kurz darauf richtig
             Neu("1", zeit, "melden", von, eigene[^2], variante);
-            Neu("2", zeit.AddMinutes(z.Zahl(20, 240)), "melden", von, bis, variante);
+            Neu("2", Bis2230(w, zeit.AddMinutes(z.Zahl(20, 240)), zeit), "melden", von, bis, variante);
         }
         else
         {
             Neu("1", zeit, "melden", von, bis, variante);
-            if (variante is "doppelt" or "korrektur") Neu("2", zeit.AddMinutes(z.Zahl(20, 600)), "melden", von, bis, variante);
+            if (variante is "doppelt" or "korrektur") Neu("2", Bis2230(w, zeit.AddMinutes(z.Zahl(20, 600)), zeit), "melden", von, bis, variante);
         }
         // Verlängerungen langer Ausfälle: am letzten gemeldeten Tag für die Zeit danach (bzw. „gesamt“ ab dem ersten Tag)
         if (lang)
@@ -193,13 +197,13 @@ public sealed partial class Schulsimulation
                 var ende = eigene[Math.Min(eigene.Count - 1, i + abschnitt - 1)];
                 var zv = Zufall.Fuer(w.Seed, "kwv", a.Lehrer, a.Von, i);
                 var vorher = eigene[i - 1];
-                Neu($"v{i}", Um(vorher, zv.Zahl(12 * 60, 19 * 60)), "melden", variante == "gesamt" ? a.Von : vorher.AddDays(1), ende, variante);
+                Neu($"v{i}", Abendzeit(w, Um(vorher, zv.Zahl(12 * 60, 19 * 60)), vorher.AddDays(1)), "melden", variante == "gesamt" ? a.Von : vorher.AddDays(1), ende, variante);
             }
         // früher wieder da als gemeldet: am Vortag der Rückkehr „wieder anwesend“
         if (variante == "frueher" && bis > a.Bis)
         {
             var zurueck = w.NaechsterEinsatz(a.Lehrer, a.Bis);
-            if (zurueck <= bis) Neu("anwesend", Um(zurueck.AddDays(-1), z.Zahl(14 * 60, 20 * 60)), "anwesend", zurueck, zurueck, variante);
+            if (zurueck <= bis) Neu("anwesend", Abendzeit(w, Um(zurueck.AddDays(-1), z.Zahl(14 * 60, 20 * 60)), zurueck), "anwesend", zurueck, zurueck, variante);
         }
         return res;
     }

@@ -163,8 +163,8 @@ public sealed partial class Schulsimulation
         var einsatz = EinsatzFuer(s);
         var w = new Weltstand
         {
-            Seed = e.Seed, Start = von, Bis = bis, Schultage = tage.ToHashSet(), Tagesliste = tage, Ausgenommen = ausgenommen, Einsatz = einsatz,
-            Ausfaelle = AusfaelleBerechnen(s, e.Seed, von.AddDays(-1), bis, tage, ausgenommen, klassenDerLehrkraft, e.I, einsatz),
+            Seed = e.Seed, NurAbends = e.KrankmeldungenNurAbends, Start = von, Bis = bis, Schultage = tage.ToHashSet(), Tagesliste = tage, Ausgenommen = ausgenommen, Einsatz = einsatz,
+            Ausfaelle = AusfaelleBerechnen(s, e.Seed, von.AddDays(-1), bis, tage, ausgenommen, klassenDerLehrkraft, e.I, einsatz, nurAbends: e.KrankmeldungenNurAbends),
             Schuelerausfaelle = SchuelerausfaelleBerechnen(s, e.Seed, von, bis, tage, e.I), KlassenDerLehrkraft = klassenDerLehrkraft, Intensitaet = e.I,
         };
         foreach (var a in w.Schuelerausfaelle)
