@@ -1879,6 +1879,102 @@ public sealed partial class HauptFenster
             if (fehler.Count > 0) throw new InvalidOperationException("Aufklapplisten uneinheitlich: " + string.Join("; ", fehler));
             log.Add("INFO  V56 Aufklapplisten: Zellenlisten mit Alt+↓, F4, Tippen, Tab und Esc wie alle Auswahllisten");
         }, -1);
+        Schritt("V57_Auswahllisten_wie_Absenzen", () =>
+        {
+            // Auswahllisten der Veranstaltungen (Fa., Grund) und der Sondereinsätze (Fach, Raum) sehen aus und verhalten sich genau
+            // wie bei der Eingabe von Absenzen (Lehrer, Grund): gemeinsamer Baustein SuchKombi.WieAbsenzen, gleiche Spalteneinstellung,
+            // gleiche Schrift, Lupe, Direktsuche (Aufklappen, Tippen, Enter), Liste mit Kurz- und Langnamen; die Mehrfachauswahl
+            // (Klassen, Lehrer, Räume) zeigt dieselben Symbole und Langnamen wie die Absenzen
+            var sicherung = Dokument.Klonen(AppZustand.D);
+            var fehler = new List<string>();
+            var protokoll = new List<string>();
+            string Spaltenkennung(DataGridViewComboBoxColumn c) =>
+                $"Flat={c.FlatStyle} Anzeige={c.DisplayStyle}/{c.DisplayStyleForCurrentCellOnly} AutoComplete={c.AutoComplete} Sichtbar={c.MaxDropDownItems} Sort={c.SortMode} Leer={c.Items.Count > 0 && Equals(c.Items[0], "")}";
+            // Bearbeitung der Zelle beginnen und die Einstellungen der Auswahlliste lesen (danach ohne Änderung abbrechen)
+            string? Listenkennung(string ort, DataGridView g, string spalte, bool lupeOptional)
+            {
+                if (g.Columns[spalte] is not DataGridViewComboBoxColumn c) { fehler.Add($"{ort} {spalte}: keine Auswahlspalte"); return null; }
+                var zeile = g.Rows.Cast<DataGridViewRow>().LastOrDefault(r => r.Visible && !r.Cells[c.Index].ReadOnly && r.Cells[c.Index] is DataGridViewComboBoxCell);
+                if (zeile is null) { fehler.Add($"{ort} {spalte}: keine bearbeitbare Zeile"); return null; }
+                g.Focus();
+                g.CurrentCell = zeile.Cells[c.Index];
+                if (!g.BeginEdit(true) || g.EditingControl is not ComboBox cb) { fehler.Add($"{ort} {spalte}: Bearbeitung beginnt nicht"); return null; }
+                Warten(150);
+                var lupe = Steuerelemente.SuchKombi.HatLupe(cb);
+                if (!lupe && !(lupeOptional && !Steuerelemente.SuchKombi.PlatzFuerLupe(cb))) fehler.Add($"{ort} {spalte}: ohne Lupe");
+                if (!Steuerelemente.ListenSuche.IstEingerichtet(cb)) fehler.Add($"{ort} {spalte}: ohne Direktsuche");
+                // Langname des ersten Stammdateneintrags wird angezeigt (eigene Darstellung wie bei den Absenzen)
+                cb.DroppedDown = true;
+                Warten(120);
+                var breite = cb.DropDownWidth;
+                cb.DroppedDown = false;
+                var k = $"Stil={cb.DropDownStyle} AutoComplete={cb.AutoCompleteMode} Zeichnen={cb.DrawMode} Sichtbar={cb.MaxDropDownItems} Schrift={cb.Font.Name} {cb.Font.SizeInPoints} " +
+                        $"Zeile={cb.ItemHeight} Breite>={(breite >= Steuerelemente.ListenSuche.MindestListenbreite ? "ok" : breite.ToString())}";
+                protokoll.Add($"{ort} {spalte}: {k} Lupe={lupe} | {Spaltenkennung(c)}");
+                g.CancelEdit();
+                g.EndEdit();
+                return k + " | " + Spaltenkennung(c);
+            }
+            try
+            {
+                ModusFuerBild(true);
+                var abw = FensterOeffnen("abw")!;
+                Warten(300);
+                var ga = Ui.Tabellen(abw).First(t => t.Columns.Contains("E") && t.Columns.Contains("G"));
+                if (!Steuerelemente.SuchKombi.IstWieAbsenzen(ga)) fehler.Add("Absenzen: nicht über SuchKombi.WieAbsenzen");
+                var vorbild = Listenkennung("Absenzen", ga, "G", false);
+                var vorbildName = Listenkennung("Absenzen", ga, "E", false);
+                abw.Close();
+                var va = (VeranstaltungenFenster)FensterOeffnen("veranst")!;
+                va.WindowState = FormWindowState.Normal;
+                va.Bounds = new Rectangle(60, 40, 988, 416);
+                va.Activate();
+                va.SelbsttestNeueZeile();
+                Warten(300);
+                var gv = Ui.Tabellen(va).First();
+                if (!Steuerelemente.SuchKombi.IstWieAbsenzen(gv)) fehler.Add("Veranstaltungen: nicht über SuchKombi.WieAbsenzen");
+                foreach (var sp in new[] { "F", "G" })
+                    if (Listenkennung("Veranstaltungen", gv, sp, true) is { } k && vorbild != null && k != vorbild) fehler.Add($"Veranstaltungen {sp}: {k} statt {vorbild}");
+                va.Close();
+                // Sondereinsätze (modal): Tabelle prüfen, dann abbrechen
+                var stufe = 0;
+                var t = new System.Windows.Forms.Timer { Interval = 400 };
+                t.Tick += (_, _) =>
+                {
+                    var f = Application.OpenForms.Cast<Form>().LastOrDefault(x => x.Visible && x.Text == "Sondereinsätze");
+                    if (f is null) { if (++stufe > 30) t.Stop(); return; }
+                    t.Stop();
+                    try
+                    {
+                        var g = Ui.Tabellen(f).First();
+                        if (!Steuerelemente.SuchKombi.IstWieAbsenzen(g)) fehler.Add("Sondereinsätze: nicht über SuchKombi.WieAbsenzen");
+                        foreach (var sp in new[] { "F", "R" })
+                            if (Listenkennung("Sondereinsätze", g, sp, false) is { } k && vorbild != null && k != vorbild) fehler.Add($"Sondereinsätze {sp}: {k} statt {vorbild}");
+                    }
+                    catch (Exception ex) { fehler.Add("Sondereinsätze: " + ex.Message); }
+                    f.DialogResult = DialogResult.Cancel;
+                    f.Close();
+                };
+                t.Start();
+                SondereinsatzDialog.Neu(this, AppZustand.Datum, 1, Array.Empty<int>(), Array.Empty<int>());
+                t.Stop();
+                t.Dispose();
+                // Mehrfachauswahl (Veranstaltungen, Sondereinsätze): Symbole und Langnamen wie in der Lehrerliste der Absenzen
+                foreach (var typ in new[] { ElementTyp.Lehrer, ElementTyp.Klasse, ElementTyp.Raum })
+                    if (!ReferenceEquals(Steuerelemente.MehrfachAuswahl.Symbol(typ), Steuerelemente.SuchKombi.ElementSymbol(typ))) fehler.Add($"Mehrfachauswahl {typ}: anderes Symbol als bei den Absenzen");
+                if (AppZustand.D.Lehrer.FirstOrDefault() is { } l &&
+                    Steuerelemente.MehrfachAuswahl.WieAbsenzen(l, ElementTyp.Lehrer).Lang != Steuerelemente.SuchKombi.AbsenzStil(l)?.Zusatz) fehler.Add("Mehrfachauswahl: Langname der Lehrkraft anders als bei den Absenzen");
+                if (vorbildName is null) fehler.Add("Absenzen: Namensliste nicht geprüft");
+            }
+            finally
+            {
+                AlleSchliessen();
+                AppZustand.Setzen(new Dokument(Dokument.Klonen(sicherung)), false);
+            }
+            foreach (var p in protokoll) log.Add("MASS  V57 " + p);
+            if (fehler.Count > 0) throw new InvalidOperationException("Auswahllisten nicht wie bei den Absenzen: " + string.Join("; ", fehler));
+            log.Add("INFO  V57 Auswahllisten: Veranstaltungen und Sondereinsätze wie die Absenzen (Lupe, Schrift, Direktsuche, Kurz- und Langname)");
+        }, -1);
         Schritt("V53_Schriftprobe", () =>
         {
             // Abstimmung der Menübandschrift auf das Vorbild (Bild 308): dieselben Beschriftungen mit GDI (TextRenderer) und GDI+

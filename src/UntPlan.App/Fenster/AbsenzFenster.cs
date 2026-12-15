@@ -195,13 +195,10 @@ public sealed class AbwesenheitenFenster : MdiFenster, IElementEintrag
         // Statuszeile wie in der Vorlage mit kurzem Text („Absent bis: TT.MM.“, „Absenzgrund“); die ausführliche Hilfe als Tooltip der Überschrift
         Ui.Spaltenhilfe(_g, c => StatuszeilenText(c.Name, Typ));
         foreach (DataGridViewColumn c in _g.Columns) c.ToolTipText = SpaltenhilfeText(c.Name, ElementTyp.Lehrer) ?? "";
-        Steuerelemente.SuchKombi.Aktivieren(_g, (zelle, text) =>
-        {
-            Element? el = zelle.OwningColumn.Name == "G" ? D.Abwesenheitsgruende.FirstOrDefault(x => x.Kurzname == text) : D.AlleElemente(Typ).FirstOrDefault(x => x.Kurzname == text);
-            // wie im Vorbild (Kap. 3.2): Lehrer mit Lehrersymbol, Kurzname und Langname
-            if (el is Lehrer l) return new Steuerelemente.ListenStil(Color.White, Color.Black, l.Langname.Length > 0 ? l.Langname : l.VollerName, Symbole.Get("unterricht", 16));
-            return el is null ? null : new Steuerelemente.ListenStil(Color.White, Color.Black, el.Langname);
-        }, suchsymbol: true);
+        // wie im Vorbild (Kap. 3.2): Lehrer mit Lehrersymbol, Kurzname und Langname; Lupe im Eingabefeld – derselbe Baustein dient
+        // den Auswahllisten der Veranstaltungen und Sondereinsätze (SuchKombi.WieAbsenzen)
+        Steuerelemente.SuchKombi.WieAbsenzen(_g, (zelle, text) => zelle.OwningColumn.Name == "G"
+            ? D.Abwesenheitsgruende.FirstOrDefault(x => x.Kurzname == text) : D.AlleElemente(Typ).FirstOrDefault(x => x.Kurzname == text));
         // zu lange Texte wie im Original abgeschnitten, ohne „…“
         Ui.OhneAuslassungspunkte(_g);
         // Prüfung vor der Übernahme: ungültige Daten bzw. Stunden bleiben rot markiert in der Zelle stehen (Hinweis unter der Zelle,
