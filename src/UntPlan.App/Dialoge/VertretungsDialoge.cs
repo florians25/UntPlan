@@ -196,10 +196,9 @@ public static class SondereinsatzDialog
             if (z >= 0) g.InvalidateRow(z);
             letzteZeile = z;
         };
-        // Auswahllisten mit Langnamen wie im Veranstaltungsfenster
-        Steuerelemente.SuchKombi.Aktivieren(g, (zelle, text) => (zelle.OwningColumn.Name == "F"
-                ? (Element?)d.Faecher.FirstOrDefault(x => x.Kurzname == text) : d.Raeume.FirstOrDefault(x => x.Kurzname == text)) is { } el
-            ? new Steuerelemente.ListenStil(Color.White, Color.Black, el.Langname) : null);
+        // Auswahllisten (Fach, Raum) genau wie bei der Eingabe von Absenzen: Lupe, Schrift, Symbol, Kurz- und Langname, Direktsuche
+        Steuerelemente.SuchKombi.WieAbsenzen(g, (zelle, text) => zelle.OwningColumn.Name == "F"
+            ? d.Faecher.FirstOrDefault(x => x.Kurzname == text) : d.Raeume.FirstOrDefault(x => x.Kurzname == text));
         // Schülergruppe: bekannte Schülergruppen (Unterrichte der eingetragenen Klassen zuerst) zur Auswahl, eine neue wird eingetippt
         g.EditingControlShowing += (_, e) =>
         {
@@ -382,7 +381,7 @@ public static class SondereinsatzDialog
             var name = g.Columns[spalte].Name;
             var typ = name == "L" ? ElementTyp.Lehrer : ElementTyp.Klasse;
             var eintraege = Stammdaten.Sortiert(d, typ).Where(x => !x.Ignorieren)
-                .Select(x => new Steuerelemente.MehrfachAuswahl.Eintrag(x.Kurzname, x.Langname, Steuerelemente.MehrfachAuswahl.Symbol(typ))).ToList();
+                .Select(x => Steuerelemente.MehrfachAuswahl.WieAbsenzen(x, typ)).ToList();
             var aktuell = (g.Rows[zeile].Cells[spalte].Value?.ToString() ?? "").Split(new[] { ',', ' ', ';' }, StringSplitOptions.RemoveEmptyEntries);
             Steuerelemente.MehrfachAuswahl.Zeigen(g, zeile, spalte, eintraege, aktuell, true, gewaehlt =>
             {
