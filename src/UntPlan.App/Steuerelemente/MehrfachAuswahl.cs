@@ -11,14 +11,14 @@ public static class MehrfachAuswahl
 {
     public sealed record Eintrag(string Kurz, string Lang, Image? Symbol = null);
 
-    /// <summary>Symbol der Einträge einer Elementart wie im Vorbild (Lehrkraft mit Doktorhut, Klasse als Gruppe, Raum als Tür).</summary>
-    public static Image? Symbol(ElementTyp typ) => typ switch
-    {
-        ElementTyp.Lehrer => Symbole.Get("liste_lehrer", 16),
-        ElementTyp.Klasse => Symbole.Get("liste_klasse", 16),
-        ElementTyp.Raum => Symbole.Get("liste_raum", 16),
-        _ => null,
-    };
+    /// <summary>
+    /// Symbol der Einträge einer Elementart – dasselbe wie in den Auswahllisten der Absenzen (Lehrkraft mit Doktorhut, Klasse als
+    /// Gruppe, Raum als Tür; <see cref="SuchKombi.ElementSymbol"/>).
+    /// </summary>
+    public static Image? Symbol(ElementTyp typ) => SuchKombi.ElementSymbol(typ);
+
+    /// <summary>Eintrag eines Elements wie in den Auswahllisten der Absenzen: Symbol, Kurzname, Langname (Lehrkräfte ohne Langname: voller Name).</summary>
+    public static Eintrag WieAbsenzen(Element e, ElementTyp typ) => new(e.Kurzname, SuchKombi.AbsenzZusatz(e), Symbol(typ));
 
     /// <summary>Schrift der Aufklappliste wie im Vorbild (Bilder 348, 351, 352: Segoe UI 8,25, Zeilen 16 Pixel).</summary>
     private static readonly Font ListenSchrift = new("Segoe UI", 8.25f);

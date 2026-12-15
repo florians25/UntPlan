@@ -143,7 +143,9 @@ public sealed class VeranstaltungenFenster : MdiFenster
             e.Paint(e.CellBounds, DataGridViewPaintParts.All & ~DataGridViewPaintParts.ContentForeground);
             e.Handled = true;
         };
-        SuchKombi.Aktivieren(_g, (zelle, text) => D.Abwesenheitsgruende.FirstOrDefault(x => x.Kurzname == text) is { } g ? new ListenStil(Color.White, Color.Black, g.Langname) : null);
+        // Auswahllisten (Fach, Grund) genau wie bei der Eingabe von Absenzen: Lupe, Schrift, Kurz- und Langname, Direktsuche
+        SuchKombi.WieAbsenzen(_g, (zelle, text) => zelle.OwningColumn.Name == "G"
+            ? D.Abwesenheitsgruende.FirstOrDefault(x => x.Kurzname == text) : D.Faecher.FirstOrDefault(x => x.Kurzname == text), lupeNurMitPlatz: true);
         _g.CellEndEdit += ZelleGeaendert;
         // während der Eingabe aufgeschobenen Neuaufbau nach dem Verlassen der Zelle nachholen
         _g.CellEndEdit += (_, _) => { if (_neuaufbauAusstehend) NachZellwechsel(() => { if (_neuaufbauAusstehend) Neuaufbau(); }); };
@@ -343,7 +345,7 @@ public sealed class VeranstaltungenFenster : MdiFenster
         {
             var typ = name switch { "L" => ElementTyp.Lehrer, "R" => ElementTyp.Raum, _ => ElementTyp.Klasse };
             // wie im Vorbild (Bilder 351, 352): Symbol, Kurzname und Langname (bei Lehrkräften der Nachname)
-            eintraege = Stammdaten.Sortiert(D, typ).Where(x => !x.Ignorieren).Select(x => new MehrfachAuswahl.Eintrag(x.Kurzname, x.Langname, MehrfachAuswahl.Symbol(typ))).ToList();
+            eintraege = Stammdaten.Sortiert(D, typ).Where(x => !x.Ignorieren).Select(x => MehrfachAuswahl.WieAbsenzen(x, typ)).ToList();
         }
         var aktuell = (_g.Rows[zeile].Cells[spalte].Value?.ToString() ?? "").Split(new[] { ',', '\n', ' ', ';' }, StringSplitOptions.RemoveEmptyEntries);
         // gespeicherte Veranstaltung: Auswahl aus den Ids (die Zelle zeigt ggf. „Alle Lehrkräfte“ bzw. „Alle Klassen außer …“)

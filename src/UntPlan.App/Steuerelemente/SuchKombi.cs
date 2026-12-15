@@ -27,8 +27,12 @@ public static class SuchKombi
         public bool Abgleich;
         /// <summary>Darstellung der Einträge (Farbe, Zusatztext) – vom Fenster gesetzt, sonst Kurz- und Langname.</summary>
         public Func<DataGridViewCell, string, ListenStil?>? Stil;
-        /// <summary>Suchsymbol (Lupe) im Eingabefeld zeigen: nur im Absenzen-Fenster, sonst aus.</summary>
+        /// <summary>Suchsymbol (Lupe) im Eingabefeld zeigen: Absenzen und die Fenster mit denselben Auswahllisten (<see cref="WieAbsenzen"/>).</summary>
         public bool Suchsymbol;
+        /// <summary>Schrift der Auswahlliste unabhängig von der Tabellenschrift (<see cref="WieAbsenzen"/>: Schrift der Absenzen).</summary>
+        public Font? Schrift;
+        /// <summary>Lupe nur, wenn daneben noch Text Platz hat (sehr schmale Spalten der Veranstaltungen).</summary>
+        public bool LupeNurMitPlatz;
     }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DataGridView, Bearbeitung> Laufend = new();
@@ -114,7 +118,7 @@ public static class SuchKombi
 
     /// <summary>
     /// Auswahlzellen der Tabelle auf den gemeinsamen Baustein <see cref="ListenSuche"/> umstellen. Mit <paramref name="suchsymbol"/>
-    /// zeigt das Eingabefeld links eine Lupe (nur im Absenzen-Fenster). Jede Tabelle wird programmweit
+    /// zeigt das Eingabefeld links eine Lupe (Absenzen und alle Tabellen mit <see cref="WieAbsenzen"/>). Jede Tabelle wird programmweit
     /// automatisch erfasst (<see cref="Auswahlbreite"/>); ein Fenster kann jederzeit – auch danach – eine eigene Darstellung
     /// (z. B. belegte Lehrkräfte rot) angeben.
     /// </summary>
@@ -132,11 +136,13 @@ public static class SuchKombi
             b.Ausgang = g.CurrentCell?.FormattedValue?.ToString() ?? "";
             if (e.Control is not ComboBox cb || g.CurrentCell is not DataGridViewComboBoxCell zelle) return;
             var st = b.Stil;
+            // eigene Listenschrift (wie bei den Absenzen) vor dem Einrichten setzen: Zeilenhöhe und Breite richten sich danach
+            if (b.Schrift is { } schrift && !cb.Font.Equals(schrift)) cb.Font = schrift;
             // wie im Vorbild: vor jedem Eintrag das Symbol seiner Elementart (Lehrkraft mit Doktorhut, Klasse, Raum)
             var symbol = ArtSymbol(cb);
             ListenSuche.Einrichten(cb, st is null && symbol is null ? null : text => MitSymbol(st?.Invoke(zelle, text), text, symbol));
-            // Suchsymbol nur, wo das Fenster es ausdrücklich verlangt (Absenzen); die übrigen Auswahllisten bleiben ohne Lupe
-            if (b.Suchsymbol) Lupe.Anbringen(cb);
+            // Suchsymbol nur, wo das Fenster es ausdrücklich verlangt (Absenzen, Veranstaltungen, Sondereinsätze); die übrigen bleiben ohne Lupe
+            if (b.Suchsymbol && (!b.LupeNurMitPlatz || PlatzFuerLupe(cb))) Lupe.Anbringen(cb);
             if (Pfeile.Add(cb)) cb.KeyDown += (_, k) => ZeileWechseln(cb, k);
             // die Liste zeigt genau den Wert dieser Zelle (nie einen Rest der vorher bearbeiteten Zeile)
             if (cb.Text != b.Ausgang || (cb.SelectedIndex >= 0 && cb.GetItemText(cb.SelectedItem) != b.Ausgang))
@@ -193,6 +199,57 @@ public static class SuchKombi
     }
 
     /// <summary>
+    /// Auswahlspalten einer Tabelle genau wie bei der Eingabe von Absenzen einrichten (gemeinsamer Baustein für Absenzen,
+    /// Veranstaltungen und Sondereinsätze): Direktsuche mit Lupe im Eingabefeld, Schrift der Absenzen (Segoe UI 8,25),
+    /// Einträge mit Symbol der Elementart, Kurz- und Langname (Lehrkräfte mit dem vollen Namen, wenn kein Langname
+    /// gepflegt ist). <paramref name="element"/> liefert zum Kurznamen einer Zelle das Stammdatenelement (null = ohne Zusatz).
+    /// Mit <paramref name="lupeNurMitPlatz"/> bleibt die Lupe in Spalten weg, die neben Lupe und Aufklappknopf keinen Text mehr zeigen.
+    /// </summary>
+    public static void WieAbsenzen(DataGridView g, Func<DataGridViewCell, string, Element?> element, bool lupeNurMitPlatz = false)
+    {
+        Aktivieren(g, (zelle, text) => AbsenzStil(element(zelle, text)), suchsymbol: true);
+        if (!Laufend.TryGetValue(g, out var b)) return;
+        b.Schrift = Ui.AbsenzSchrift;
+        b.LupeNurMitPlatz = lupeNurMitPlatz;
+    }
+
+    /// <summary>Richtet die Tabelle ihre Auswahllisten wie die Absenzen ein (<see cref="WieAbsenzen"/>)?</summary>
+    public static bool IstWieAbsenzen(DataGridView g) =>
+        IstAktiv(g) && Laufend.TryGetValue(g, out var b) && b.Suchsymbol && ReferenceEquals(b.Schrift, Ui.AbsenzSchrift) && b.Stil != null;
+
+    /// <summary>
+    /// Darstellung eines Eintrags wie in den Auswahllisten der Absenzen: Lehrkräfte mit Symbol und Langname (sonst voller Name),
+    /// alle übrigen Einträge mit ihrem Langnamen auf weißem Grund.
+    /// </summary>
+    public static ListenStil? AbsenzStil(Element? el)
+    {
+        if (el is Lehrer l) return new ListenStil(Color.White, Color.Black, AbsenzZusatz(l), ElementSymbol(ElementTyp.Lehrer));
+        return el is null ? null : new ListenStil(Color.White, Color.Black, el.Langname);
+    }
+
+    /// <summary>Zusatztext eines Elements in den Auswahllisten der Absenzen (Lehrkräfte ohne Langname: voller Name).</summary>
+    public static string AbsenzZusatz(Element el) => el is Lehrer l && l.Langname.Length == 0 ? l.VollerName : el.Langname;
+
+    /// <summary>Symbol einer Elementart in allen Auswahllisten (Lehrkraft mit Doktorhut, Klasse als Gruppe, Raum als Tür).</summary>
+    public static Image? ElementSymbol(ElementTyp typ) => typ switch
+    {
+        ElementTyp.Lehrer => Symbole.Get("unterricht", 16),
+        ElementTyp.Klasse => Symbole.Get("klassen", 16),
+        ElementTyp.Raum => Symbole.Get("raeume", 16),
+        _ => null,
+    };
+
+    /// <summary>Selbsttest: zeigt das Eingabefeld der Auswahlliste die Lupe?</summary>
+    internal static bool HatLupe(ComboBox cb) => Lupe.IstAngebracht(cb);
+
+    /// <summary>
+    /// Bleibt neben Lupe und Aufklappknopf noch Platz für den Text? Sehr schmale Spalten (z. B. „Fa.“ in den Veranstaltungen)
+    /// zeigen sonst nichts vom Getippten – dort bleibt die Lupe weg, alles andere ist gleich.
+    /// </summary>
+    internal static bool PlatzFuerLupe(ComboBox cb) =>
+        cb.Width >= cb.LogicalToDeviceUnits(16) + 3 + SystemInformation.VerticalScrollBarWidth + cb.LogicalToDeviceUnits(24);
+
+    /// <summary>
     /// Symbol der Elementart, zu der die Einträge der Liste gehören (Lehrkräfte, Klassen oder Räume; null bei anderen Listen wie
     /// Absenzgründen). Maßgeblich ist die Art, zu der die meisten Einträge passen.
     /// </summary>
@@ -202,15 +259,15 @@ public static class SuchKombi
         var d = AppZustand.D;
         var namen = cb.Items.Cast<object>().Select(o => cb.GetItemText(o) ?? "").Where(t => t.Length > 0).ToList();
         if (namen.Count == 0) return null;
-        (ElementTyp Typ, HashSet<string> Kurz, string Symbol)[] arten =
+        (ElementTyp Typ, HashSet<string> Kurz)[] arten =
         {
-            (ElementTyp.Lehrer, d.Lehrer.Select(x => x.Kurzname).ToHashSet(StringComparer.OrdinalIgnoreCase), "unterricht"),
-            (ElementTyp.Klasse, d.Klassen.Select(x => x.Kurzname).ToHashSet(StringComparer.OrdinalIgnoreCase), "klassen"),
-            (ElementTyp.Raum, d.Raeume.Select(x => x.Kurzname).ToHashSet(StringComparer.OrdinalIgnoreCase), "raeume"),
+            (ElementTyp.Lehrer, d.Lehrer.Select(x => x.Kurzname).ToHashSet(StringComparer.OrdinalIgnoreCase)),
+            (ElementTyp.Klasse, d.Klassen.Select(x => x.Kurzname).ToHashSet(StringComparer.OrdinalIgnoreCase)),
+            (ElementTyp.Raum, d.Raeume.Select(x => x.Kurzname).ToHashSet(StringComparer.OrdinalIgnoreCase)),
         };
-        var beste = arten.Select(a => (a.Kurz, a.Symbol, Anzahl: namen.Count(a.Kurz.Contains))).OrderByDescending(a => a.Anzahl).First();
+        var beste = arten.Select(a => (a.Kurz, a.Typ, Anzahl: namen.Count(a.Kurz.Contains))).OrderByDescending(a => a.Anzahl).First();
         if (beste.Anzahl * 2 < namen.Count) return null;
-        var bild = Symbole.Get(beste.Symbol, 16);
+        var bild = ElementSymbol(beste.Typ);
         return text => beste.Kurz.Contains(text) ? bild : null;
     }
 
@@ -231,6 +288,8 @@ public static class SuchKombi
         private readonly ComboBox _cb;
 
         private Lupe(ComboBox cb) => _cb = cb;
+
+        public static bool IstAngebracht(ComboBox cb) => Angebracht.TryGetValue(cb, out var l) && l.Handle != IntPtr.Zero;
 
         public static void Anbringen(ComboBox cb)
         {
