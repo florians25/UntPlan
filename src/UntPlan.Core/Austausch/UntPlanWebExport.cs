@@ -148,7 +148,10 @@ public static class UntPlanWebExport
                             TagesStatus.Zusaetzlich => "zusaetzlich", TagesStatus.Frei => "frei", _ => "regulaer",
                         },
                         Vertretung = e.Vertretung?.Id, Text = Klausurabsage.WebText(d, e.Vertretung),
-                        LehrerAlt = (e.Status is TagesStatus.Vertreten or TagesStatus.Offen) && e.Vertretung?.LehrerId is int alt && !e.LehrerIds.Contains(alt)
+                        // (auch Prüfungszeile einer Aufsicht ohne eigenen Unterricht: abwesende bzw. auf einer Veranstaltung eingeteilte Aufsicht
+                        // durchgestrichen, offen bzw. vertreten – sonst fehlte sie im Web ganz)
+                        LehrerAlt = (e.Status is TagesStatus.Vertreten or TagesStatus.Offen || e.Vertretung is { Art: VertretungsArt.Klausur, Quelle: VertretungsQuelle.Klausur })
+                            && e.Vertretung?.LehrerId is int alt && !e.LehrerIds.Contains(alt)
                             ? new List<string> { ix.KLehrer(alt) } : new List<string>(),
                         Bereitschaft = Vertretungen.IstBereitschaftsfach(d, e.FachId) || Vertretungen.IstBereitschaftsfach(d, e.Regel?.FachId),
                         // Prüfungszeile bzw. wegen der Prüfung entfallener Unterricht (nicht: Klausuraufsicht mit eigenem Unterricht)
