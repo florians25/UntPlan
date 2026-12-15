@@ -649,6 +649,15 @@ public sealed class Plandienst
                 .OrderBy(w => w.K.Length > 0 ? w.K : w.Alt ?? "", StringComparer.OrdinalIgnoreCase).ToList();
             return k with { Lehrer = lehrer, Klassen = klassen };
         }
+        // Aufsicht einer vorgemerkten Prüfung, die zu dieser Zeit abwesend ist bzw. an einer Veranstaltung teilnimmt: die Prüfung findet statt,
+        // die Aufsicht ist offen (bisherige Aufsicht durchgestrichen im grünen Label) – wie nach der Übernahme in UntPlan
+        bool AufsichtFehlt(string l, int stunde) => l.Length > 0 && !IstPlatzhalter(l)
+            && (Abwesend(l, stunde) || roh.Any(x => x.Stunde == stunde && IstVeranstaltung(x) && Enthaelt(x.Lehrer, l)));
+        // vorgemerkte Prüfung, deren Aufsicht abwesend ist: die Vertretung in der Stunde der Aufsicht (Klasse der Prüfung) führt die Aufsicht –
+        // auch in ihrem Plan wird die vertretene Stunde zur Prüfung (wie nach der Übernahme in UntPlan)
+        bool VertrittAufsicht(Rohstunde r) => r.Status == "vorgemerkt" && r.Art == "Klausur" && r.Lehrer.Count > 0 && roh.Any(y => y.Stunde == r.Stunde
+            && y.Unterricht.HasValue && y.Status == "vertreten" && Enthaelt(y.Lehrer, kurz) && (y.LehrerAlt ?? Array.Empty<string>()).Any(a => Enthaelt(r.Lehrer, a))
+            && y.Klassen.Any(c => Enthaelt(r.Klassen, c)));
         // vorgemerkte Löschungen von Prüfungen (werden unten angewandt)
         var loeschungen = roh.Where(r => r.Status == "vorgemerkt" && r.Art == "KlausurLoeschen").ToList();
         foreach (var r in roh)
@@ -659,7 +668,7 @@ public sealed class Plandienst
             {
                 Elementtyp.Klasse => Enthaelt(r.Klassen, kurz),
                 Elementtyp.Lehrer => IstVeranstaltung(r) ? Enthaelt(r.Lehrer, kurz) || (v != null && Ci.Equals(v.Lehrer, kurz) && !Abwesend(kurz, r.Stunde))
-                    : Enthaelt(r.Lehrer, kurz) || (v != null && Ci.Equals(v.Lehrer, kurz)) || Mitgekoppelt(r),
+                    : Enthaelt(r.Lehrer, kurz) || (v != null && Ci.Equals(v.Lehrer, kurz)) || Mitgekoppelt(r) || VertrittAufsicht(r),
                 // Veranstaltung mit Raum: der Raum steht (bei älteren Paketen) nur in der Vertretung
                 // (Zielstunde einer Verlegung: „Raum“ ist der Raum am Ursprung – zur Zielzeit war die Stunde nie dort)
                 Elementtyp.Raum => Enthaelt(r.Raeume, kurz) || (v != null && ((v.VertrVon.Trim().Length == 0 && RaumListe(v.Raum).Contains(kurz, Ci)) || (r.Raeume.Count == 0 && r.Status != "entfall" && RaumListe(v.NeuerRaum).Contains(kurz, Ci)))),
@@ -717,6 +726,8 @@ public sealed class Plandienst
         // nur die Räume ändern sich (alt → neu), kein Vertretungstext, kein zusätzlicher Eintrag im Stundenplan.
         foreach (var (r, k) in vorgemerkt)
         {
+            List<Wert> AufsichtWerte(IEnumerable<string> liste) => liste.Where(l => l.Length > 0)
+                .Select(l => AufsichtFehlt(l, r.Stunde) ? new Wert("", l, true) : new Wert(l)).ToList();
             var raumbuchung = r.Art != "Klausur";
             int i;
             if (raumbuchung && r.Unterricht is int uz)
@@ -726,9 +737,14 @@ public sealed class Plandienst
             }
             var fremd = false;
             {
-                bool Passt(Karte x) => x.Von == r.Stunde && x.Unterricht.HasValue && x.Status is not ("entfall" or "abwesend") && x.Klassen.Any(w => Enthaelt(r.Klassen, w.K));
+                // (Lehrerplan einer abwesenden Aufsicht – krank bzw. auf einer Veranstaltung: ihre eigene Stunde „Lehrkraft abwesend“ wird zur
+                // Prüfung mit offener bzw. vertretener Aufsicht, wie nach der Übernahme in UntPlan – keine zweite Karte daneben)
+                bool Passt(Karte x) => x.Von == r.Stunde && x.Unterricht.HasValue && x.Klassen.Any(w => Enthaelt(r.Klassen, w.K))
+                    && (x.Status is not ("entfall" or "abwesend") || (!raumbuchung && x.Status == "abwesend" && x.LehrerAbwesend && !x.Bereitschaft
+                        && x.Lehrer.Any(w => w.Alt is { Length: > 0 } a && Enthaelt(r.Lehrer, a))));
                 // paralleler Unterricht der Klasse (Kurse, Gruppen): bevorzugt die Stunde der Aufsicht – wie nach der Übernahme in UntPlan
-                i = r.Klassen.Count == 0 ? -1 : einzel.FindIndex(x => Passt(x) && x.Lehrer.Any(w => Enthaelt(r.Lehrer, w.K)));
+                // (auch als bisherige Lehrkraft einer offenen bzw. vertretenen Stunde)
+                i = r.Klassen.Count == 0 ? -1 : einzel.FindIndex(x => Passt(x) && x.Lehrer.Any(w => Enthaelt(r.Lehrer, w.K) || (w.Alt is { Length: > 0 } a && Enthaelt(r.Lehrer, a))));
                 if (i < 0 && r.Klassen.Count > 0)
                 {
                     i = einzel.FindIndex(Passt);
@@ -746,7 +762,8 @@ public sealed class Plandienst
                 // reine Raumbuchung ohne Unterricht: nur im Raumplan, kein zusätzlicher Eintrag im eigenen Stundenplan.
                 // Vorgemerkte Prüfung ohne Stunde darunter (z. B. Raumplan des Prüfungsraums): gleich als gelbe Prüfungskarte – mit dem Fach der
                 // Stunde der Klasse (bevorzugt der Aufsicht) wie eine übernommene Prüfung
-                if (!raumbuchung) einzel.Add(VorgemerktePruefungMitFach(s, k with { Status = "klausur", Art = "Klausur", Vormerkung = true, PruefungBeschreibung = r.Beschreibung }, r, roh));
+                if (!raumbuchung) einzel.Add(VorgemerktePruefungMitFach(s, k with { Status = "klausur", Art = "Klausur", Vormerkung = true, PruefungBeschreibung = r.Beschreibung,
+                    Lehrer = AufsichtWerte(k.Lehrer.Select(w => w.K)) }, r, roh));
                 else if (typ == Elementtyp.Raum) einzel.Add(k);
                 continue;
             }
@@ -756,8 +773,9 @@ public sealed class Plandienst
                 // Raum der Prüfung: unverändert, wenn die Stunde (bzw. eine Zeile ihrer Kopplung) ohnehin dort stattfindet – sonst Änderung vom
                 // bisherigen Raum; nie „+“ nur deshalb, weil die Zeile keinen eigenen Raum hat
                 var kr = r.Raeume.Count == 0 ? ziel.Raeume : PruefungsRaeume(ziel, r.Raeume.Select(x => new Wert(x)), roh);
-                List<Wert> Lehrer(Karte x) => fremd ? r.Lehrer.Select(l => new Wert(l)).ToList() : x.Lehrer;
-                var pk = einzel[i] = ziel with { Status = "klausur", Art = "Klausur", Vormerkung = true, PruefungBeschreibung = r.Beschreibung, Text = r.Text, Raeume = kr, Lehrer = Lehrer(ziel) };
+                List<Wert> Lehrer(Karte x) => fremd ? AufsichtWerte(r.Lehrer) : x.Lehrer;
+                var pk = einzel[i] = ziel with { Status = "klausur", Art = "Klausur", Vormerkung = true, PruefungBeschreibung = r.Beschreibung, Text = r.Text, Raeume = kr, Lehrer = Lehrer(ziel),
+                    LehrerAbwesend = false };
                 // übriger Unterricht der Klasse in dieser Stunde ohne Aufsicht: entfällt nach der Übernahme ebenfalls (genau ein Prüfungsblock)
                 if (fremd && typ == Elementtyp.Klasse)
                 {
@@ -1186,10 +1204,13 @@ public sealed class Plandienst
     /// <summary>
     /// Hat eine Aufsicht der vorgemerkten Prüfung zu ihrer Zeit eine Zeile im Unterricht (bzw. – ohne Unterricht – in einem Unterricht der
     /// Klassen der Prüfung)? Dann führt sie die Prüfung in ihrer Stunde; sonst entfällt der Unterricht der Klassen nach der Übernahme.
+    /// Auch als bisherige Lehrkraft einer offenen bzw. vertretenen Zeile (Aufsicht abwesend oder auf einer Veranstaltung): die Stunde bleibt
+    /// ihre Stunde, die Prüfung findet darin mit offener bzw. vertretener Aufsicht statt.
     /// </summary>
     internal static bool AufsichtImUnterricht(IReadOnlyList<Rohstunde> roh, Rohstunde r, int? unterricht) =>
         roh.Any(x => x.Stunde == r.Stunde && x.Unterricht.HasValue && x.Status is not ("entfall" or "vorgemerkt") && x.Art != "KlausurLoeschen"
-            && (unterricht.HasValue ? x.Unterricht == unterricht : x.Klassen.Any(k => Enthaelt(r.Klassen, k))) && x.Lehrer.Any(l => Enthaelt(r.Lehrer, l)));
+            && (unterricht.HasValue ? x.Unterricht == unterricht : x.Klassen.Any(k => Enthaelt(r.Klassen, k)))
+            && x.Lehrer.Concat(x.LehrerAlt ?? Array.Empty<string>()).Any(l => Enthaelt(r.Lehrer, l)));
 
     /// <summary>
     /// Vorgemerkte Prüfung ohne Stunde darunter in diesem Plan (z. B. Raumplan des Prüfungsraums): das Fach der Stunde der Klasse zu dieser Zeit
