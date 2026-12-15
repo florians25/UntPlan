@@ -137,7 +137,12 @@ public static class SuchKombi
             if (e.Control is not ComboBox cb || g.CurrentCell is not DataGridViewComboBoxCell zelle) return;
             var st = b.Stil;
             // eigene Listenschrift (wie bei den Absenzen) vor dem Einrichten setzen: Zeilenhöhe und Breite richten sich danach
-            if (b.Schrift is { } schrift && !cb.Font.Equals(schrift)) cb.Font = schrift;
+            // die Tabelle wendet ihren Zellstil (Schrift) nach diesem Ereignis erneut auf das Eingabefeld an: deshalb auch im Zellstil setzen
+            if (b.Schrift is { } schrift)
+            {
+                if (!Equals(e.CellStyle.Font, schrift)) e.CellStyle.Font = schrift;
+                if (!cb.Font.Equals(schrift)) cb.Font = schrift;
+            }
             // wie im Vorbild: vor jedem Eintrag das Symbol seiner Elementart (Lehrkraft mit Doktorhut, Klasse, Raum)
             var symbol = ArtSymbol(cb);
             ListenSuche.Einrichten(cb, st is null && symbol is null ? null : text => MitSymbol(st?.Invoke(zelle, text), text, symbol));
