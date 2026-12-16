@@ -191,9 +191,18 @@ public class EingetrageneAbwesenheitTests
         var ab = new Regex(@"[Aa]b (Montag|Dienstag|Mittwoch|Donnerstag|Freitag), (\d\d)\.(\d\d)\. bin ich voraussichtlich wieder da");
         static DateOnly Tag(Match m, int g) { var mo = int.Parse(m.Groups[g + 1].Value); return new DateOnly(mo >= 8 ? 2026 : 2027, mo, int.Parse(m.Groups[g].Value)); }
         var geprueft = 0;
+        var welten = new long[] { 4711, 11 }.Select(seed => sim.Welt(st, sim.Laden() with { Seed = seed, Start = "2026-09-01 07:00" }, new DateTime(2026, 9, 1, 7, 0, 0), new DateTime(2027, 6, 30, 23, 0, 0))).ToList();
+        string Ankuendigung(Schulsimulation.Ausfall a) => Schulsimulation.Ankuendigung(welten.First(w => w.Ausfaelle.Contains(a)), a);
         foreach (var x in alle.Where(x => x.Ausfall.Bis <= new DateOnly(2027, 6, 20)))
         {
             var genannt = datum.Matches(x.Text).Select(m => Tag(m, 3)).ToList();
+            // länger krankgeschrieben als nötig: das angekündigte Ende liegt nach dem Ausfall, die Rückmeldung „früher zurück“ folgt
+            if (Ankuendigung(x.Ausfall) == "frueh")
+            {
+                Assert.All(genannt, d => Assert.True(d > x.Ausfall.Bis, x.Text));
+                Assert.Contains(alle, y => y.Ausfall == x.Ausfall && y.Schluessel.EndsWith("|gesund"));
+                continue;
+            }
             // genanntes Ende: ein Ausfalltag; in der Erstmeldung eines kurzen Ausfalls bzw. in der letzten Verlängerung der letzte
             Assert.All(genannt, d => Assert.Contains(d, x.Ausfall.Tage));
             var letzteVerl = alle.Where(y => y.Ausfall == x.Ausfall && y.Schluessel.Contains("|verl|")).Select(y => y.Schluessel).LastOrDefault();

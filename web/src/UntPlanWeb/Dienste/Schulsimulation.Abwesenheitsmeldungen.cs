@@ -179,6 +179,20 @@ public sealed partial class Schulsimulation
                     for (var i = 0; i < 3 && !w.Schultag(bis.AddDays(1)); i++) bis = bis.AddDays(1);
                 break;
         }
+        // wie in der Mitteilung angekündigt: länger krankgeschrieben als nötig (früher zurück, siehe unten „wieder anwesend“) bzw. ohne Ende
+        // (zunächst nur der erste Tag, das Ende kommt mit der Mitteilung dazu)
+        var ankuendigung = Ankuendigung(w, a);
+        if (ankuendigung == "frueh" && variante is "sauber" or "doppelt" or "frei") bis = AngekuendigtesEnde(w, a);
+        if (ankuendigung == "offen" && variante == "sauber" && eigene.Count > 1)
+        {
+            var nachgereicht = Entwuerfe(s, e, w, a).FirstOrDefault(x => x.Schluessel.Contains("|verl|", StringComparison.Ordinal));
+            if (nachgereicht.Schluessel is not null)
+            {
+                Neu("1", zeit, "melden", von, a.Von, variante);
+                Neu("o", Bis2230(w, nachgereicht.Zeit.AddMinutes(z.Zahl(3, 45)), nachgereicht.Zeit), "melden", a.Von.AddDays(1), eigenesBis, variante);
+                return res;
+            }
+        }
         if (variante == "korrektur")
         {
             // zuerst zu kurz gemeldet, kurz darauf richtig
@@ -199,11 +213,13 @@ public sealed partial class Schulsimulation
                 var vorher = eigene[i - 1];
                 Neu($"v{i}", Abendzeit(w, Um(vorher, zv.Zahl(12 * 60, 19 * 60)), vorher.AddDays(1)), "melden", variante == "gesamt" ? a.Von : vorher.AddDays(1), ende, variante);
             }
-        // früher wieder da als gemeldet: am Vortag der Rückkehr „wieder anwesend“
-        if (variante == "frueher" && bis > a.Bis)
+        // früher wieder da als gemeldet: am Vortag der Rückkehr „wieder anwesend“ (bei angekündigtem längerem Ende nach der Mitteilung dazu)
+        if ((variante == "frueher" || ankuendigung == "frueh") && bis > a.Bis)
         {
             var zurueck = w.NaechsterEinsatz(a.Lehrer, a.Bis);
-            if (zurueck <= bis) Neu("anwesend", Abendzeit(w, Um(zurueck.AddDays(-1), z.Zahl(14 * 60, 20 * 60)), zurueck), "anwesend", zurueck, zurueck, variante);
+            var gesund = ankuendigung == "frueh" ? Entwuerfe(s, e, w, a).FirstOrDefault(x => x.Schluessel.EndsWith("|gesund", StringComparison.Ordinal)) : default;
+            var zeitA = gesund.Schluessel is not null ? Bis2230(w, gesund.Zeit.AddMinutes(z.Zahl(3, 45)), gesund.Zeit) : Abendzeit(w, Um(zurueck.AddDays(-1), z.Zahl(14 * 60, 20 * 60)), zurueck);
+            if (zurueck <= bis) Neu("anwesend", zeitA, "anwesend", zurueck, zurueck, variante);
         }
         return res;
     }

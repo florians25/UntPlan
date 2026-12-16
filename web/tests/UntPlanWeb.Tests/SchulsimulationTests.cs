@@ -1037,7 +1037,9 @@ public class SchulsimulationTests
         var mehr = m.Concat(new long[] { 11, 12, 13 }.SelectMany(seed => sim.Krankmeldungsvorschau(paket, e with { Seed = seed }, new DateTime(2026, 9, 1, 7, 0, 0), new DateTime(2027, 6, 30, 23, 0, 0)))).ToList();
         foreach (var w in new[] { "Fieber", "Migräne", "Magen-Darm", "Rücken", "Corona", "Kind", "operi", "Unfall", "Facharzt", "Pflege", "Zahn" })
             Assert.True(mehr.Any(x => x.Text.Contains(w, StringComparison.OrdinalIgnoreCase) || x.Betreff.Contains(w, StringComparison.OrdinalIgnoreCase)), $"{w} fehlt in {mehr.Count} Meldungen");
-        Assert.Contains(mehr, x => x.Betreff.StartsWith("AU") || x.Betreff.StartsWith("Nachtrag"));
+        // keine Meldungen nur über die Bescheinigung (die geht an das Sekretariat); ein nachgereichtes Ende nach einer Meldung ohne Ende kommt vor
+        Assert.DoesNotContain(mehr, x => x.Betreff.StartsWith("AU") || x.Betreff.Contains("Bescheinigung") || x.Betreff.StartsWith("Update"));
+        Assert.Contains(mehr, x => x.Betreff.StartsWith("Nachtrag") || x.Betreff.StartsWith("Krank bis"));
         Assert.Contains(mehr, x => x.Text.Contains("erst zur") || x.Text.Contains("erst ab der"));
         Assert.Contains(mehr, x => x.Betreff.StartsWith("Verlängerung") || x.Betreff.StartsWith("Folge"));
         Assert.Contains(m, x => x.Betreff.Contains("wieder", StringComparison.OrdinalIgnoreCase) || x.Betreff.StartsWith("Gesund"));
@@ -1153,7 +1155,7 @@ public class SchulsimulationTests
         // Sonntag: vor allem nachmittags und abends
         Assert.True(sonntag.Count(x => x.Zeit.Hour >= 13) >= sonntag.Count * 0.7);
         // Folgemeldungen und Gesundmeldungen auch am Wochenende
-        Assert.Contains(m, x => x.Zeit.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday && new[] { "Verlängerung", "Folge", "Nachtrag", "AU ", "Update" }.Any(x.Betreff.StartsWith));
+        Assert.Contains(m, x => x.Zeit.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday && new[] { "Verlängerung", "Folge", "Nachtrag", "Krank bis" }.Any(x.Betreff.StartsWith));
         Assert.Contains(m, x => x.Zeit.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday && (x.Betreff.Contains("wieder", StringComparison.OrdinalIgnoreCase) || x.Betreff.StartsWith("Gesund")));
         // in den Ferien (Werktag ohne Unterricht), z. B. am letzten Ferientag für den ersten Schultag
         Assert.Contains(m, x => x.Zeit.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday) && plan.Frei(paket, DateOnly.FromDateTime(x.Zeit)).Frei);
