@@ -5,7 +5,7 @@ using Xunit;
 namespace UntPlanWeb.Tests;
 
 /// <summary>
-/// Folge- und Gesundmeldungen (Verlängerung, Bescheinigung nachgereicht, Zwischenstand, wieder gesund) gibt es nur, wenn die Erstmeldung desselben
+/// Folge- und Gesundmeldungen (nachgereichtes Ende, Verlängerung, früher zurück) gibt es nur, wenn die Erstmeldung desselben
 /// Ausfalls tatsächlich verschickt wurde: auch bei Start mitten im Schuljahr, Neustart, längerer Pause (Nachholgrenze), geänderten Reglern bzw.
 /// Ausnahmen und Nachpflegen. Verwaiste Meldungen aus älteren Versionen entfernt das Nachbessern.
 /// </summary>
@@ -64,7 +64,7 @@ public class KrankmeldungFolgeTests
     }
 
     [Fact]
-    public async Task Nachbessern_entfernt_verwaiste_Gesundmeldung()
+    public async Task Nachbessern_entfernt_verwaiste_Folgemeldung()
     {
         var s = await Testserver.StartenAsync();
         await using var _ = s;
@@ -78,12 +78,13 @@ public class KrankmeldungFolgeTests
             Sprechtag = false, Lehreraktionen = false, Anfragen = false });
         uhr.Fest = new DateTime(2026, 11, 20, 20, 0, 0);
         sim.Lauf();
-        var folge = Gesendet(db).First(x => x.EndsWith("|gesund", StringComparison.Ordinal));
+        // Folgemeldungen sind selten (Gesundmeldung nur bei früherer Rückkehr bzw. nach einer Meldung ohne Ende): Gesundmeldung oder Verlängerung
+        var folge = Gesendet(db).First(x => x.EndsWith("|gesund", StringComparison.Ordinal) || x.Contains("|verl|", StringComparison.Ordinal));
         var lehrer = folge.Split('|')[1];
         var konto = sim.LehrerKonto(s.Dienst<Paketdienst>().Aktuell!, lehrer).Id;
         int Meldungen() => Convert.ToInt32(db.Wert("SELECT COUNT(*) FROM mitteilungen WHERE absender_id = @a", Db.P("@a", konto)));
         var vorher = Meldungen();
-        // wie in älteren Versionen: Erstmeldung fehlt (Nachholgrenze), die Gesundmeldung wurde trotzdem verschickt
+        // wie in älteren Versionen: Erstmeldung fehlt (Nachholgrenze), die Folgemeldung wurde trotzdem verschickt
         var start = Basis(folge) + "|start";
         var startZeit = db.Wert("SELECT zeit FROM simulation_ereignisse WHERE schluessel = @s", Db.P("@s", start))?.ToString();
         db.Ausfuehren("DELETE FROM mitteilungen WHERE absender_id = @a AND erstellt = @z", Db.P("@a", konto), Db.P("@z", startZeit));

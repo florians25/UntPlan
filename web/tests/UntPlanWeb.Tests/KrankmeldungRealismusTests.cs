@@ -152,11 +152,15 @@ public class KrankmeldungRealismusTests
                 var melden = l.Where(m => m.Art == "melden").ToList();
                 Assert.NotEmpty(melden);
                 if (a.Art.Teil) { Assert.All(melden, m => Assert.Equal((a.Von, a.Von, a.StundeVon), (m.Von, m.Bis, m.StundeVon!.Value))); continue; }
-                // jede gemeldete Spanne liegt im Ausfall bzw. erweitert ihn nur um Tage ohne Unterricht der Lehrkraft (außer „früher zurück“)
+                // jede gemeldete Spanne liegt im Ausfall bzw. erweitert ihn nur um Tage ohne Unterricht der Lehrkraft (außer „früher zurück“, auch wenn
+                // die Lehrkraft in der Mitteilung schon ein späteres Ende angekündigt hat und dann früher zurückkommt)
                 bool Frei(DateOnly d) => !w.Schultag(d) || !w.ImEinsatz(a.Lehrer, d);
+                var frueh = Schulsimulation.Ankuendigung(w, a) == "frueh";
                 foreach (var m in melden)
                     for (var d = m.Von; d <= m.Bis; d = d.AddDays(1))
-                        if (d < a.Von || d > a.Bis) Assert.True(Frei(d) || l[0].Variante == "frueher", $"{l[0].Variante} {a.Lehrer} {a.Von}-{a.Bis}: {m.Von}-{m.Bis}");
+                        if (d < a.Von || d > a.Bis) Assert.True(Frei(d) || l[0].Variante == "frueher" || frueh && d > a.Bis, $"{l[0].Variante} {a.Lehrer} {a.Von}-{a.Bis}: {m.Von}-{m.Bis}");
+                // angekündigt länger, früher zurück: „wieder anwesend“ zum Tag der Rückkehr
+                if (frueh && melden.Max(m => m.Bis) > a.Bis) Assert.Contains(l, m => m.Art == "anwesend" && m.Von == w.NaechsterEinsatz(a.Lehrer, a.Bis));
                 // gemeldet wird der ganze Ausfall (Zusammenführung der Meldungen ohne Lücke an Unterrichtstagen)
                 Assert.All(a.Tage, t => Assert.True(melden.Any(m => m.Von <= t && m.Bis >= t), $"{l[0].Variante} {a.Lehrer} {a.Art.Id} {string.Join(",", a.Tage)}: {string.Join("; ", melden.Select(m => $"{m.Von}-{m.Bis}"))}"));
                 switch (l[0].Variante)

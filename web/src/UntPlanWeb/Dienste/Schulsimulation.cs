@@ -38,7 +38,7 @@ public sealed record Simulationseinstellungen
     public bool Krankmeldungen { get; init; } = true;
     /// <summary>
     /// Krankmeldungen nur am Vorabend: Alle Meldungen der Lehrkräfte, die die Vertretungsplanung betreffen (Krankmeldung, Verlängerung, später
-    /// kommen, Nachträge, Gesundmeldung, „Abwesenheit melden“), kommen an Schultagen zwischen 16:00 und 22:30 Uhr bzw. an einem freien Tag davor,
+    /// kommen, nachgereichtes Ende, Gesundmeldung, „Abwesenheit melden“), kommen an Schultagen zwischen 16:00 und 22:30 Uhr bzw. an einem freien Tag davor,
     /// nie am Morgen oder während des Unterrichts. Ausfälle, die erst am Tag selbst entstehen (im Lauf des Vormittags nach Hause, Anruf der
     /// Kita), gibt es dann nicht; akute Erkrankungen werden am Abend davor gemeldet.
     /// </summary>
@@ -70,7 +70,7 @@ public sealed record Simulationslauf(int Ausgefuehrt, int Uebersprungen, string 
 ///   abends, selten erst Tage später, selten nie) und gelegentliche Klassenbucheinträge. Fehlende Schüler*innen sind über mehrere Tage krank
 ///   (keine zufälligen Einzelstunden), Arzttermine betreffen einzelne Stunden, Verspätungen gibt es nur in der 1. bis 3. Stunde.</item>
 /// <item>Entschuldigungen: Die Klassenleitung entschuldigt unregelmäßig mit einigen Tagen Verzug, mit Begründung und Nachweis; manches bleibt offen bzw. unentschuldigt.</item>
-/// <item>Krankmeldungen: Lehrkräfte melden sich bei der Verteilerliste „Vertretung“ krank (Erkältung bis längerer Ausfall, Verlängerungen, Gesundmeldungen),
+/// <item>Krankmeldungen: Lehrkräfte melden sich bei der Verteilerliste „Vertretung“ krank (Erkältung bis längerer Ausfall, meist eine kurze Meldung je Ausfall, selten eine Verlängerung bzw. Rückmeldung bei früherer Rückkehr),
 ///   je Schultag einige neue Meldungen (gleichmäßig, mit der Größe des Kollegiums), meist nachmittags oder abends, manchmal nachts bzw. früh morgens (mit „Krankmeldungen nur am Vorabend“ nur zwischen 16:00 und 22:30 Uhr bzw. an freien Tagen). Ein Teil meldet sich zusätzlich
 ///   über „Abwesenheit melden“ (teils unsauber: doppelt, überlappend, über freie Tage, nachträglich, früher zurück), was UntPlan als Absenz übernimmt;
 ///   sonst trägt die Schulleitung die Absenz selbst ein. Krankheitsneigung schief verteilt mit Ausreißern, Ansteckung unter engen Kontakten.</item>
