@@ -264,13 +264,39 @@ struct KachelView: View {
         if kachel.online { vorrang.append(.online) }
         if kachel.hausaufgabe && kachel.art != .bereitschaft { vorrang.append(.hausaufgabe) }
         let platz = max(1, Int((breite - (Self.balkenRand + Self.balkenBreite + 2) - Self.zeichenRand + 2) / (Self.zeichenGroesse + 2)))
-        let gewaehlt = Array(vorrang.prefix(platz))
+        var gewaehlt = Array(vorrang.prefix(platz))
+        // Das Label „Online“ in einer Zeile auf Höhe der Zeichen steht immer ausgeschrieben: reicht die Breite daneben nicht,
+        // fallen Zeichen weg (zuerst Hausaufgabe, dann Online-Zeichen, zuletzt Info)
+        if let bedarf = onlineBedarfUnten {
+            while !gewaehlt.isEmpty {
+                let b = gewaehlt.map(\.groesse).reduce(0, +) + CGFloat(gewaehlt.count - 1) * 2
+                if breite - Self.textLinks - 3 - (b + Self.zeichenRand - 1) >= bedarf { break }
+                gewaehlt.removeLast()
+            }
+        }
         let reihenfolge: [(Eckzeichen) -> Bool] = [
             { if case .online = $0 { return true }; return false },
             { if case .hausaufgabe = $0 { return true }; return false },
             { if case .info = $0 { return true }; return false }
         ]
         return reihenfolge.compactMap { passt in gewaehlt.first(where: passt) }
+    }
+
+    /// Breite, die eine Zeile mit dem Label „Online“ auf Höhe der Zeichen unten rechts mindestens braucht (nil = keine solche
+    /// Zeile). Steht „Online“ nicht vorn, kürzen die Teile davor bis auf „…“ und den Trenner.
+    private var onlineBedarfUnten: CGFloat? {
+        let zeichenOben = hoehe - Self.zeichenRand - Self.onlineGroesse
+        for (i, z) in sichtbareZeilen.enumerated() {
+            let unten = Self.textOben + CGFloat(i + 1) * zeilenHoehe
+            guard unten > zeichenOben + 1,
+                  let pos = z.teile.firstIndex(where: { $0.stil == .plakette && $0.text == "Online" }) else { continue }
+            let schriftart = UIFont.systemFont(ofSize: schrift, weight: i == 0 ? .semibold : .regular)
+            func weite(_ t: String) -> CGFloat { ceil((t as NSString).size(withAttributes: [.font: schriftart]).width) }
+            var bedarf = weite("Online") + Plakettenwert.innen + Plakettenwert.innenRechts
+            bedarf += pos == 0 ? -Plakettenwert.vorsprung : weite("…, ") * CGFloat(pos)
+            return bedarf
+        }
+        return nil
     }
 
     /// Höhe der Zeichen unten rechts.
@@ -593,9 +619,8 @@ struct KachelzeileView: View {
                 Text(t.text)
                     .truncationMode(.tail)
             case .plakette:
-                // „Online“ ausgeschrieben, solange es in die Zeile passt (andere Teile kürzen zuerst, siehe teileReihe); nur auf
-                // einer zu schmalen Karte (z. B. neben der Zählerkarte und dem Info-Zeichen) endet es mit „…“ – nie über den
-                // Kartenrand oder unter das Info-Zeichen
+                // „Online“ immer ausgeschrieben: andere Teile kürzen zuerst (siehe teileReihe), Zeichen unten rechts weichen
+                // (siehe eckzeichen); nur auf einer Karte, die selbst dafür zu schmal ist, endet es mit „…“
                 Plakettenwert(text: t.text, kuerzbar: kuerzbar, zeilenHoehe: zeilenHoehe)
             case .weg:
                 // Wegfallender Wert (z. B. vertretene Lehrkraft): durchgestrichen, ohne grüne Fläche
