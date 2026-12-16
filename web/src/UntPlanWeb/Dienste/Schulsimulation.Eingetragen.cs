@@ -108,8 +108,9 @@ public sealed partial class Schulsimulation
 
     /// <summary>
     /// Simulierte und eingetragene Ausfälle zusammenführen: Ein simulierter Ausfall, der vor bzw. am selben Tag wie die eingetragene Abwesenheit
-    /// beginnt, bleibt (die Abwesenheit wurde zu ihm eingetragen); ein später beginnender, überlappender wird verworfen. Eingetragene Krankheiten
-    /// ohne bleibenden simulierten Ausfall werden als Ausfall ergänzt.
+    /// beginnt, bleibt (die Abwesenheit wurde zu ihm eingetragen); ein später beginnender, überlappender wird verworfen. Ist die eingetragene
+    /// Abwesenheit keine Krankheit (Fortbildung, Urlaub, Klassenfahrt …), gilt sie: Ein simulierter Ausfall am selben Tag entfällt, ein früher
+    /// beginnender endet davor. Eingetragene Krankheiten ohne bleibenden simulierten Ausfall werden als Ausfall ergänzt.
     /// </summary>
     public static List<Ausfall> Einarbeiten(long seed, List<Ausfall> simuliert, List<EingetrageneAbsenz> eingetragen, out List<EingetrageneAbsenz> eigene)
     {
@@ -118,7 +119,9 @@ public sealed partial class Schulsimulation
         bool Ueberlappt(Ausfall x, EingetrageneAbsenz e) => Ci.Equals(x.Lehrer, e.Lehrer) && x.Tage.Any(e.Tage.Contains);
         // aus der eigenen Abwesenheitsmeldung übernommen: simulierte Ausfälle bleiben (Rückfall, obwohl die Absenz wegen einer zu langen Meldung noch läuft);
         // ebenso über die Tage, um die eine eigene Meldung eine eingetragene Abwesenheit verlängert hat
-        var res = simuliert.Where(x => !eingetragen.Any(e => Ci.Equals(x.Lehrer, e.Lehrer) && x.Tage.Any(e.PlanTage.Contains) && x.Von > e.Von)).ToList();
+        var res = simuliert.Where(x => !eingetragen.Any(e => Ci.Equals(x.Lehrer, e.Lehrer) && x.Tage.Any(e.PlanTage.Contains) && (x.Von > e.Von || x.Von == e.Von && !Krankheit(e))))
+            .Select(x => x with { Tage = x.Tage.Where(t => !eingetragen.Any(e => Ci.Equals(x.Lehrer, e.Lehrer) && !Krankheit(e) && e.PlanTage.Count > 0 && e.PlanTage[0] > x.Von && t >= e.PlanTage[0]
+                && x.Tage.Any(e.PlanTage.Contains))).ToList() }).Where(x => x.Tage.Count > 0).ToList();
         foreach (var eintrag in eingetragen.OrderBy(x => x.Von).ThenBy(x => x.Lehrer, StringComparer.Ordinal))
         {
             var e = eintrag;
@@ -142,13 +145,16 @@ public sealed partial class Schulsimulation
                 : n == 1 ? z.Wahl(new[] { "erkaeltung", "fieber", "magen", "migraene" })
                 : n <= 3 ? z.Wahl(new[] { "erkaeltung", "fieber", "infekt" })
                 : n <= 6 ? z.Wahl(new[] { "infekt", "ruecken" })
-                : n <= 12 ? z.Wahl(new[] { "unfall", "infekt" }) : "op";
+                : n <= 8 ? z.Wahl(new[] { "unfall", "infekt" }) : z.Wahl(new[] { "op", "langzeit" });
             var art = Ausfallarten.First(a => a.Id == id);
             // ganztägiger Arzttermin: wie ein Termin, aber für den ganzen Tag
             res.Add(new Ausfall(e.Lehrer, art, e.Tage, art.Teil ? e.StundeVon : 0, art.Teil ? e.StundeBis : 0) { Eingetragen = true });
         }
         return res;
     }
+
+    /// <summary>Eingetragene Abwesenheit wegen Krankheit, eines kranken Kindes, eines Arzttermins, einer Operation bzw. Reha (sonst Dienstliches bzw. Urlaub).</summary>
+    private static bool Krankheit(EingetrageneAbsenz e) => e.Typ is "krank" or "kind" or "arzt" or "op" or "reha";
 
     // ------------------------------------------------------------------------------------------ erstmals bekannt
 

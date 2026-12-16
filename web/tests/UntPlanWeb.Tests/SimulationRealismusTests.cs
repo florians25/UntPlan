@@ -74,7 +74,7 @@ public class SimulationRealismusTests
         {
             var w = sim.Welt(st, sim.Laden() with { Seed = seed, Start = "2026-09-01 07:00" }, new DateTime(2026, 9, 1), new DateTime(2027, 6, 30));
             static bool UeberFerien(IReadOnlyList<DateOnly> t) => t.Zip(t.Skip(1)).Any(x => x.Second.DayNumber - x.First.DayNumber > 4);
-            Assert.DoesNotContain(w.Ausfaelle, a => !a.Eingetragen && a.Art.Id is not ("op" or "reha") && UeberFerien(a.Tage));
+            Assert.DoesNotContain(w.Ausfaelle, a => !a.Eingetragen && !Schulsimulation.Langzeitart(a.Art) && UeberFerien(a.Tage));
             Assert.DoesNotContain(w.Schuelerausfaelle, a => a.Art == "krank" && UeberFerien(a.Tage));
             // Bezug (Rückfall, Kontrolltermin, erneut) nur kurz nach dem letzten Ausfall, nicht über die Ferien hinweg
             foreach (var g in w.Ausfaelle.Where(a => !a.Eingetragen).GroupBy(a => a.Lehrer))

@@ -57,7 +57,8 @@ public class KrankmeldungAlltagTests(ITestOutputHelper aus)
                     Assert.False(sortiert[i].Ausfall.Lehrer != sortiert[j].Ausfall.Lehrer && sortiert[i].Text == sortiert[j].Text, sortiert[i].Text);
         }
         aus.WriteLine($"Schuljahr, zwei Startwerte: {ausfaelle} Ausfälle, {meldungen / (double)ausfaelle:F2} Meldungen je Ausfall, Gesundmeldung bei {100.0 * gesund / ausfaelle:F1} %");
-        Assert.True(ausfaelle > 500, $"{ausfaelle}");
+        // rund ein neuer Ausfall je Schultag (unabhängig von der Größe des Kollegiums), zwei Schuljahre
+        Assert.True(ausfaelle > 300, $"{ausfaelle}");
         // im Mittel kaum mehr als eine Meldung je Ausfall, Gesundmeldungen bei weniger als jedem zehnten (aber es gibt sie)
         Assert.True(meldungen / (double)ausfaelle <= 1.15, $"{meldungen / (double)ausfaelle:F2} Meldungen je Ausfall");
         Assert.InRange(gesund / (double)ausfaelle, 0.005, 0.1);
