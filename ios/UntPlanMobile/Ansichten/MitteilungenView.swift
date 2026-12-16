@@ -543,13 +543,16 @@ struct Kartenstueck: View {
     let oben: Bool
     let unten: Bool
     var farbe: Color = Farben.flaeche
-    /// Hell (Vorlage): weicher Schatten nach unten (Schwarz 11,5 %, Unschärfe 3,7 pt, 8,3 pt versetzt), dunkel keiner
+    /// Hell (Vorlage): weicher Schatten nach unten unter der Karte (Schwarz 11,5 %, Unschärfe 3,7 pt, 8,3 pt versetzt), dunkel keiner
     var schatten: Bool = true
     @Environment(\.colorScheme) private var schema
 
     var body: some View {
+        // Schatten nur am unteren Abschnitt: Jede Zeile ist eine eigene Listenzelle, und nach dem Scrollen ordnet die Liste die Zellen neu
+        // übereinander an. Ein Schatten je Zeile fiel dann als grauer Streifen auf die nächste Zeile. Der untere Abschnitt wirft den Schatten
+        // der ganzen Karte (8,3 pt nach unten versetzt, reicht also nie über seine eigene Oberkante hinaus)
         form
-            .shadow(color: .black.opacity(schatten && schema == .light ? 0.115 : 0), radius: 3.7, y: 8.3)
+            .shadow(color: .black.opacity(schatten && unten && schema == .light ? 0.115 : 0), radius: 3.7, y: 8.3)
     }
 
     private var form: some View {
