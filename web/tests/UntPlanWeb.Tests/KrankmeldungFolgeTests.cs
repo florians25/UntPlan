@@ -76,8 +76,8 @@ public class KrankmeldungFolgeTests
         uhr.Fest = new DateTime(2026, 10, 12, 6, 30, 0);
         sim.Speichern(admin, new Simulationseinstellungen { Aktiv = true, Klassenbuch = false, Abwesenheiten = false, Entschuldigungen = false, Pruefungen = false,
             Sprechtag = false, Lehreraktionen = false, Anfragen = false });
-        uhr.Fest = new DateTime(2026, 11, 20, 20, 0, 0);
-        sim.Lauf();
+        // laufend (nicht in einem Schritt nachgeholt: dabei entfallen Meldungen zu Ausfällen, die schon vorbei sind)
+        for (var t = uhr.Jetzt.AddHours(6); t <= new DateTime(2026, 11, 20, 20, 0, 0); t = t.AddHours(6)) { uhr.Fest = t; sim.Lauf(); }
         // Folgemeldungen sind selten (Gesundmeldung nur bei früherer Rückkehr bzw. nach einer Meldung ohne Ende): Gesundmeldung oder Verlängerung
         var folge = Gesendet(db).First(x => x.EndsWith("|gesund", StringComparison.Ordinal) || x.Contains("|verl|", StringComparison.Ordinal));
         var lehrer = folge.Split('|')[1];

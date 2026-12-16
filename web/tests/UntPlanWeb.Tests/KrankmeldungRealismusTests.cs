@@ -106,8 +106,8 @@ public class KrankmeldungRealismusTests
         Assert.True(mit > 1.5 && mit > ohne * 1.3, $"ohne {ohne:F2}, mit {mit:F2}");
 
         // Heimgehen im Lauf des Tages gibt es nur ohne „Krankmeldungen nur am Vorabend“
-        var w0 = Welt(sim, st, 4711, nurAbends: false);
-        var aus = Simuliert(w0);
+        // (alle Startwerte: rund ein neuer Ausfall je Schultag, Heimgehen ist darunter selten)
+        var aus = Seeds.SelectMany(seed => Simuliert(Welt(sim, st, seed, nurAbends: false))).ToList();
         // im Lauf des Tages erkrankt (ab der 3. bis 6. Stunde nach Hause), oft am nächsten Unterrichtstag weiter krank
         var heim = aus.Where(a => a.Art.Id == "unwohl").ToList();
         Assert.NotEmpty(heim);
@@ -182,7 +182,12 @@ public class KrankmeldungRealismusTests
         }
         Assert.InRange(gemeldet / (double)ausfaelle, 0.45, 0.75);
         Assert.InRange(unsauber / (double)gemeldet, 0.2, 0.5);
-        Assert.Equal(Schulsimulation.Meldungsvarianten.Length, varianten.Count(v => v is not ("sauber" or "eingetragen")));
+        // „gesamt“ gibt es nur bei langen Ausfällen mit Verlängerung, und die sind selten: weitere Startwerte mit mehr längeren Ausfällen
+        for (var seed = 20L; seed < 30 && !varianten.Contains("gesamt"); seed++)
+            foreach (var m in sim.Abwesenheitsmeldungsplan(st, sim.Laden() with { Seed = seed, Start = "2026-09-01 07:00", KrankmeldungenNurAbends = false,
+                         Intensitaet = new Simulationsintensitaet { LangeAusfaelle = 300, UnsaubereMeldungen = 100 } }, Von, Bis))
+                varianten.Add(m.Variante);
+        Assert.True(Schulsimulation.Meldungsvarianten.Length == varianten.Count(v => v is not ("sauber" or "eingetragen")), string.Join(", ", varianten));
         // Regler: ohne Abwesenheitsmeldungen keine, ohne Unsauberkeiten nur saubere
         var aus0 = sim.Laden() with { Seed = 4711, Start = "2026-09-01 07:00", Intensitaet = new Simulationsintensitaet { Abwesenheitsmeldungen = 0 } };
         Assert.Empty(sim.Abwesenheitsmeldungsplan(st, aus0, Von, Bis));

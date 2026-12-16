@@ -4,8 +4,9 @@ using Xunit;
 namespace UntPlanWeb.Tests;
 
 /// <summary>
-/// Krankmeldungen der Lehrkräfte über ein Halbjahr: regelmäßig, aber natürlich schwankend. Neue Ausfälle je Schultag skalieren mit dem Kollegium,
-/// kaum Tage ohne neue Meldung, keine langen Pausen, keine extremen Ausreißer; Montag und Winter mehr als Freitag und Spätsommer.
+/// Krankmeldungen der Lehrkräfte über ein Halbjahr: regelmäßig, aber natürlich schwankend. Im Mittel rund ein neuer Ausfall je Schultag, nie mehr
+/// als zwei, unabhängig von der Größe des Kollegiums (früher skalierte die Zahl mit dem Kollegium: bei 130 Lehrkräften drei bis fünf je Tag);
+/// manche Tage ohne neue Meldung, aber keine langen Pausen; Montag und Winter mehr als Wochenmitte und Spätsommer.
 /// </summary>
 public class KrankmeldungsverteilungTests
 {
@@ -32,24 +33,24 @@ public class KrankmeldungsverteilungTests
         foreach (var seed in new long[] { 4711, 11, 12 })
         {
             var (neu, tage, meldungen, w) = Halbjahr(sim, st, seed);
-            Assert.InRange(neu.Average(), 1.2, 2.2);
-            Assert.True(neu.Count(x => x == 0) <= neu.Count * 0.08, $"{neu.Count(x => x == 0)} Tage ohne neue Meldung");
-            Assert.True(LaengsteNull(neu) <= 1);
-            Assert.True(neu.Max() <= 4);
+            Assert.InRange(neu.Average(), 0.6, 1.3);
+            Assert.True(neu.Count(x => x == 0) <= neu.Count * 0.35, $"{neu.Count(x => x == 0)} Tage ohne neue Meldung");
+            Assert.True(LaengsteNull(neu) <= 2, $"seed {seed}: {LaengsteNull(neu)}");
+            Assert.True(neu.Max() <= Schulsimulation.NeueAusfaelleMax);
             Assert.True(neu.Distinct().Count() >= 3, "natürliche Schwankung");
             // Eingang je Schultag (erste Meldungen nach Uhrzeit; Folgemeldungen zählen nicht): selten ein Tag ganz ohne Eingang
             var schultage = tage.Where(d => d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)).ToList();
             var eingang = schultage.Select(d => meldungen.Count(m => m.Erste && DateOnly.FromDateTime(m.Zeit) == d)).ToList();
-            Assert.True(eingang.Count(x => x == 0) <= schultage.Count * 0.3, $"{eingang.Count(x => x == 0)} Schultage ohne Eingang");
-            // längstens vier Schultage am Stück ohne Eingang (Termine kommen Tage vorher, Meldungen meist am Vortag)
-            Assert.True(LaengsteNull(eingang) <= 4, $"seed {seed}: {LaengsteNull(eingang)}");
+            Assert.True(eingang.Count(x => x == 0) <= schultage.Count * 0.5, $"{eingang.Count(x => x == 0)} Schultage ohne Eingang");
+            // längstens fünf Schultage am Stück ohne Eingang (Termine kommen Tage vorher, Meldungen meist am Vortag)
+            Assert.True(LaengsteNull(eingang) <= 5, $"seed {seed}: {LaengsteNull(eingang)}");
             // Wochenende bleibt möglich
             Assert.Contains(meldungen, m => m.Erste && m.Zeit.DayOfWeek == DayOfWeek.Sunday);
         }
     }
 
     [Fact]
-    public async Task Grosse_Schule_mehr_Meldungen_Wochentag_und_Jahreszeit()
+    public async Task Grosse_Schule_nicht_mehr_Meldungen_Wochentag_und_Jahreszeit()
     {
         var s = await Testserver.StartenAsync();
         await using var _ = s;
@@ -57,15 +58,16 @@ public class KrankmeldungsverteilungTests
         var st = s.Dienst<Paketdienst>().Aktuell!;
         var sim = s.Dienst<Schulsimulation>();
         var (neu, tage, _, _) = Halbjahr(sim, st, 4711);
-        Assert.InRange(neu.Average(), 3.0, 5.5);
-        Assert.True(neu.Count(x => x == 0) <= 2);
-        Assert.True(neu.Max() <= 9);
+        // rund 130 Lehrkräfte: kaum mehr als im kleinen Kollegium, nie mehr als zwei je Tag
+        Assert.InRange(neu.Average(), 0.8, 1.3);
+        Assert.True(neu.Count(x => x == 0) <= neu.Count * 0.15, $"{neu.Count(x => x == 0)} Tage ohne neue Meldung");
+        Assert.True(neu.Max() <= Schulsimulation.NeueAusfaelleMax);
         double Mittel(Func<DateOnly, bool> f) => tage.Select((d, i) => (d, n: neu[i])).Where(x => f(x.d)).Average(x => x.n);
-        Assert.True(Mittel(d => d.DayOfWeek == DayOfWeek.Monday) > Mittel(d => d.DayOfWeek == DayOfWeek.Friday));
+        Assert.True(Mittel(d => d.DayOfWeek == DayOfWeek.Monday) > Mittel(d => d.DayOfWeek is DayOfWeek.Tuesday or DayOfWeek.Wednesday or DayOfWeek.Thursday));
         Assert.True(Mittel(d => d.Month is 11 or 12 or 1) > Mittel(d => d.Month == 9));
-        // Intensität: halbe bzw. doppelte Zahl, 0 = keine
+        // Intensität: halb so viele bzw. keine (dann auch keine längeren Ausfälle)
         var halb = Halbjahr(sim, st, 4711, new Simulationsintensitaet { Lehrerausfaelle = 50 }).Neu.Average();
-        Assert.InRange(halb / neu.Average(), 0.4, 0.62);
-        Assert.Equal(0, Halbjahr(sim, st, 4711, new Simulationsintensitaet { Lehrerausfaelle = 0 }).Neu.Sum());
+        Assert.InRange(halb / neu.Average(), 0.4, 0.75);
+        Assert.Equal(0, Halbjahr(sim, st, 4711, new Simulationsintensitaet { Lehrerausfaelle = 0, LangeAusfaelle = 0 }).Neu.Sum());
     }
 }

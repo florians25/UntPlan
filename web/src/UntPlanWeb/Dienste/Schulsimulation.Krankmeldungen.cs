@@ -42,7 +42,7 @@ public sealed partial class Schulsimulation
         new("fieber", 10, 1, 3, "", true, new[] { "Fieber", "hohes Fieber", "Fieber und Gliederschmerzen" }, "Fieber",
             new[] { "ich liege mit Fieber im Bett", "ich habe seit heute Nachmittag hohes Fieber", "ich habe Fieber und starke Gliederschmerzen" },
             new[] { "Das Fieber ist heute Abend deutlich gestiegen.", "Seit dem Nachmittag habe ich Fieber, an Unterricht ist nicht zu denken." }),
-        new("infekt", 12, 3, 6, "", true, new[] { "grippaler Infekt", "Grippe", "Infekt" }, "eines grippalen Infekts",
+        new("infekt", 12, 2, 5, "", true, new[] { "grippaler Infekt", "Grippe", "Infekt" }, "eines grippalen Infekts",
             new[] { "ich habe einen grippalen Infekt", "mein Arzt hat mich wegen eines fieberhaften Infekts krankgeschrieben", "ich bin an einer Grippe erkrankt" },
             new[] { "Der Infekt hat mich ziemlich erwischt, die Ärztin rechnet mit einigen Tagen.", "Ich war heute beim Arzt, es ist ein ausgewachsener Infekt.", "Nach Fieber und Husten hat mich der Arzt für mehrere Tage krankgeschrieben." }),
         new("magen", 11, 1, 2, "", true, new[] { "Magen-Darm", "Magen-Darm-Infekt", "Magenprobleme" }, "eines Magen-Darm-Infekts",
@@ -51,7 +51,7 @@ public sealed partial class Schulsimulation
         new("migraene", 6, 1, 1, "", true, new[] { "Migräne", "Migräneattacke" }, "einer Migräne",
             new[] { "ich habe eine starke Migräne", "ich habe eine heftige Migräneattacke", "mich hat eine Migräne erwischt" },
             new[] { "Die Migräne hat in der Nacht begonnen und ist noch nicht abgeklungen.", "Leider hat sich eine Migräneattacke angekündigt, die Medikamente wirken noch nicht." }),
-        new("ruecken", 5, 2, 5, "", true, new[] { "Rücken", "Hexenschuss", "Rückenprobleme" }, "akuter Rückenbeschwerden",
+        new("ruecken", 5, 1, 4, "", true, new[] { "Rücken", "Hexenschuss", "Rückenprobleme" }, "akuter Rückenbeschwerden",
             new[] { "ich habe mir den Rücken verrenkt und kann mich kaum bewegen", "ich habe einen Hexenschuss", "mein Rücken macht nicht mit" },
             new[] { "Beim Tragen einer Kiste ist es mir in den Rücken geschossen.", "Ich kann mich seit heute Morgen kaum bewegen, die Orthopädin hat mir Ruhe verordnet." }),
         new("corona", 4, 3, 5, "", true, new[] { "Corona positiv", "positiver Coronatest" }, "einer Coronainfektion",
@@ -79,20 +79,30 @@ public sealed partial class Schulsimulation
         new("pflege", 2, 1, 3, "", false, new[] { "Pflegefall in der Familie", "familiärer Notfall" }, "eines Pflegefalls in der Familie",
             new[] { "mein Vater ist gestürzt und ich muss mich um ihn kümmern", "in meiner Familie gibt es einen akuten Pflegefall", "meine Mutter kommt aus dem Krankenhaus und ich muss die Pflege organisieren" },
             new[] { "Ich muss mich in den nächsten Tagen um die Versorgung kümmern, bis der Pflegedienst übernimmt." }),
-        new("unfall", 2, 3, 10, "", true, new[] { "Unfall", "Sturz" }, "eines Unfalls",
+        new("unfall", 2, 2, 6, "", true, new[] { "Unfall", "Sturz" }, "eines Unfalls",
             new[] { "ich hatte einen Fahrradunfall und bin krankgeschrieben", "ich bin gestürzt und habe mir das Handgelenk verletzt", "ich bin umgeknickt, das Sprunggelenk ist stark geschwollen" },
             new[] { "Es ist zum Glück nichts gebrochen, aber ich darf das Bein vorerst nicht belasten.", "In der Notaufnahme wurde eine Bänderverletzung festgestellt." }),
         new("dienstunfall", 1, 2, 8, "", true, new[] { "Dienstunfall", "Unfall auf dem Schulweg" }, "eines Dienstunfalls",
             new[] { "ich hatte auf dem Weg zur Schule einen Unfall", "ich habe mich bei der Pausenaufsicht verletzt", "ich bin auf der Klassenfahrt gestürzt und habe mich verletzt" },
             new[] { "Ein Durchgangsarzt hat mich krankgeschrieben.", "In der Ambulanz wurde ich gleich versorgt, es braucht aber ein paar Tage." }),
-        new("op", 2, 10, 25, "", true, new[] { "Operation", "OP" }, "einer Operation",
+        new("op", 3, 10, 20, "", true, new[] { "Operation", "OP" }, "einer Operation",
             new[] { "ich muss mich leider einer Operation unterziehen", "ich werde operiert und brauche danach einige Zeit zur Genesung", "die geplante Operation ist kurzfristig vorgezogen worden",
                     "ich werde kurzfristig operiert" },
             new[] { "Der Eingriff ist geplant, danach rechne ich mit einigen Wochen Genesung.", "Nach der Operation bin ich voraussichtlich mehrere Wochen krankgeschrieben.",
                     "Ich werde in der Klinik operiert und rechne danach mit einigen Wochen Genesung." }),
-        new("reha", 1, 15, 30, "", true, new[] { "Reha", "Rehabilitation" }, "einer Rehabilitationsmaßnahme",
+        new("reha", 1.5, 15, 25, "", true, new[] { "Reha", "Rehabilitation" }, "einer Rehabilitationsmaßnahme",
             new[] { "meine Reha ist bewilligt worden und beginnt kurzfristig", "ich trete eine Rehabilitationsmaßnahme an", "nach meinem Bandscheibenvorfall beginnt jetzt die Reha" },
             new[] { "Die Maßnahme dauert voraussichtlich drei bis vier Wochen.", "Die Klinik hat einen frei gewordenen Platz angeboten, den ich annehmen möchte." }),
+        // längere Ausfälle (siehe Langzeitart): nur über die eigene Regel für längere Ausfälle, nie als gewöhnliche Krankmeldung des Tages
+        new("fraktur", 2, 15, 30, "", true, new[] { "Unfall", "Beinbruch", "Knochenbruch" }, "eines Unfalls",
+            new[] { "ich hatte einen Unfall und habe mir das Bein gebrochen", "ich bin gestürzt und habe mir den Arm gebrochen", "ich bin beim Sport verunglückt, das Sprunggelenk ist gebrochen" },
+            new[] { "Der Bruch muss mehrere Wochen ruhiggestellt werden.", "Ich trage einen Gips und darf das Bein vorerst nicht belasten.", "Der Bruch wurde gestern im Krankenhaus versorgt, die Heilung dauert einige Wochen." }),
+        new("bandscheibe", 2, 10, 25, "", true, new[] { "Bandscheibenvorfall", "Bandscheibe" }, "eines Bandscheibenvorfalls",
+            new[] { "ich habe einen Bandscheibenvorfall", "mein Orthopäde hat einen Bandscheibenvorfall festgestellt", "die Bandscheibe macht mir leider schwer zu schaffen" },
+            new[] { "Ich kann im Moment weder lange sitzen noch stehen, die Behandlung braucht Zeit.", "Die Orthopädin rechnet mit einigen Wochen, bis ich wieder unterrichten kann." }),
+        new("langzeit", 2, 15, 35, "", true, new[] { "längerfristig erkrankt", "längere Erkrankung" }, "einer längeren Erkrankung",
+            new[] { "ich bin leider längerfristig erkrankt", "ich muss mich leider für längere Zeit krankmelden", "ich bin leider für längere Zeit erkrankt" },
+            new[] { "Meine Ärztin hat mich für mehrere Wochen krankgeschrieben.", "Ich bitte um Verständnis, dass ich dazu keine Einzelheiten nenne." }),
     };
 
     /// <summary>Schreibstil einer Lehrkraft: 0 knapp, 1 locker, 2 sachlich, 3 förmlich, 4 ausführlich; Signaturform; Kürzel in der Signatur.</summary>
@@ -203,7 +213,7 @@ public sealed partial class Schulsimulation
                 throw new InvalidOperationException(ErstmeldungFehlt);
             if (Ueberholt(x.Schluessel) is { } grund) throw new InvalidOperationException(grund);
             Senden(s, e, a.Lehrer, x.Text());
-        }));
+        }) { Relevant = a.Bis });
 
     private const string ErstmeldungFehlt = "Erstmeldung des Ausfalls nicht gesendet";
 
@@ -375,7 +385,7 @@ public sealed partial class Schulsimulation
             var vortag = a.Von.AddDays(-1);
             // überwiegend am Vortag zwischen 11:00 und 20:30 Uhr; früh morgens für den Tag selbst nur selten (akute Fälle wie Magen-Darm, krankes Kind,
             // Unfall), später am Abend gelegentlich, nachts sehr selten. Nur am Vorabend: zwischen 16:00 und 22:00 Uhr, akute Fälle eher spät am Abend
-            var akut = a.Art.Id is "magen" or "kind" or "unfall" or "dienstunfall" or "migraene" or "fieber";
+            var akut = a.Art.Id is "magen" or "kind" or "unfall" or "dienstunfall" or "migraene" or "fieber" or "fraktur";
             zeit = w.NurAbends
                 ? z.Gewichtet(new[] { (1, 48.0), (2, 22.0), (5, akut ? 18.0 : 6.0) }, x => x.Item2).Item1 switch
                 {
@@ -421,19 +431,21 @@ public sealed partial class Schulsimulation
             }
             festEnde = ErstesEnde(a);
         }
-        // lange Ausfälle: zuerst bis zum Ende der ersten Woche (bzw. bei OP und Reha gleich länger), dann Verlängerungen (Folgebescheinigungen)
-        var abschnitt = a.Art.Id is "op" or "reha" ? 10 : 5;
-        var lang = festEnde is null && eigene.Count > abschnitt + 1;
+        // lange Ausfälle in Abschnitten (siehe Abschnittsenden): zuerst bis zum Ende des ersten, dann Verlängerungen (Folgebescheinigungen)
+        var enden = festEnde is null ? Abschnittsenden(w.Seed, a) : new List<int> { eigene.Count - 1 };
+        var lang = enden.Count > 1;
+        // längerer Ausfall über mehrere Wochen: Ende genannt, in Abschnitten bzw. offen („voraussichtlich mehrere Wochen“)
+        var langzeit = festEnde is null ? Langzeitankuendigung(w.Seed, a) : "";
         // ohne genanntes Ende („ich melde mich, sobald ich mehr weiß“) bzw. länger angekündigt als tatsächlich krank (früher zurück)
         var ankuendigung = ohneStart || lang ? "fest" : Ankuendigung(w, a);
-        var ersteBis = festEnde ?? (lang ? eigene[abschnitt - 1] : ankuendigung switch { "offen" => a.Von, "frueh" => AngekuendigtesEnde(w, a), _ => eigenesBis });
+        var ersteBis = festEnde ?? (lang ? eigene[enden[0]] : ankuendigung switch { "offen" => a.Von, "frueh" => AngekuendigtesEnde(w, a), _ => eigenesBis });
         var erstZeit = Max(zeit, startZeit);
         var offen = ankuendigung == "offen";
         if (!ohneStart) yield return (basis + "|start", erstZeit, () => Krankmeldung(s, w, a, ersteBis, Zufall.Fuer(w.Seed, "km", a.Lehrer, a.Von, "text"), offen), ersteBis);
         // zuletzt genanntes Ende: jede Verlängerung nennt einen späteren Rückkehrtag
         var genannt = ersteBis;
         // ohne genanntes Ende und mehrtägig: am ersten Tag (nach dem Arztbesuch) das Ende nachreichen, spätestens am Abend vor dem zweiten Tag
-        if (offen && eigene.Count > 1 && Verlaengert(w, a.Lehrer, genannt, eigenesBis))
+        if (offen && langzeit != "offen" && eigene.Count > 1 && Verlaengert(w, a.Lehrer, genannt, eigenesBis))
         {
             var zo = Zufall.Fuer(w.Seed, "kmo", a.Lehrer, a.Von);
             var zeitO = Abendzeit(w, Um(a.Von, zo.Zahl(11 * 60, 18 * 60)), eigene[1]);
@@ -452,9 +464,11 @@ public sealed partial class Schulsimulation
             genannt = eigenesBis;
         }
         if (lang)
-            for (var i = abschnitt; i < eigene.Count; i += abschnitt)
+            for (var k = 1; k < enden.Count; k++)
             {
-                var bis = eigene[Math.Min(eigene.Count - 1, i + abschnitt - 1)];
+                // i: erster Tag des neuen Abschnitts
+                var i = enden[k - 1] + 1;
+                var bis = eigene[enden[k]];
                 if (!Verlaengert(w, a.Lehrer, genannt, bis)) continue;
                 var zv = Zufall.Fuer(w.Seed, "kmv", a.Lehrer, a.Von, i);
                 var tag = eigene[i - 1];
@@ -486,7 +500,7 @@ public sealed partial class Schulsimulation
         // Bescheinigungen gehen an das Sekretariat, nicht an die Vertretungsplanung: keine eigene Meldung dazu. Eine Rückmeldung zur Rückkehr nur,
         // wenn die Planung sie braucht: früher zurück als angekündigt (immer) bzw. nach einer eintägigen Meldung ohne Ende (oft, aber nicht immer;
         // wer nichts schreibt, kommt einfach). Wer wie angekündigt zurückkommt, meldet sich nicht noch einmal.
-        if (ankuendigung == "frueh" || offen && a.Tage.Count == 1 && Zufall.Fuer(w.Seed, "kmg", a.Lehrer, a.Von, "offen").Chance(0.55))
+        if (ankuendigung == "frueh" || offen && langzeit == "offen" || offen && a.Tage.Count == 1 && Zufall.Fuer(w.Seed, "kmg", a.Lehrer, a.Von, "offen").Chance(0.55))
         {
             var zg = Zufall.Fuer(w.Seed, "kmg", a.Lehrer, a.Von);
             // vor einem Wochenende bzw. Ferien: auch am Sonntag bzw. letzten Ferientag
@@ -500,6 +514,40 @@ public sealed partial class Schulsimulation
     }
 
     /// <summary>
+    /// Wie die Lehrkraft einen längeren Ausfall (<see cref="Langzeitart"/>, mindestens zehn Schultage) meldet: <c>fest</c> (Ende von Anfang an
+    /// bekannt), <c>abschnitte</c> (Bescheinigungen über zwei bis vier Wochen, jeweils mit Folgebescheinigung) bzw. <c>offen</c> („voraussichtlich
+    /// mehrere Wochen“, kurze Rückmeldung vor der Rückkehr). Leer für alle anderen Ausfälle; fest je Startwert, Lehrkraft und Beginn.
+    /// </summary>
+    public static string Langzeitankuendigung(long seed, Ausfall a)
+    {
+        if (a.Eingetragen || !Langzeitart(a.Art) || a.EigeneTage.Count < 10) return "";
+        var w = Zufall.Fuer(seed, "klz", a.Lehrer, a.Von).Wert();
+        return w < 0.3 ? "fest" : w < 0.8 ? "abschnitte" : "offen";
+    }
+
+    /// <summary>
+    /// Enden der Abschnitte, in denen die Lehrkraft den ersten Abschnitt eines Ausfalls meldet (Indizes in <see cref="Ausfall.EigeneTage"/>, das letzte
+    /// ist immer das Ende): längere Ausfälle mit Bescheinigungen über 10 bis 20 Schultage (zwei bis vier Wochen, auch der letzte Abschnitt nie kürzer als
+    /// zehn Schultage), andere Ausfälle über mehr als sechs Schultage zunächst bis zum Ende der ersten Woche und dann wochenweise; sonst nur das Ende.
+    /// </summary>
+    public static List<int> Abschnittsenden(long seed, Ausfall a)
+    {
+        var n = a.EigeneTage.Count;
+        var res = new List<int>();
+        var lz = Langzeitankuendigung(seed, a);
+        if (lz == "abschnitte")
+        {
+            var z = Zufall.Fuer(seed, "kla", a.Lehrer, a.Von);
+            for (var i = z.Zahl(9, 14); i < n - 1; i += z.Zahl(10, 20)) res.Add(i);
+            while (res.Count > 0 && n - 1 - res[^1] < 10) res.RemoveAt(res.Count - 1);
+        }
+        else if (lz.Length == 0 && !a.Eingetragen && n > 6)
+            for (var i = 4; i < n - 1; i += 5) res.Add(i);
+        res.Add(n - 1);
+        return res;
+    }
+
+    /// <summary>
     /// Wie die Lehrkraft das Ende in der ersten Meldung ankündigt: <c>fest</c> (das tatsächliche Ende, der Normalfall), <c>offen</c> (kein Ende,
     /// „ich melde mich, sobald ich mehr weiß“: eintägig bleibt es dabei, mehrtägig kommt am ersten Tag nach dem Arztbesuch das Ende) bzw.
     /// <c>frueh</c> (länger krankgeschrieben als nötig, kommt früher zurück und sagt Bescheid). Nur für ganztägige Ausfälle ohne Vorgeschichte
@@ -507,7 +555,9 @@ public sealed partial class Schulsimulation
     /// </summary>
     public static string Ankuendigung(Weltstand w, Ausfall a)
     {
-        if (a.Eingetragen || a.Art.Teil || a.Folge.Count > 0 || a.Bezug is "rueckfall" or "erneut" or "folgetermin" || a.Tage.Count > 6) return "fest";
+        if (a.Eingetragen || a.Art.Teil || a.Folge.Count > 0 || a.Bezug is "rueckfall" or "erneut" or "folgetermin") return "fest";
+        if (Langzeitankuendigung(w.Seed, a) is { Length: > 0 } lz) return lz == "offen" ? "offen" : "fest";
+        if (a.Tage.Count > 6) return "fest";
         var z = Zufall.Fuer(w.Seed, "kmk", a.Lehrer, a.Von);
         var n = a.Tage.Count;
         if (a.Art.Id is "erkaeltung" or "fieber" or "infekt" or "magen" or "ruecken" or "kind" && z.Chance(n == 1 ? 0.1 : 0.15)) return "offen";
@@ -575,6 +625,7 @@ public sealed partial class Schulsimulation
     /// </summary>
     private (string, string) Krankmeldung(Stand s, Weltstand w, Ausfall a, DateOnly bis, Zufall z, bool offen = false)
     {
+        if (Langzeitart(a.Art) && a.Art.Modus.Length == 0) return LangzeitKrankmeldung(s, w, a, bis, z, offen);
         var st = StilDer(w.Seed, a.Lehrer);
         var art = a.Art;
         var satz = z.Wahl(art.Saetze);
@@ -737,6 +788,56 @@ public sealed partial class Schulsimulation
     }
 
     /// <summary>
+    /// Erste Meldung eines längeren Ausfalls (<see cref="Langzeitart"/>): Grund, Beginn und Ende der ersten Bescheinigung bzw. mit
+    /// <paramref name="offen"/> „voraussichtlich mehrere Wochen“, gelegentlich ein Hinweis zur Übergabe. Bei einer längeren Erkrankung ohne
+    /// Einzelheiten zur Diagnose.
+    /// </summary>
+    private (string, string) LangzeitKrankmeldung(Stand s, Weltstand w, Ausfall a, DateOnly bis, Zufall z, bool offen)
+    {
+        var st = StilDer(w.Seed, a.Lehrer);
+        var art = a.Art;
+        var satz = z.Wahl(art.Saetze);
+        var kurz = z.Wahl(art.Kurz);
+        var tag = Tagwort(a.Von);
+        var ab = tag.StartsWith("am ", StringComparison.Ordinal) ? $"ab {tag[3..]}" : $"ab {tag}";
+        var reha = art.Id == "reha";
+        // die Dauer steht im zweiten Satz (offen: „voraussichtlich mehrere Wochen“), die Einleitung nennt sie dann nicht noch einmal
+        var laenger = offen || art.Id == "langzeit" ? "" : " für längere Zeit";
+        var einleitung = st.Ton switch
+        {
+            0 => art.Id == "langzeit" ? $"bin {ab} länger krankgeschrieben." : $"{Gross(kurz)}, ich falle {ab} länger aus.",
+            3 => $"hiermit teile ich Ihnen mit, dass ich {ab} wegen {art.Wegen}{laenger} {(reha ? "nicht im Dienst" : "dienstunfähig")} bin.",
+            // der Satz nennt schon eine längere Zeit (längere Erkrankung, Operation mit Genesung)
+            _ when art.Id == "langzeit" || satz.Contains("Zeit", StringComparison.Ordinal) => $"{satz} und fehle {ab}.",
+            _ => z.Wahl(new[] { $"{satz}, deshalb falle ich {ab}{laenger} aus.", $"{satz}. {Gross(ab)} bin ich deshalb{(offen ? "" : " für einige Wochen")} nicht im Dienst." }),
+        };
+        var dauer = offen
+            ? st.Ton == 0 ? "Voraussichtlich mehrere Wochen, ich melde mich."
+                : reha ? "Wie lange die Maßnahme genau dauert, steht noch nicht fest, voraussichtlich mehrere Wochen."
+                : z.Wahl(new[] { "Wie lange es genau dauert, kann ich noch nicht sagen, voraussichtlich mehrere Wochen.", "Ich rechne mit voraussichtlich mehreren Wochen und melde mich, sobald ich mehr weiß.",
+                                 "Es wird voraussichtlich mehrere Wochen dauern, ich gebe Bescheid, sobald ein Ende absehbar ist." })
+            : st.Ton == 0 ? $"Vorerst {BisText(z, bis)}."
+            : reha ? $"Die Maßnahme dauert voraussichtlich {BisText(z, bis)}."
+            : z.Wahl(new[] { $"Die Krankschreibung gilt zunächst {BisText(z, bis)}.", $"Ich bin vorerst {BisText(z, bis)} krankgeschrieben.", $"Ich rechne mit einem Ausfall {BisText(z, bis)}." });
+        // „krankgeschrieben“ nicht zweimal
+        if (einleitung.Contains("krankgeschrieben", StringComparison.Ordinal) && dauer.Contains("krankgeschrieben", StringComparison.Ordinal))
+            dauer = $"Ich rechne mit einem Ausfall {BisText(z, bis)}.";
+        var absaetze = new List<string> { $"{einleitung} {dauer}" };
+        // ausführlicher Stil: ein Satz mehr (bei einer längeren Erkrankung ohne Einzelheiten)
+        if (st.Ton is 2 or 4 && z.Chance(0.5)) absaetze[0] += " " + z.Wahl(art.Lang);
+        if (st.Ton != 0 && z.Chance(0.5))
+            absaetze.Add(z.Wahl(new[] { "Für die Übergabe meiner Kurse habe ich eine Übersicht in Teams abgelegt.", "Notenlisten und Unterlagen liegen in meinem Fach, die Fachschaft weiß Bescheid." }));
+        var name = Name(s, a.Lehrer, Zufall.Fuer(w.Seed, "n", a.Lehrer));
+        var betreff = art.Id switch
+        {
+            "op" => $"Krankmeldung wegen OP ab {Datum(a.Von)}",
+            "reha" => $"Reha ab {Datum(a.Von)}",
+            _ => z.Wahl(new[] { "Krankmeldung", $"Längerer Ausfall ab {Datum(a.Von)}", $"Krankmeldung ab {Datum(a.Von)}", $"Krankmeldung {name}" }),
+        };
+        return (betreff, Brief(s, a.Lehrer, st, z, absaetze));
+    }
+
+    /// <summary>
     /// Hinweis in der Krankmeldung: meist keiner oder einer ohne Klassen („Aufgaben liegen in Teams.“). Klassen nur selten und mit Zweck: Aufgaben für
     /// eine bestimmte Klasse, eine Prüfung, die jemand beaufsichtigen muss, bzw. eine Berufsschulklasse, die früher in den Betrieb kann.
     /// </summary>
@@ -825,7 +926,9 @@ public sealed partial class Schulsimulation
                  z.Wahl(new[] { $"Die Folgebescheinigung gilt {BisText(z, bis)}.", $"Ich falle voraussichtlich {BisText(z, bis)} aus.", $"Die neue Bescheinigung reicht {BisText(z, bis)}.", $"Jetzt erst einmal {BisText(z, bis)}.",
                                 $"Die Folgebescheinigung geht bis einschließlich {Datum(bis)}, ab {Datum(Zurueck(w, a.Lehrer, bis))} bin ich voraussichtlich wieder da." }),
         };
-        var zusatz = a.Art.Id is "op" or "reha" && z.Chance(0.4) ? (a.Art.Id == "reha" ? z.Wahl(new[] { "Die Genesung verläuft gut, braucht aber noch etwas Zeit.", "Die Klinik hat die Maßnahme um eine Woche verlängert." })
+        var zusatz = a.Art.Id is "fraktur" or "bandscheibe" && z.Chance(0.4) ? z.Wahl(new[] { "Die Heilung braucht leider noch etwas Zeit.", "Es geht langsam aufwärts, ich brauche aber noch etwas Geduld." })
+            : a.Art.Id == "langzeit" ? ""
+            : a.Art.Id is "op" or "reha" && z.Chance(0.4) ? (a.Art.Id == "reha" ? z.Wahl(new[] { "Die Genesung verläuft gut, braucht aber noch etwas Zeit.", "Die Klinik hat die Maßnahme um eine Woche verlängert." })
                 : z.Wahl(new[] { "Die Genesung verläuft gut, braucht aber noch etwas Zeit.", "Die Wundheilung dauert länger als gedacht." }))
             : st.Ton is 1 or 4 && z.Chance(0.2) ? z.Wahl(new[] { "Danke, dass ihr meine Klassen so gut versorgt!", "Die Aufgaben in Teams habe ich für die nächste Woche ergänzt.", "Ich halte euch auf dem Laufenden." }) : "";
         return (z.Wahl(new[] { "Verlängerung der Krankmeldung", "Verlängerung Krankmeldung", $"Folgebescheinigung {BisText(z, bis)}", "Folgemeldung", "Verlängerung" }),
@@ -871,7 +974,15 @@ public sealed partial class Schulsimulation
                 a.Art.Id == "kind" ? z.Wahl(new[] { $"mein Kind ist wieder gesund, ich bin {wann} wieder da.", $"die Betreuung ist geregelt, {wann} bin ich wieder in der Schule." })
                     : $"die Versorgung ist jetzt geregelt, ich bin {wann} wieder da.",
             }));
-        var text = frueh
+        var text = Langzeitart(a.Art) && !frueh
+            ? st.Ton switch
+            {
+                0 => z.Wahl(new[] { $"bin {wann} wieder da.", $"{wann} wieder im Dienst." }),
+                3 => $"nach meiner längeren Abwesenheit bin ich {wann} wieder im Dienst.",
+                _ => z.Wahl(new[] { $"nach meiner längeren Abwesenheit bin ich {wann} wieder da.", $"ich bin {wann} wieder in der Schule und freue mich auf meine Klassen.",
+                                    $"kurze Rückmeldung: {Gross(wann)} bin ich wieder im Dienst." }),
+            }
+            : frueh
             ? st.Ton switch
             {
                 0 => z.Wahl(new[] { $"bin doch schon {wann} wieder da.", $"geht schneller als gedacht, {wann} wieder da." }),

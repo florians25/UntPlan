@@ -82,7 +82,7 @@ public class SchulsimulationTests
     }
 
     [Fact]
-    public async Task Jeden_Schultag_eine_Krankmeldung_mit_Schwerpunkt_am_Abend()
+    public async Task Fast_jeden_Schultag_eine_Krankmeldung_mit_Schwerpunkt_am_Abend()
     {
         var s = await Testserver.StartenAsync();
         await using var _ = s;
@@ -93,8 +93,11 @@ public class SchulsimulationTests
         var start = new DateTime(2026, 10, 12, 6, 0, 0);
         var w = sim.Welt(paket, e, start, new DateTime(2027, 1, 20));
         var tage = w.Tagesliste.Where(d => d > new DateOnly(2026, 10, 12) && d < new DateOnly(2027, 1, 15)).ToList();
-        // jeden Schultag beginnt mindestens ein Ausfall
-        Assert.All(tage, d => Assert.Contains(w.Ausfaelle, a => a.Von == d));
+        // an den meisten Schultagen beginnt ein Ausfall (im Mittel rund einer, höchstens zwei), nie drei Schultage hintereinander keiner
+        var neu = tage.Select(d => w.Ausfaelle.Count(a => !a.Eingetragen && a.Von == d)).ToList();
+        Assert.True(neu.Count(n => n > 0) >= tage.Count * 0.65, $"{neu.Count(n => n > 0)} von {tage.Count}");
+        Assert.True(neu.Max() <= Schulsimulation.NeueAusfaelleMax);
+        Assert.DoesNotContain(Enumerable.Range(0, neu.Count - 2), i => neu[i] + neu[i + 1] + neu[i + 2] == 0);
         Assert.DoesNotContain(w.Ausfaelle, a => a.Lehrer == "MUE");
         // nie zwei Ausfälle derselben Lehrkraft gleichzeitig
         foreach (var g in w.Ausfaelle.GroupBy(a => a.Lehrer))
@@ -104,7 +107,7 @@ public class SchulsimulationTests
         }
         // Uhrzeiten der ersten Meldungen: überwiegend am Vortag zwischen 11:00 und 20:30, früh morgens nur selten, nachts sehr selten
         var ereignisse = sim.Ereignisse(paket, e, start, start, new DateTime(2027, 1, 15)).Where(x => x.Schluessel.StartsWith("km|") && x.Schluessel.EndsWith("|start")).ToList();
-        Assert.True(ereignisse.Count >= tage.Count);
+        Assert.True(ereignisse.Count >= tage.Count * 0.65, $"{ereignisse.Count} Erstmeldungen an {tage.Count} Schultagen");
         double Anteil(Func<int, bool> f) => ereignisse.Count(x => f(x.Zeit.Hour)) / (double)ereignisse.Count;
         Assert.True(Anteil(h => h >= 11 && h < 21) > 0.7, $"tagsüber {Anteil(h => h >= 11 && h < 21):P0}");
         Assert.True(Anteil(h => h < 5 || h >= 23) < 0.06, $"nachts {Anteil(h => h < 5 || h >= 23):P1} von {ereignisse.Count}");
@@ -1026,7 +1029,8 @@ public class SchulsimulationTests
         var paket = s.Dienst<Paketdienst>().Aktuell!;
         var e = sim.Laden() with { Start = "2026-09-01 07:00" };
         var m = sim.Krankmeldungsvorschau(paket, e, new DateTime(2026, 9, 1, 7, 0, 0), new DateTime(2027, 1, 31, 23, 0, 0));
-        Assert.True(m.Count > 100, $"{m.Count} Meldungen");
+        // rund eine neue Krankmeldung je Schultag (gut 100 Schultage)
+        Assert.True(m.Count > 70, $"{m.Count} Meldungen");
         // keine erkennbaren Wiederholungen: fast alle Texte verschieden, viele verschiedene Betreffzeilen und Einstiege
         Assert.True(m.Select(x => x.Text).Distinct().Count() >= m.Count * 0.97, $"{m.Select(x => x.Text).Distinct().Count()} von {m.Count}");
         Assert.True(m.Select(x => x.Betreff).Distinct().Count() >= 40);
@@ -1035,8 +1039,9 @@ public class SchulsimulationTests
         // verschiedene Gründe und Teilausfälle, Folgemeldungen
         // über mehrere Schuljahre (andere Startwerte) kommen alle Gründe vor
         var mehr = m.Concat(new long[] { 11, 12, 13 }.SelectMany(seed => sim.Krankmeldungsvorschau(paket, e with { Seed = seed }, new DateTime(2026, 9, 1, 7, 0, 0), new DateTime(2027, 6, 30, 23, 0, 0)))).ToList();
-        foreach (var w in new[] { "Fieber", "Migräne", "Magen-Darm", "Rücken", "Corona", "Kind", "operi", "Unfall", "Facharzt", "Pflege", "Zahn" })
-            Assert.True(mehr.Any(x => x.Text.Contains(w, StringComparison.OrdinalIgnoreCase) || x.Betreff.Contains(w, StringComparison.OrdinalIgnoreCase)), $"{w} fehlt in {mehr.Count} Meldungen");
+        // längere Ausfälle sind selten (im kleinen Kollegium ein bis zwei je Schuljahr): irgendeiner der Gründe
+        foreach (var w in new[] { "Fieber", "Migräne", "Magen-Darm", "Rücken", "Corona", "Kind", "operi/Reha/Bandscheib/gebrochen/längerfristig/längere Zeit", "Unfall", "Facharzt", "Pflege", "Zahn" })
+            Assert.True(mehr.Any(x => w.Split('/').Any(t => x.Text.Contains(t, StringComparison.OrdinalIgnoreCase) || x.Betreff.Contains(t, StringComparison.OrdinalIgnoreCase))), $"{w} fehlt in {mehr.Count} Meldungen");
         // keine Meldungen nur über die Bescheinigung (die geht an das Sekretariat); ein nachgereichtes Ende nach einer Meldung ohne Ende kommt vor
         Assert.DoesNotContain(mehr, x => x.Betreff.StartsWith("AU") || x.Betreff.Contains("Bescheinigung") || x.Betreff.StartsWith("Update"));
         Assert.Contains(mehr, x => x.Betreff.StartsWith("Nachtrag") || x.Betreff.StartsWith("Krank bis"));
@@ -1147,7 +1152,7 @@ public class SchulsimulationTests
         await using var __ = s;
         var paket = s.Dienst<Paketdienst>().Aktuell!;
         var plan = s.Dienst<Plandienst>();
-        var m = new long[] { 4711, 11, 12 }.SelectMany(seed => sim.Krankmeldungsvorschau(paket, sim.Laden() with { Start = "2026-09-01 07:00", Seed = seed },
+        var m = new long[] { 4711, 11, 12, 13, 14 }.SelectMany(seed => sim.Krankmeldungsvorschau(paket, sim.Laden() with { Start = "2026-09-01 07:00", Seed = seed },
             new DateTime(2026, 9, 1, 7, 0, 0), new DateTime(2027, 6, 30, 23, 0, 0))).ToList();
         var sonntag = m.Where(x => x.Zeit.DayOfWeek == DayOfWeek.Sunday).ToList();
         var samstag = m.Where(x => x.Zeit.DayOfWeek == DayOfWeek.Saturday).ToList();
@@ -1181,7 +1186,7 @@ public class SchulsimulationTests
         int Krank(Schulsimulation.Weltstand w) => w.Schuelerausfaelle.Count(a => a.Art == "krank");
         int Spaet(Schulsimulation.Weltstand w) => w.Schuelerausfaelle.Count(a => a.Art == "verspaetet");
         // Faktor 0: nichts dieser Art
-        var null0 = W(new Simulationsintensitaet { Fehlquote = 0, Verspaetungen = 0, Lehrerausfaelle = 0 });
+        var null0 = W(new Simulationsintensitaet { Fehlquote = 0, Verspaetungen = 0, Lehrerausfaelle = 0, LangeAusfaelle = 0 });
         Assert.Equal(0, Krank(null0));
         Assert.Equal(0, Spaet(null0));
         // eingetragene Abwesenheiten aus der Vertretungsplanung bleiben (sie sind nicht simuliert)
@@ -1191,7 +1196,8 @@ public class SchulsimulationTests
         double V(int a, int b) => (double)a / Math.Max(1, b);
         Assert.InRange(V(Krank(doppelt), Krank(ohne)), 1.6, 2.3);
         Assert.InRange(V(Spaet(doppelt), Spaet(ohne)), 1.5, 2.7);  // wenige Verspätungen in den Demodaten: größere Streuung
-        Assert.InRange(V(doppelt.Ausfaelle.Count, ohne.Ausfaelle.Count), 1.6, 2.4);
+        // Ausfälle der Lehrkräfte: deutlich mehr, aber nie mehr als zwei neue je Tag und nur wenige gleichzeitig (daher weniger als doppelt)
+        Assert.InRange(V(doppelt.Ausfaelle.Count, ohne.Ausfaelle.Count), 1.3, 2.4);
         // Tests: 0 keine, 200 etwa doppelt so viele
         var (hv, hb) = Schulsimulation.Halbjahre(paket)[0];
         int Tests(int t) { var e = basis with { Intensitaet = new() { Tests = t } }; return sim.Pruefungsplanung(paket, e, sim.Welt(paket, e, von, bis), hv, hb, von).Count(p => p.Test); }

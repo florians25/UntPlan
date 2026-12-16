@@ -36,7 +36,7 @@ public sealed partial class Schulsimulation
     }
 
     private IEnumerable<Ereignis> Abwesenheitsereignisse(Stand s, Simulationseinstellungen e, Weltstand w, Ausfall a) =>
-        AbwesenheitsmeldungenZu(s, e, w, a).Select(m => new Ereignis(m.Schluessel, m.Zeit, () => Ausfuehren(s, m)));
+        AbwesenheitsmeldungenZu(s, e, w, a).Select(m => new Ereignis(m.Schluessel, m.Zeit, () => Ausfuehren(s, m)) { Relevant = a.Bis });
 
     private void Ausfuehren(Stand s, Abwesenheitsmeldung m)
     {
@@ -134,13 +134,13 @@ public sealed partial class Schulsimulation
             return res;
         }
 
-        // lange Ausfälle wie in den Mitteilungen: zunächst bis zum Ende der ersten Woche (Operation, Reha: zwei Wochen), dann Verlängerungen;
-        // anschließende Abschnitte (siehe Verketten) werden wie in der Mitteilung als Verlängerung gemeldet
+        // lange Ausfälle wie in den Mitteilungen in Abschnitten (siehe Abschnittsenden), dann Verlängerungen; anschließende Abschnitte (siehe
+        // Verketten) werden wie in der Mitteilung als Verlängerung gemeldet
         var eigene = a.EigeneTage;
         var eigenesBis = eigene[^1];
-        var abschnitt = a.Art.Id is "op" or "reha" ? 10 : 5;
-        var lang = !a.Eingetragen && eigene.Count > abschnitt + 1;
-        var ersteBis = lang ? eigene[abschnitt - 1] : eigenesBis;
+        var enden = Abschnittsenden(w.Seed, a);
+        var lang = enden.Count > 1;
+        var ersteBis = eigene[enden[0]];
         var von = a.Von;
         var bis = ersteBis;
         // Varianten, die für diesen Ausfall nicht passen, weichen auf eine verwandte aus
@@ -206,9 +206,10 @@ public sealed partial class Schulsimulation
         }
         // Verlängerungen langer Ausfälle: am letzten gemeldeten Tag für die Zeit danach (bzw. „gesamt“ ab dem ersten Tag)
         if (lang)
-            for (var i = abschnitt; i < eigene.Count; i += abschnitt)
+            for (var k = 1; k < enden.Count; k++)
             {
-                var ende = eigene[Math.Min(eigene.Count - 1, i + abschnitt - 1)];
+                var i = enden[k - 1] + 1;
+                var ende = eigene[enden[k]];
                 var zv = Zufall.Fuer(w.Seed, "kwv", a.Lehrer, a.Von, i);
                 var vorher = eigene[i - 1];
                 Neu($"v{i}", Abendzeit(w, Um(vorher, zv.Zahl(12 * 60, 19 * 60)), vorher.AddDays(1)), "melden", variante == "gesamt" ? a.Von : vorher.AddDays(1), ende, variante);

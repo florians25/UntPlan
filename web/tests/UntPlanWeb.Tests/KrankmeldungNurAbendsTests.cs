@@ -7,7 +7,7 @@ namespace UntPlanWeb.Tests;
 /// <summary>
 /// „Krankmeldungen nur am Vorabend“ (Standard): Alle Meldungen der Lehrkräfte, die eine Vertretungsplanung erfordern (Mitteilungen an die
 /// Verteilerliste und „Abwesenheit melden“), kommen an Schultagen zwischen 16:00 und 22:30 Uhr bzw. an freien Tagen, und immer vor dem Abend vor
-/// dem ersten neu gemeldeten Tag. Ohne die Einstellung gibt es weiter Meldungen am Morgen. Dazu die leicht gesenkte Zahl der Krankmeldungen.
+/// dem ersten neu gemeldeten Tag. Ohne die Einstellung gibt es weiter Meldungen am Morgen. Dazu die Zahl der Krankmeldungen (rund eine je Schultag, höchstens zwei).
 /// </summary>
 public class KrankmeldungNurAbendsTests
 {
@@ -32,6 +32,7 @@ public class KrankmeldungNurAbendsTests
         var sim = s.Dienst<Schulsimulation>();
         var ab = Von.AddDays(1);
         int meldungen = 0, abwesenheiten = 0;
+        var spaeter = false;
         foreach (var seed in Seeds)
         {
             var e = Einstellungen(sim, seed, true);
@@ -39,7 +40,7 @@ public class KrankmeldungNurAbendsTests
             var simuliert = w.Ausfaelle.Where(a => !a.Eingetragen).ToList();
             // nichts, was erst im Lauf des Schultags entsteht (früher gehen, danach weiter krank)
             Assert.DoesNotContain(simuliert, a => a.Art.Modus == "frueher" || a.Bezug == "heimgegangen");
-            Assert.Contains(simuliert, a => a.Art.Modus == "spaeter");
+            spaeter |= simuliert.Any(a => a.Art.Modus == "spaeter");
 
             // Mitteilungen an die Verteilerliste
             foreach (var (a, schluessel, zeit, betreff, text) in sim.KrankmeldungenJeAusfall(st, e, ab, Bis))
@@ -73,7 +74,8 @@ public class KrankmeldungNurAbendsTests
                 }
             }
         }
-        Assert.True(meldungen > 100 && abwesenheiten > 50, $"{meldungen} Mitteilungen, {abwesenheiten} Abwesenheitsmeldungen");
+        Assert.True(spaeter, "später kommen");
+        Assert.True(meldungen > 80 && abwesenheiten > 40, $"{meldungen} Mitteilungen, {abwesenheiten} Abwesenheitsmeldungen");
 
         // ohne die Einstellung wie bisher: Erstmeldungen auch früh morgens, Heimgehen im Lauf des Tages
         var aus = Einstellungen(sim, 4711, false);
@@ -84,21 +86,33 @@ public class KrankmeldungNurAbendsTests
         Assert.Contains(sim.Abwesenheitsmeldungsplan(st, aus, ab, Bis), m => m.Zeit.Hour < 8 && DateOnly.FromDateTime(m.Zeit) == m.Von);
     }
 
+    /// <summary>
+    /// Früher stieg die Zahl der Krankmeldungen mit der Größe des Kollegiums (0,88 · (1 + 0,022 je Lehrkraft), bei 130 Lehrkräften gut drei je Tag).
+    /// Jetzt im Mittel rund eine je Schultag, unabhängig von der Größe, höchstens zwei; der Regler verschiebt den Mittelwert, nicht die Obergrenze.
+    /// </summary>
     [Fact]
-    public async Task Krankmeldungen_leicht_seltener_und_weiter_einstellbar()
+    public async Task Krankmeldungen_rund_eine_je_Tag_hoechstens_zwei_und_einstellbar()
     {
         await using var s = await Testserver.StartenAsync();
         var st = s.Dienst<Paketdienst>().Aktuell!;
         var sim = s.Dienst<Schulsimulation>();
-        // Basis um 12 % gesenkt
-        Assert.Equal(0.88 * (1.0 + 0.022 * 60), Schulsimulation.Krankmeldungsbasis(60), 6);
-        // gleicher Lauf: Standard gegenüber dem früheren Niveau (Regler 114 % entspricht der alten Basis)
-        int Anzahl(Simulationsintensitaet? i) => Seeds.Sum(seed =>
-            sim.Welt(st, Einstellungen(sim, seed, false, i), Von, Bis).Ausfaelle.Count(a => !a.Eingetragen && a.Von > DateOnly.FromDateTime(Von)));
-        var jetzt = Anzahl(null);
-        var frueher = Anzahl(new Simulationsintensitaet { Lehrerausfaelle = 114 });
-        Assert.InRange(jetzt / (double)frueher, 0.8, 0.95);
-        // weiter über die Intensität einstellbar
-        Assert.True(Anzahl(new Simulationsintensitaet { Lehrerausfaelle = 200 }) > 1.6 * jetzt);
+        Assert.Equal(1.0, Schulsimulation.Krankmeldungsbasis(60), 6);
+        Assert.Equal(1.0, Schulsimulation.Krankmeldungsbasis(130), 6);
+        Assert.InRange(Schulsimulation.Krankmeldungsbasis(22), 0.7, 1.0);
+        List<int> JeTag(Simulationsintensitaet? i) => Seeds.SelectMany(seed =>
+        {
+            var w = sim.Welt(st, Einstellungen(sim, seed, true, i), Von, Bis);
+            return w.Tagesliste.Where(d => d > DateOnly.FromDateTime(Von) && d <= DateOnly.FromDateTime(Bis)).Select(d => w.Ausfaelle.Count(a => !a.Eingetragen && a.Von == d));
+        }).ToList();
+        var standard = JeTag(null);
+        Assert.InRange(standard.Average(), 0.6, 1.3);
+        foreach (var i in new[] { 50, 200, 300 })
+        {
+            var n = JeTag(new Simulationsintensitaet { Lehrerausfaelle = i });
+            Assert.True(n.Max() <= Schulsimulation.NeueAusfaelleMax, $"{i} %: {n.Max()}");
+            if (i < 100) Assert.True(n.Average() < 0.75 * standard.Average(), $"{i} %: {n.Average():F2} / {standard.Average():F2}");
+            else Assert.True(n.Average() > 1.2 * standard.Average(), $"{i} %: {n.Average():F2} / {standard.Average():F2}");
+        }
+        Assert.Empty(JeTag(new Simulationsintensitaet { Lehrerausfaelle = 0, LangeAusfaelle = 0 }).Where(x => x > 0));
     }
 }

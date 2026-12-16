@@ -49,6 +49,7 @@ public class AusfallUnterrichtstageTests
             }
         }
         Assert.True(ausfaelle > 200, $"{ausfaelle}");
-        Assert.True(gesund > 30, $"{gesund}");
+        // Gesundmeldungen sind selten (nur bei früherer Rückkehr bzw. nach einer Meldung ohne Ende), dazu rund eine neue Krankmeldung je Schultag
+        Assert.True(gesund >= 10, $"{gesund}");
     }
 }
