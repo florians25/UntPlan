@@ -340,8 +340,8 @@ struct KachelView: View {
     /// Pille (Aufsicht, ganztägiger Termin), nachgemessen an den Vorlagen dunkel 6a2e7724/da72165b/eedec6e2 (3 px/pt):
     /// Fläche wie eine Karte (künftig #5e7382, vergangen #323c45), Ecken 3,33 pt (2bb77419: Rundung 10 px); lila Balken 4 pt breit, 4 pt vom linken Rand,
     /// oben und unten 1 pt Luft; Ort 12 pt Semibold wie die erste Kartenzeile, Textbeginn 12,67 pt von der Kante.
-    /// Abgegebene Aufsicht: durchsichtig mit Eckklammern, Balken halb deckend, grünes „⋮“-Feld (14 pt) unten rechts
-    /// (1 pt vom unteren, 2,33 pt vom rechten Rand). Aufsicht vor der 1. Stunde („STD-früh“) ohne Dauer im Zeitraster: 11 pt hoch, Ort 8 pt.
+    /// Abgegebene Aufsicht: durchsichtig mit Eckklammern, Balken halb deckend, grünes „⋮“-Feld (14 pt) rechts, in der Höhe mittig
+    /// (2,33 pt vom rechten Rand). Aufsicht vor der 1. Stunde („STD-früh“) ohne Dauer im Zeitraster: 11 pt hoch, Ort 8 pt.
     private func pille(_ a: Kachelaussehen) -> some View {
         // klein nur die Frühaufsicht ohne Dauer im Zeitraster (11-pt-Pille); mit Dauer so groß wie die Aufsichten in den Pausen
         let klein = kachel.vorErsterStunde && kachel.art == .aufsicht && !kachel.fruehaufsichtMitZeit
@@ -373,11 +373,10 @@ struct KachelView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            // Vertretung (übernommen oder abgegeben): unten rechts das grüne „⋮“ – Details beim Antippen
+            // Vertretung (übernommen oder abgegeben): rechts das grüne „⋮“, in der Höhe mittig (ausdrücklicher Wunsch) – Details beim Antippen
             if mitFeld {
                 Kuerzungszeichen(gruen: true, breite: feldBreite, hoehe: feldHoehe)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-                    .padding(.bottom, innen)
+                    .frame(maxHeight: .infinity, alignment: .center)
                     .layoutPriority(1)
             }
         }
