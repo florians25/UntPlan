@@ -184,6 +184,9 @@ public sealed record Karte(
     /// auf der Karte (auch kein „Klasse abwesend“) – die Information steht allein an der Veranstaltung.
     /// </summary>
     public bool WegenVeranstaltung { get; init; }
+    /// <summary>Veranstaltung aus UntPlan (Id), zu der die Karte gehört (nur intern: Zusammenfassen und Termin der Veranstaltung).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? VeranstaltungId { get; init; }
     /// <summary>Prüfung aus UntPlan (Klausur-Id), zu der die Karte gehört: Prüfungszeile bzw. wegen der Prüfung entfallener Unterricht.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public int? Klausur { get; init; }
     /// <summary>
@@ -820,7 +823,8 @@ public sealed class Plandienst
         // erscheinen hier gar nicht mehr – weder als Entfall noch als „findet woanders statt“
         if (typ == Elementtyp.Raum) einzel.RemoveAll(k => AusRaumGenommen(k, kurz));
         // Teilnahmen mehrerer Lehrkräfte an derselben Veranstaltung: eine Karte mit allen Beteiligten
-        var veranstaltungen = einzel.Where(k => k.Status == "veranstaltung").GroupBy(k => (k.Von, k.Text))
+        // (zwei verschiedene Veranstaltungen mit gleichem Titel zur selben Zeit bleiben getrennt: Schlüssel ist die Veranstaltung selbst)
+        var veranstaltungen = einzel.Where(k => k.Status == "veranstaltung").GroupBy(k => (k.Von, k.Text, k.VeranstaltungId))
             .Select(g => g.First() with
             {
                 Klassen = g.SelectMany(k => k.Klassen).DistinctBy(w => w.K.ToLowerInvariant()).ToList(),
@@ -1836,8 +1840,11 @@ public sealed class Plandienst
     /// <summary>Veranstaltungskarte um Räume, Lehrkräfte (und Klassen) der zugehörigen Veranstaltung aus den Terminen ergänzen.</summary>
     private static Karte MitTermin(Stand s, DateOnly d, Karte k, Func<string, bool> abwesend)
     {
-        var t = s.Paket.Termine.FirstOrDefault(x => x.Art != "klausur" && Ci.Equals(x.Titel.Trim(), k.Text.Trim()) &&
-                                                    DateOnly.TryParse(x.Von, out var v) && DateOnly.TryParse(x.Bis, out var b) && d >= v && d <= b);
+        // die Veranstaltung der Karte selbst (nicht eine andere mit gleichem Titel am selben Tag); ältere Pakete ohne Bezug: nach Titel
+        var t = k.VeranstaltungId is int vid
+            ? s.Paket.Termine.FirstOrDefault(x => x.Art != "klausur" && x.Id == vid)
+            : s.Paket.Termine.FirstOrDefault(x => x.Art != "klausur" && Ci.Equals(x.Titel.Trim(), k.Text.Trim()) &&
+                                                  DateOnly.TryParse(x.Von, out var v) && DateOnly.TryParse(x.Bis, out var b) && d >= v && d <= b);
         if (t is null) return k;
         var raeume = k.Raeume.Concat(t.Raeume.Where(r => !k.Raeume.Any(w => Ci.Equals(w.K, r))).Select(r => new Wert(r))).ToList();
         var klassen = k.Klassen.Count > 0 ? k.Klassen : t.Klassen.Select(x => new Wert(x)).ToList();
@@ -2088,6 +2095,7 @@ public sealed class Plandienst
             r.Klassen.Select(k => new Wert(k)).ToList(), lehrer, raeume, art, text, v?.Id ?? r.Vertretung, r.Unterricht, Gruppe(s, r))
         {
             Zusaetzlich = zusatz, Bereitschaft = bereitschaft, Klausur = r.Klausur, WegenVeranstaltung = wegenVeranstaltung, Unbestaetigt = r.Unbestaetigt,
+            VeranstaltungId = r.Veranstaltung ?? v?.Veranstaltung,
             // abwesende Lehrkraft: eigene Stunde im Lehrerplan von anderen gehalten bzw. weggefallene Bereitschaft (Lehrer- und
             // Tagesansichten); im Raumplan nie – dort ist die Stunde wie im Klassenplan „geaendert“ bzw. „offen“
             LehrerAbwesend = status == "abwesend" && typ != Elementtyp.Raum && (typ == Elementtyp.Lehrer || bereitschaft),
