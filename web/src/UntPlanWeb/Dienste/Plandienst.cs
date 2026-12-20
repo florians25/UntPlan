@@ -819,6 +819,9 @@ public sealed class Plandienst
                     || x.Lehrer.Any(w => w.K.Length > 0 && InPruefung(w.K, x.Von, x.Bis))));
         }
         einzel = PruefungenBenennen(s, d, einzel, roh);
+        // Lehrerplan: Prüfung, die genau einen Unterricht ersetzt (z. B. Aufsicht als Vertretung der kranken Lehrkraft) – Unterricht der Stunde
+        // wie im Klassenplan, damit die Aufsicht Details und Klassenbuch der Stunde öffnen und eintragen kann
+        if (typ == Elementtyp.Lehrer) einzel = einzel.Select(k => MitErsetztemUnterricht(k, roh)).ToList();
         // Raumplan: Stunden, die aus diesem Raum genommen wurden (Raumänderung bzw. Raumbuchung weg, Prüfung in einem anderen Raum),
         // erscheinen hier gar nicht mehr – weder als Entfall noch als „findet woanders statt“
         if (typ == Elementtyp.Raum) einzel.RemoveAll(k => AusRaumGenommen(k, kurz));
@@ -1024,6 +1027,15 @@ public sealed class Plandienst
     /// Teilnehmende), und eine Prüfung ohne Unterrichtsstunde darunter (z. B. im Raumplan des Prüfungsraums oder im Plan der Aufsicht)
     /// bekommt das Fach des Unterrichts, an dessen Stelle sie stattfindet (wenn eindeutig) – wie die Karte im Klassenplan.
     /// </summary>
+    private static Karte MitErsetztemUnterricht(Karte k, IReadOnlyList<Rohstunde> roh)
+    {
+        if (k.Status != "klausur" || k.Unterricht.HasValue || k.Vormerkung || k.Klausur is not int kid) return k;
+        var ersetzt = roh.Where(r => r.Klausur == kid && r.Unterricht.HasValue && r.Status == "entfall" && r.Stunde >= k.Von && r.Stunde <= k.Bis
+                && r.Klassen.Any(c => k.Klassen.Any(w => Ci.Equals(w.K, c))))
+            .Select(r => r.Unterricht!.Value).Distinct().ToList();
+        return ersetzt.Count == 1 ? k with { Unterricht = ersetzt[0] } : k;
+    }
+
     internal static List<Karte> PruefungenBenennen(Stand s, DateOnly d, List<Karte> einzel, IReadOnlyList<Rohstunde> roh)
     {
         // ältere Pakete: Kennzeichnungen des Desktops („Klausuraufsicht“ am eigenen Unterricht der Aufsicht, „Klausur Name“ am wegen der

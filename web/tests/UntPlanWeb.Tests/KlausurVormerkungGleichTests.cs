@@ -73,7 +73,8 @@ public class KlausurVormerkungGleichTests
             var karten = p["karten"]!.AsArray().Where(k => k!["datum"]!.GetValue<string>() == $"{x.Tag:yyyy-MM-dd}" && k["von"]!.GetValue<int>() <= 3 && k["bis"]!.GetValue<int>() >= 3)
                 // fremde Aufsicht: ihr eigener Unterricht wird erst in UntPlan zur offenen Vertretung – verglichen wird die Prüfung
                 .Where(k => fall != "fremde Aufsicht" || typ != "lehrer" || kurz == "CK" || k!["status"]!.GetValue<string>() == "klausur")
-                .Select(k => { var o = k!.DeepClone().AsObject(); o.Remove("vertretung"); return (JsonNode)o; }).ToArray();
+                // fremde Aufsicht: erst die übernommene Prüfung gehört im Lehrerplan zum ersetzten Unterricht (Klassenbuch der Aufsicht)
+                .Select(k => { var o = k!.DeepClone().AsObject(); o.Remove("vertretung"); if (fall == "fremde Aufsicht" && typ == "lehrer" && kurz != "CK") o.Remove("unterricht"); return (JsonNode)o; }).ToArray();
             ergebnis[$"{typ} {kurz}"] = new JsonArray(karten).ToJsonString();
         }
         return ergebnis;
