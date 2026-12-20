@@ -679,7 +679,7 @@ public class PlanKorrekturenEndeZuEndeTests
     {
         var sd = Datei("js", "stundendetails.js");
         Assert.DoesNotContain("e(k.fachAlt)", sd);
-        Assert.Contains("const fachTeil = k.status === 'veranstaltung' ? e(k.fach || '') : e(k.fach || k.text || k.art || 'Stunde');", sd);
+        Assert.Contains("const fachTeil = k.status === 'veranstaltung' ? e(k.fach || '') : e(k.fach || k.text || (sonder ? '' : k.art || 'Stunde'));", sd);
     }
 
     [Fact]

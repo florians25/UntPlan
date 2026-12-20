@@ -218,7 +218,9 @@ export function karteDialog(karte, kontext = {}) {
     const typ = kollegium ? 'lehrer' : null;
     if (k.bereitschaft && k.status === 'abwesend' && k.lehrer.length && k.lehrer.every(w => !w.k && w.alt))
       return k.lehrer.map(w => `<span class="sd-lbl-weg">${planLink(typ, w.alt)}</span>`).join(' ');
-    return wertKopf(k.lehrer, 6, typ, true);
+    // fehlende Lehrkraft („---“) vorerst nicht anzeigen; Veranstaltung: alle Lehrkräfte vollständig ohne Kürzung
+    const lehrer = (k.lehrer || []).flatMap(w => w.k !== '---' ? [w] : w.alt ? [{ ...w, k: '' }] : []);
+    return wertKopf(lehrer, k.status === 'veranstaltung' ? Infinity : 6, typ, true);
   }
 
   function kopf() {
@@ -239,7 +241,9 @@ export function karteDialog(karte, kontext = {}) {
     // Veranstaltung: oben keine Bezeichnung (der Name steht unten unter „Information zur Stunde“) – nur Fach/Klassen, wenn eingetragen
     // keine Fachänderung in den Details: eine Fachänderung sind zwei Blöcke (Entfall mit dem bisherigen, neue Stunde mit dem neuen Fach) –
     // jeder nennt nur sein eigenes Fach
-    const fachTeil = k.status === 'veranstaltung' ? e(k.fach || '') : e(k.fach || k.text || k.art || 'Stunde');
+    // Sondereinsatz ohne Fach: oben keine Bezeichnung „Sondereinsatz“
+    const sonder = /^sondereins/i.test(k.art || '');
+    const fachTeil = k.status === 'veranstaltung' ? e(k.fach || '') : e(k.fach || k.text || (sonder ? '' : k.art || 'Stunde'));
     // nicht bestätigte Buchung (Vorlage): oben keine Bezeichnung – sie steht unter „Buchung (…)“ und „Information zur Stunde“
     const titel = [klassenTeil, gruppe, k.unbestaetigt ? e(k.fach || '') : fachTeil].filter(Boolean);
     const b = bereich();
@@ -251,13 +255,15 @@ export function karteDialog(karte, kontext = {}) {
     // Badges in der oberen Zeile bei Klasse/Fach, dunkelgrau
     // Zielstunde einer Verlegung wie im Original ebenfalls als zusätzliche Unterrichtsstunde gekennzeichnet
     const pille = istEntfall() ? '' : k.status === 'klausur' ? 'Prüfung' : k.zusaetzlich || k.verlegung === 'nach' ? 'Zusätzl. Unterrichtsstunde' : '';
+    // Veranstaltung: dunkle Pille „VERANSTALTUNG“ in Großbuchstaben
+    const veranstaltungPille = !istEntfall() && k.status === 'veranstaltung';
     const leiste = istEntfall();
     const reiterListe = reiter === 'pruefung' ? [['pruefung', 'Prüfung erstellen']] : reiter === 'raum' ? [['raum', raumModus?.art === 'ersetzen' ? `${raumModus.raum} ersetzen` : 'Räume hinzufügen']]
       : mitKlassenbuch() ? [['klassenbuch', 'Klassenbuch'], ['details', 'Details']]
       : [['details', 'Details'], ...(mitSchuelerliste() ? [['schueler', 'Schüler*innen']] : [])];
     // Original: roter Balken „ENTFÄLLT“ ganz oben über dem Titel, darunter Kopf und Reiter grau
     return `${leiste ? '<div class="sd-entfall-leiste" role="status">ENTFÄLLT</div>' : ''}<div class="sd-kopf ${leiste ? 'grau' : ''}">
-        <div class="sd-titel"><h2>${titel.map(t => `<span class="sd-tteil">${t}</span>`).join('<span class="trenn">|</span>')}${pille ? `<span class="sd-statuspille">${pille}</span>` : ''}${k.unbestaetigt && !istEntfall() ? '<span class="sd-statuspille">Zusätzlicher Unterricht</span>' : ''}${einzel ? `<span class="sd-statuspille sd-einzelpille">${einzel}. Stunde</span>` : ''}</h2>
+        <div class="sd-titel"><h2>${titel.map(t => `<span class="sd-tteil">${t}</span>`).join('<span class="trenn">|</span>')}${pille ? `<span class="sd-statuspille">${pille}</span>` : ''}${veranstaltungPille ? '<span class="sd-statuspille sd-veranstaltungpille">Veranstaltung</span>' : ''}${k.unbestaetigt && !istEntfall() ? '<span class="sd-statuspille">Zusätzlicher Unterricht</span>' : ''}${einzel ? `<span class="sd-statuspille sd-einzelpille">${einzel}. Stunde</span>` : ''}</h2>
           <div class="sd-zeile">${zeile.join('<span class="trenn">|</span>')}</div></div>
         <div class="sd-knoepfe">${istBlock() && !reiter?.match(/^(pruefung|raum)$/) ? blockWahl()
           : `<button type="button" data-bs-dismiss="modal" title="Zur Ansicht zurück" aria-label="Zur Ansicht zurück">${WINKEL_RUNTER}</button>`}
