@@ -1975,6 +1975,92 @@ public sealed partial class HauptFenster
             if (fehler.Count > 0) throw new InvalidOperationException("Auswahllisten nicht wie bei den Absenzen: " + string.Join("; ", fehler));
             log.Add("INFO  V57 Auswahllisten: Veranstaltungen und Sondereinsätze wie die Absenzen (Lupe, Schrift, Direktsuche, Kurz- und Langname)");
         }, -1);
+        Schritt("V58_Auswahllisten_ein_Klick", () =>
+        {
+            // Bedienung mit echter Maus (Eingabe des Systems) in Veranstaltungen und Sondereinsätzen: ein Klick in eine Auswahlzelle
+            // öffnet die Liste; ein Klick in das Eingabefeld bei offener Liste (um zu suchen) lässt sie offen; ein Klick in eine
+            // andere Zelle bei offener Liste wählt diese Zelle sofort und öffnet dort die Liste – nie ein zweiter Klick nötig
+            var sicherung = Dokument.Klonen(AppZustand.D);
+            var fehler = new List<string>();
+            void Klick(Point bildschirm)
+            {
+                Cursor.Position = bildschirm;
+                Warten(80);
+                mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+                Warten(350);
+            }
+            Point Zelle(DataGridView g, DataGridViewRow r, string spalte)
+            {
+                var rect = g.GetCellDisplayRectangle(g.Columns[spalte]!.Index, r.Index, false);
+                return g.PointToScreen(new Point(rect.Left + Math.Min(10, rect.Width / 3), rect.Top + rect.Height / 2));
+            }
+            void Pruefen(string ort, DataGridView g, DataGridViewRow r, string a, string b)
+            {
+                Klick(Zelle(g, r, a));
+                if (g.CurrentCell?.OwningColumn.Name != a || !g.IsCurrentCellInEditMode || g.EditingControl is not ComboBox cb || !cb.DroppedDown)
+                {
+                    fehler.Add($"{ort} {a}: ein Klick öffnet die Liste nicht (Zelle {g.CurrentCell?.OwningColumn.Name}, Bearbeitung {g.IsCurrentCellInEditMode})");
+                    return;
+                }
+                // in das Eingabefeld klicken, um zu suchen: die Liste bleibt offen
+                Klick(cb.PointToScreen(new Point(Math.Max(4, (cb.Width - SystemInformation.VerticalScrollBarWidth) / 2), cb.Height / 2)));
+                if (!cb.DroppedDown || !g.IsCurrentCellInEditMode) fehler.Add($"{ort} {a}: Klick in das Eingabefeld schließt die Liste");
+                // bei offener Liste in eine andere Auswahlzelle klicken: sofort dort, mit offener Liste
+                if (!cb.DroppedDown) { cb.DroppedDown = true; Warten(150); }
+                Klick(Zelle(g, r, b));
+                if (g.CurrentCell?.OwningColumn.Name != b || !g.IsCurrentCellInEditMode || g.EditingControl is not ComboBox cb2 || !cb2.DroppedDown)
+                    fehler.Add($"{ort} {a} → {b}: Klick in die andere Zelle bei offener Liste nicht angekommen (Zelle {g.CurrentCell?.OwningColumn.Name}, Bearbeitung {g.IsCurrentCellInEditMode})");
+                if (g.EditingControl is ComboBox offen) offen.DroppedDown = false;
+                Warten(100);
+                g.CancelEdit();
+                g.EndEdit();
+            }
+            try
+            {
+                ModusFuerBild(true);
+                var va = (VeranstaltungenFenster)FensterOeffnen("veranst")!;
+                va.WindowState = FormWindowState.Normal;
+                va.Bounds = new Rectangle(60, 40, 988, 416);
+                va.Activate();
+                va.SelbsttestNeueZeile();
+                Warten(300);
+                var gv = Ui.Tabellen(va).First();
+                Pruefen("Veranstaltungen", gv, gv.Rows[gv.Rows.Count - 1], "F", "G");
+                va.Close();
+                var stufe = 0;
+                var t = new System.Windows.Forms.Timer { Interval = 400 };
+                t.Tick += (_, _) =>
+                {
+                    var f = Application.OpenForms.Cast<Form>().LastOrDefault(x => x.Visible && x.Text == "Sondereinsätze");
+                    if (f is null) { if (++stufe > 30) t.Stop(); return; }
+                    t.Stop();
+                    try
+                    {
+                        f.Activate();
+                        Warten(200);
+                        var g = Ui.Tabellen(f).First();
+                        var zeile = g.Rows.Cast<DataGridViewRow>().LastOrDefault(r => r.Visible && r.Cells["F"] is DataGridViewComboBoxCell { ReadOnly: false } && !r.Cells["R"].ReadOnly);
+                        if (zeile is null) fehler.Add("Sondereinsätze: keine bearbeitbare Zeile");
+                        else Pruefen("Sondereinsätze", g, zeile, "F", "R");
+                    }
+                    catch (Exception ex) { fehler.Add("Sondereinsätze: " + ex.Message); }
+                    f.DialogResult = DialogResult.Cancel;
+                    f.Close();
+                };
+                t.Start();
+                SondereinsatzDialog.Neu(this, AppZustand.Datum, 1, Array.Empty<int>(), Array.Empty<int>());
+                t.Stop();
+                t.Dispose();
+            }
+            finally
+            {
+                AlleSchliessen();
+                AppZustand.Setzen(new Dokument(Dokument.Klonen(sicherung)), false);
+            }
+            if (fehler.Count > 0) throw new InvalidOperationException("Auswahllisten brauchen einen zweiten Klick: " + string.Join("; ", fehler));
+            log.Add("INFO  V58 Auswahllisten: ein Klick genügt (Öffnen, Suchen im Eingabefeld, Wechsel in eine andere Zelle)");
+        }, -1);
         Schritt("V53_Schriftprobe", () =>
         {
             // Abstimmung der Menübandschrift auf das Vorbild (Bild 308): dieselben Beschriftungen mit GDI (TextRenderer) und GDI+

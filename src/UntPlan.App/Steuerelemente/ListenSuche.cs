@@ -458,6 +458,18 @@ public static class ListenSuche
         cb.DropDownClosed += (_, _) =>
         {
             z.Markiert = -1;
+            // Klick in das eigene Eingabefeld bei offener Liste (z. B. um dort zu suchen): Windows schließt die Liste und verwirft den
+            // Klick – Liste gleich wieder öffnen, Suchtext und Eingrenzung bleiben (sonst müsste man ein zweites Mal klicken)
+            if (KlickInsEingabefeld(cb))
+            {
+                cb.BeginInvoke(() =>
+                {
+                    if (!Bedienbar(cb) || cb.DroppedDown || !cb.Focused && !cb.ContainsFocus) return;
+                    cb.DroppedDown = true;
+                    Cursor.Current = Cursors.Default;
+                });
+                return;
+            }
             if (z.Frei) { z.Getippt = false; return; }
             // Liste ohne Auswahl geschlossen (Klick daneben, Fokuswechsel): getippten Suchtext verwerfen, nichts ändern.
             // Erst nach dem Schließen prüfen – die Reihenfolge von Schließen und Auswahl ist unter Windows nicht festgelegt.
@@ -898,6 +910,26 @@ public static class ListenSuche
         if (Info(cb) is not { hwndList: var l } || l == IntPtr.Zero) return "";
         var i = (int)SendMessage(l, 0x0188 /* LB_GETCURSEL */, IntPtr.Zero, IntPtr.Zero);
         return i >= 0 && i < cb.Items.Count ? cb.GetItemText(cb.Items[i]) ?? "" : "";
+    }
+
+    /// <summary>
+    /// Wurde die Liste gerade durch einen Linksklick in das Eingabefeld derselben Auswahlliste geschlossen (nicht auf den Pfeil,
+    /// nicht in die Liste selbst)? Nur während <see cref="ComboBox.DropDownClosed"/> aussagekräftig.
+    /// </summary>
+    internal static bool KlickInsEingabefeld(ComboBox cb)
+    {
+        if ((Control.MouseButtons & MouseButtons.Left) == 0 || !cb.IsHandleCreated || cb.DropDownStyle != ComboBoxStyle.DropDown) return false;
+        var maus = Cursor.Position;
+        if (ListenFenster(cb) is { } liste && liste.Contains(maus)) return false;
+        var p = cb.PointToClient(maus);
+        return p.X >= 0 && p.Y >= 0 && p.Y < cb.Height && p.X < cb.Width - SystemInformation.VerticalScrollBarWidth - 4;
+    }
+
+    /// <summary>Bildschirmrechteck des Listenfensters, auch wenn es gerade zugeklappt wird (null ohne Listenfenster).</summary>
+    internal static Rectangle? ListenFenster(ComboBox cb)
+    {
+        if (!cb.IsHandleCreated || Info(cb) is not { hwndList: var l } || l == IntPtr.Zero || !GetWindowRect(l, out var r)) return null;
+        return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
     }
 
     /// <summary>Bildschirmrechteck der geöffneten Liste (null, wenn sie zu ist).</summary>

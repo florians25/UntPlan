@@ -74,6 +74,43 @@ public static class SuchKombi
         }
     }
 
+    /// <summary>
+    /// Klick in eine andere Zelle der Tabelle, während die Liste offen ist (z. B. nach dem Suchen): Windows schließt die Liste und
+    /// verwirft den Klick. Die angeklickte Zelle wird dann trotzdem gewählt und wie bei einem Klick bearbeitet – ein Klick genügt.
+    /// </summary>
+    private static void KlickWeitergeben(ComboBox cb)
+    {
+        if ((Control.MouseButtons & MouseButtons.Left) == 0 || cb is not IDataGridViewEditingControl { EditingControlDataGridView: { } g }) return;
+        var maus = Cursor.Position;
+        if (ListenSuche.ListenFenster(cb) is { } liste && liste.Contains(maus)) return;
+        if (cb.RectangleToScreen(cb.ClientRectangle).Contains(maus)) return;
+        var p = g.PointToClient(maus);
+        var treffer = g.HitTest(p.X, p.Y);
+        if (treffer.Type != DataGridViewHitTestType.Cell || treffer.RowIndex < 0 || treffer.ColumnIndex < 0) return;
+        var zeile = g.Rows[treffer.RowIndex];
+        var spalte = treffer.ColumnIndex;
+        // erst nach dem Schließen (Übernahme bzw. Prüfung der Eingabe läuft über dieselbe Warteschlange)
+        g.BeginInvoke(() =>
+        {
+            if (g.IsDisposed || zeile.DataGridView != g || zeile.Index < 0 || !zeile.Visible || spalte >= g.ColumnCount) return;
+            var ziel = zeile.Cells[spalte];
+            if (g.CurrentCell == ziel && g.IsCurrentCellInEditMode) return;
+            try
+            {
+                if (g.CurrentCell != ziel)
+                {
+                    if (g.IsCurrentCellInEditMode && !g.EndEdit()) return;
+                    g.CurrentCell = ziel;
+                    if (g.CurrentCell != ziel) return;
+                    g.ClearSelection();
+                    ziel.Selected = true;
+                }
+                Ui.KlickBearbeiten(g, ziel);
+            }
+            catch (InvalidOperationException) { }
+        });
+    }
+
     /// <summary>Zelle, deren Bearbeitung gerade läuft (null ohne Bearbeitung bzw. ohne Direktsuche).</summary>
     public static DataGridViewCell? BearbeiteteZelle(DataGridView g) =>
         Laufend.TryGetValue(g, out var b) && g.IsCurrentCellInEditMode && b.Zelle is { DataGridView: not null } z && z == g.CurrentCell ? z : null;
@@ -148,7 +185,11 @@ public static class SuchKombi
             ListenSuche.Einrichten(cb, st is null && symbol is null ? null : text => MitSymbol(st?.Invoke(zelle, text), text, symbol));
             // Suchsymbol nur, wo das Fenster es ausdrücklich verlangt (Absenzen, Veranstaltungen, Sondereinsätze); die übrigen bleiben ohne Lupe
             if (b.Suchsymbol && (!b.LupeNurMitPlatz || PlatzFuerLupe(cb))) Lupe.Anbringen(cb);
-            if (Pfeile.Add(cb)) cb.KeyDown += (_, k) => ZeileWechseln(cb, k);
+            if (Pfeile.Add(cb))
+            {
+                cb.KeyDown += (_, k) => ZeileWechseln(cb, k);
+                cb.DropDownClosed += (_, _) => KlickWeitergeben(cb);
+            }
             // die Liste zeigt genau den Wert dieser Zelle (nie einen Rest der vorher bearbeiteten Zeile)
             if (cb.Text != b.Ausgang || (cb.SelectedIndex >= 0 && cb.GetItemText(cb.SelectedItem) != b.Ausgang))
             {
