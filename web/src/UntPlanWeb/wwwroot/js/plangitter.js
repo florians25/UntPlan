@@ -281,7 +281,8 @@ function formatInhalt(k, typ, kompakt, format, namen) {
       case 'klasse': return (k.klassen || []).length ? klassenWerte({ ...k, klassen: benannt('klasse', k.klassen, x.name) }, entfall) : '';
       case 'lehrer': return werteListe(benannt('lehrer', (k.lehrer || []).filter(w => !PLATZHALTER.includes(w.k || '')), x.name), entfall, true);
       case 'raum': return istOnline(k, typ) ? '' : werteListe(benannt('raum', k.raeume, x.name), entfall);
-      case 'fach': return k.fach ? e(lang('fach', { k: k.fach }, x.name)) : e((k.status === 'klausur' && k.pruefung) || k.text || k.art || '');
+      // ohne Fach: Prüfung bzw. Text; die Vertretungsart nur als Ersatz, nie „Sondereinsatz“ (dann bleibt die Zeile leer)
+      case 'fach': return k.fach ? e(lang('fach', { k: k.fach }, x.name)) : e((k.status === 'klausur' && k.pruefung) || k.text || (/^sondereins/i.test(k.art || '') ? '' : k.art || ''));
       case 'notiz': return k.notizSchueler ? e(k.notizSchueler) : '';
       default: return '';
     }
@@ -303,6 +304,8 @@ export function karteInhalt(k, typ, kompakt = false, format = null, namen = null
   // gekürzte Fachzeile: Hover mit dem vollständigen Fachnamen
   const fachVoll = k.fachName && k.fachName !== k.fach ? k.fachName : '';
   const ohneFach = !k.fach;
+  // Vertretungsart als Ersatz für ein fehlendes Fach – nie „Sondereinsatz“: ohne Fach bleibt die Zeile dann einfach weg
+  const artErsatz = /^sondereins/i.test(k.art || '') ? '' : (k.art || '');
   let oben, rest, titel = '';
   if (k.status === 'gesperrt') {
     // Raumsperre (Administration): graue Fläche, mittig „Gesperrt“ (bzw. der Text der Sperre)
@@ -326,14 +329,16 @@ export function karteInhalt(k, typ, kompakt = false, format = null, namen = null
   } else if (ohneFach && typ === 'klasse' && istZusatz(k) && (k.lehrer || []).some(w => (w.k || w.alt) && !PLATZHALTER.includes(w.k || ''))) {
     // Zusatzstunde ohne Fach (z. B. Sondereinsatz „Tageslernsituation …“) im Klassenplan wie eine Stunde (Vorlage): Lehrkraft fett oben
     // (schlicht), an Stelle des Fachs die Bezeichnung (gekürzt mit „…“, voll im Hover und im Info-Symbol), dann der Raum („+B003“)
-    titel = e(k.text || k.art || '—');
+    titel = e(k.text || artErsatz);
     oben = werteListe(k.lehrer.filter(w => (w.k || w.alt) && !PLATZHALTER.includes(w.k || '')), entfall, true);
     rest = [titel, raum, klassenReihe(k, k.klassen.length > 1 || abwesend(k).size)];
   } else if (ohneFach) {
     // Veranstaltung, Klausur, Buchung: Bezeichnung (Prüfung: ihr Name ohne freie Angaben – in jedem Plan gleich), dann Klassen,
     // Lehrkräfte (gekürzt) und Raum
-    oben = e((k.status === 'klausur' && k.pruefung) || k.text || k.art || '—');
+    oben = e((k.status === 'klausur' && k.pruefung) || k.text || artErsatz);
     rest = [werteListe(k.klassen, entfall), typ !== 'lehrer' || k.lehrer.length > 1 ? werteListe(k.lehrer, entfall, true) : '', raum];
+    // ohne Bezeichnung (z. B. Sondereinsatz ohne Fach): die nächste Zeile rückt nach oben
+    if (!oben) { const i = rest.findIndex(x => x); oben = i >= 0 ? rest.splice(i, 1)[0] : '—'; }
   } else if (typ === 'klasse') {
     const lehrer = werteListe(k.lehrer, entfall, true);
     oben = lehrer || fach;
