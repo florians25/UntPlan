@@ -197,6 +197,9 @@ public class AufsichtZusatzTests
               soll(html, 'ZBesp');
               soll(html, 'class="lbl"', false);
             }
+            // Sondereinsatz ohne Fach: die Fachzeile bleibt leer (nie „Sondereinsatz“ auf der Karte)
+            const sonder = { status: 'geaendert', zusaetzlich: true, fach: '', fachName: '', klassen: [{ k: '5a' }], lehrer: [plus('WEB')], raeume: [{ k: 'R101' }], marker: [], art: 'Sondereinsatz', text: '' };
+            for (const typ of ['klasse', 'lehrer', 'raum']) soll(pg.karteInhalt(sonder, typ, false), 'Sondereins', false);
             const a = (status, lehrer, alt, grund) => ({ datum: '2026-10-12', nachStunde: 2, beginn: '09:30', ende: '09:50', gang: 'Hof', gangName: 'Hof', status, lehrer, alt, grund });
             const liste = pg.tagesListe([], [a('vertreten', 'AD', 'KE'), a('vertretung', 'AD', 'KE'), a('entfall', 'KE', null, 'Abwesenheit')], 'lehrer');
             // Vertretung: normales Label hinter dem Ort, Hover „KE → AD“ – nichts durchgestrichen
