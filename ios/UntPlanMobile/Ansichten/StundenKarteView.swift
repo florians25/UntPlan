@@ -113,7 +113,7 @@ struct KachelView: View {
                 zeichen(a)
                     .scaleEffect(faktor, anchor: .bottomTrailing)
                     .padding(.trailing, Self.zeichenRand)
-                    .padding(.bottom, Self.zeichenRand)
+                    .padding(.bottom, zeichenUnten)
                     .allowsHitTesting(false)
             }
         }
@@ -210,12 +210,13 @@ struct KachelView: View {
         let sichtbar = sichtbareZeilen
         // Zeichen unten rechts (4 pt vom Rand): Zeilen auf ihrer Höhe lassen rechts Platz, damit nichts verdeckt wird
         let breiteZeichen = zeichenBreite
-        let zeichenOben = hoehe - Self.zeichenRand - zeichenHoehe
+        let zeichenOben = hoehe - zeichenUnten - zeichenHoehe
+        let zeichenUnterkante = hoehe - zeichenUnten
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(sichtbar.enumerated()), id: \.offset) { eintrag in
                 let oben = Self.textOben + CGFloat(eintrag.offset) * zeilenHoehe
                 let unten = oben + zeilenHoehe
-                let freiUnten: CGFloat = breiteZeichen > 0 && unten > zeichenOben + 1 ? breiteZeichen + Self.zeichenRand - 1 : 0
+                let freiUnten: CGFloat = breiteZeichen > 0 && unten > zeichenOben + 1 && oben < zeichenUnterkante - 1 ? breiteZeichen + Self.zeichenRand - 1 : 0
                 let frei = freiUnten
                 // Erste Zeile (oberer Wert) Semibold, alle weiteren Regular
                 KachelzeileView(zeile: eintrag.element, aussehen: a, schrift: schrift, oben: eintrag.offset == 0,
@@ -266,11 +267,11 @@ struct KachelView: View {
         let platz = max(1, Int((breite - (Self.balkenRand + Self.balkenBreite + 2) - Self.zeichenRand + 2) / (Self.zeichenGroesse + 2)))
         var gewaehlt = Array(vorrang.prefix(platz))
         // Das Label „Online“ in einer Zeile auf Höhe der Zeichen steht immer ausgeschrieben: reicht die Breite daneben nicht,
-        // fallen Zeichen weg (zuerst Hausaufgabe, dann Online-Zeichen, zuletzt Info)
-        if let bedarf = onlineBedarfUnten {
+        // rücken die Zeichen eine Zeile höher (neben die kürzere Zeile darüber, z. B. das Fach); geht auch das nicht, fallen
+        // Zeichen weg (zuerst Hausaufgabe, dann Online-Zeichen, zuletzt Info)
+        if let o = onlineZeileUnten, !zeichenHoeher(gewaehlt) {
             while !gewaehlt.isEmpty {
-                let b = gewaehlt.map(\.groesse).reduce(0, +) + CGFloat(gewaehlt.count - 1) * 2
-                if breite - Self.textLinks - 3 - (b + Self.zeichenRand - 1) >= bedarf { break }
+                if breite - Self.textLinks - 3 - (Self.breite(gewaehlt) + Self.zeichenRand - 1) >= o.bedarf { break }
                 gewaehlt.removeLast()
             }
         }
@@ -282,9 +283,43 @@ struct KachelView: View {
         return reihenfolge.compactMap { passt in gewaehlt.first(where: passt) }
     }
 
-    /// Breite, die eine Zeile mit dem Label „Online“ auf Höhe der Zeichen unten rechts mindestens braucht (nil = keine solche
-    /// Zeile). Steht „Online“ nicht vorn, kürzen die Teile davor bis auf „…“ und den Trenner.
-    private var onlineBedarfUnten: CGFloat? {
+    /// Breite einer Reihe von Zeichen unten rechts (je 2 pt Abstand).
+    private static func breite(_ liste: [Eckzeichen]) -> CGFloat {
+        liste.isEmpty ? 0 : liste.map(\.groesse).reduce(0, +) + CGFloat(liste.count - 1) * 2
+    }
+
+    /// Rücken die Zeichen eine Zeile höher? Ja, wenn neben „Online“ (Zeile auf Höhe der Zeichen) kein Platz für sie ist, die Zeile
+    /// darüber aber samt Zeichen in die Karte passt.
+    private func zeichenHoeher(_ liste: [Eckzeichen]) -> Bool {
+        guard let o = onlineZeileUnten, o.index > 0, !liste.isEmpty else { return false }
+        let frei = breite - Self.textLinks - 3 - (Self.breite(liste) + Self.zeichenRand - 1)
+        guard frei < o.bedarf else { return false }
+        return frei >= zeilenTextBreite(o.index - 1)
+    }
+
+    /// Abstand der Zeichen vom unteren Kartenrand: sonst 4 pt; eine Zeile höher mittig neben der Zeile über „Online“.
+    private var zeichenUnten: CGFloat {
+        guard !gekuerzt, let o = onlineZeileUnten else { return Self.zeichenRand }
+        let liste = eckzeichen
+        guard zeichenHoeher(liste) else { return Self.zeichenRand }
+        let h = liste.map(\.groesse).max() ?? Self.zeichenGroesse
+        return max(Self.zeichenRand, hoehe - (Self.textOben + CGFloat(o.index) * zeilenHoehe) + (zeilenHoehe - h) / 2)
+    }
+
+    /// Ungefähre Breite einer sichtbaren Zeile (Texte, Trenner, Innenabstand der Labels).
+    private func zeilenTextBreite(_ i: Int) -> CGFloat {
+        let zeilen = sichtbareZeilen
+        guard zeilen.indices.contains(i) else { return .infinity }
+        let schriftart = UIFont.systemFont(ofSize: schrift, weight: i == 0 ? .semibold : .regular)
+        func weite(_ t: String) -> CGFloat { ceil((t as NSString).size(withAttributes: [.font: schriftart]).width) }
+        return zeilen[i].teile.reduce(0) { summe, t in
+            summe + weite(t.text) + weite(t.trenner) + (t.stil == .plakette || t.stil == .offen ? Plakettenwert.innen + Plakettenwert.innenRechts + 1 : 0)
+        }
+    }
+
+    /// Zeile mit dem Label „Online“ auf Höhe der Zeichen unten rechts und die Breite, die sie mindestens braucht (nil = keine
+    /// solche Zeile). Steht „Online“ nicht vorn, kürzen die Teile davor bis auf „…“ und den Trenner.
+    private var onlineZeileUnten: (index: Int, bedarf: CGFloat)? {
         let zeichenOben = hoehe - Self.zeichenRand - Self.onlineGroesse
         for (i, z) in sichtbareZeilen.enumerated() {
             let unten = Self.textOben + CGFloat(i + 1) * zeilenHoehe
@@ -294,7 +329,7 @@ struct KachelView: View {
             func weite(_ t: String) -> CGFloat { ceil((t as NSString).size(withAttributes: [.font: schriftart]).width) }
             var bedarf = weite("Online") + Plakettenwert.innen + Plakettenwert.innenRechts
             bedarf += pos == 0 ? -Plakettenwert.vorsprung : weite("…, ") * CGFloat(pos)
-            return bedarf
+            return (i, bedarf)
         }
         return nil
     }
