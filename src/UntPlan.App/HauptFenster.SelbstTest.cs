@@ -3004,7 +3004,9 @@ public sealed partial class HauptFenster
         {
             // UP-03: Kalendertag wie im Vorbild (Normaler Schultag / Feiertag / Unterrichtsfrei [Grund] / Nur diese Stunden …, Notiz)
             var dd = AppZustand.D;
+            // eine Woche ohne Ferien bzw. Feiertage (sonst zeigt der Plan dort die Ferien statt der eingetragenen Kalendertage)
             var montag = Kalender.Montag(tag);
+            for (var w = 0; w < 20 && Enumerable.Range(0, 5).Any(i => !Kalender.IstUnterrichtstag(dd, montag.AddDays(i)) && montag.AddDays(i) != tag); w++) montag = montag.AddDays(7);
             var tage = Enumerable.Range(0, 5).Select(i => montag.AddDays(i)).Where(t => t != tag).ToList();
             var grund = dd.Abwesenheitsgruende.FirstOrDefault();
             AppZustand.Doc.Aendern("Unterrichtsfrei (Selbsttest)", AenderungsArt.Vertretung, x =>
