@@ -347,7 +347,7 @@ public class KartenVerlegungFachTests
         Assert.Contains("data-hover-art=\"grau\">…</span>", js);
         // Details: keine Fachänderung (jeder Block nennt nur sein eigenes Fach)
         var details = File.ReadAllText(Path.Combine(dir.FullName, "src", "UntPlanWeb", "wwwroot", "js", "stundendetails.js"));
-        Assert.Contains("const fachTeil = k.status === 'veranstaltung' ? e(k.fach || '') : e(k.fach || k.text || k.art || 'Stunde');", details);
+        Assert.Contains("const fachTeil = k.status === 'veranstaltung' ? e(k.fach || '') : e(k.fach || k.text || (sonder ? '' : k.art || 'Stunde'));", details);
         Assert.DoesNotContain("e(k.fachAlt)", details);
     }
 }

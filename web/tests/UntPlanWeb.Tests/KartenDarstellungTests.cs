@@ -170,6 +170,18 @@ public class KartenDarstellungTests
         Assert.Contains(".sd-plus-sym { width: 16px; height: 16px; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }", css);
     }
 
+    [Fact]
+    public void Stundendetails_Veranstaltungspille_ohne_Sondereinsatz_und_ohne_Platzhalter()
+    {
+        var sd = Datei("js", "stundendetails.js");
+        Assert.Contains("e(k.fach || k.text || (sonder ? '' : k.art || 'Stunde'))", sd);
+        Assert.Contains("'<span class=\"sd-statuspille sd-veranstaltungpille\">Veranstaltung</span>'", sd);
+        Assert.Contains("k.status === 'veranstaltung' ? Infinity : 6", sd);
+        Assert.Contains("w.k !== '---' ? [w] : w.alt ? [{ ...w, k: '' }] : []", sd);
+        var css = Datei("css", "karten.css");
+        Assert.Contains(".sd-statuspille.sd-veranstaltungpille { background: #3c4650; color: #fff; font-weight: 500; text-transform: uppercase;", css);
+    }
+
     // ------------------------------------------------------------------ macOS-Korrekturen nur mit html.is-mac
 
     [Fact]

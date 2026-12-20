@@ -196,6 +196,7 @@ html:root.is-win .aufsicht .auf-text { font-weight: 500; }
    Knöpfe „Lehrstoff eingeben“ / „Abwesenheiten kontrollieren“ unten rechts einen Tick kleiner. */
 .sd-titel h2 .sd-statuspille { margin-left: .75rem; padding: 0 10px; font-size: 13px; font-weight: 500; line-height: 22px; vertical-align: middle; border-radius: 999px; }
 .sd-titel h2 .sd-statuspille:not(.sd-einzelpille), .sd-kopf.grau .sd-titel h2 .sd-statuspille:not(.sd-einzelpille) { background: #6b7680; color: #fff; }
+.sd-titel h2 .sd-statuspille.sd-veranstaltungpille { background: #3c4650; color: #fff; font-weight: 500; text-transform: uppercase; letter-spacing: .02em; }
 .sd-fuss.sd-status .sd-orange { height: 46px; min-height: 46px; padding: 0 18px; font-size: .875rem; }
 /* Lehrstoff-Dialog: Lehrstoff aus Vorwochen mit „Übernehmen“ (ersetzt) und „Anhängen“ */
 .ad-liste.ad-vorwochen td { padding: 3px 6px; vertical-align: middle; }

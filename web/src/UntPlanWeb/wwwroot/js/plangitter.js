@@ -105,6 +105,7 @@ function liste(html, pillen) {
 const werteListe = (l, entfall = false, lehrkraft = false) => liste((l || []).map(w => wertHtml(w, entfall, lehrkraft)), (l || []).map(w => wertPille(w, entfall)));
 
 function titelText(k) {
+  k = ohneLehrkraftPlatzhalter(k);
   const w = l => (l || []).map(x => x.alt && x.k ? `${x.k} (statt ${x.alt})` : x.k || (x.alt ? `${x.alt} fehlt` : '???')).join(', ');
   // abwesende Klasse (Stunde läuft für die übrigen weiter): „INF13 fehlt“
   const weg = abwesend(k);
@@ -263,6 +264,12 @@ const zeilenText = x => x && typeof x === 'object' ? x.inline : x;
 /** Platzhalter statt einer Lehrkraft (zusätzlicher Unterricht ohne Lehrkraft, offene Vertretung). */
 const PLATZHALTER = ['---', '???', '+', '+++'];
 
+/** Fehlende Lehrkraft („---“) wird vorerst nicht angezeigt; eine ersetzte Lehrkraft bleibt durchgestrichen stehen. */
+export function ohneLehrkraftPlatzhalter(k) {
+  if (!(k?.lehrer || []).some(w => w.k === '---')) return k;
+  return { ...k, lehrer: k.lehrer.flatMap(w => w.k !== '---' ? [w] : w.alt ? [{ ...w, k: '' }] : []) };
+}
+
 /**
  * Stundenkärtchen nach Stundenplanformat (Administration → Stundenplaneinstellungen): die Elemente in der Reihenfolge des Formats
  * (1. Element fett oben), je mit Kurzname, Langname bzw. „Langname (Kurzname)“; Labels (geändert, entfallen) wie in der Standarddarstellung.
@@ -295,6 +302,7 @@ function formatInhalt(k, typ, kompakt, format, namen) {
 }
 
 export function karteInhalt(k, typ, kompakt = false, format = null, namen = null) {
+  k = ohneLehrkraftPlatzhalter(k);
   if (format?.elemente?.length && !k.ereignis) return formatInhalt(k, typ, kompakt, format, namen);
   const entfall = istEntfall(k, typ);
   // online: kein Raumlabel (auch kein künstliches) – nur das Symbol unten auf der Karte
