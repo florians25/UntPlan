@@ -257,6 +257,17 @@ public static partial class Ui
         d.FontChanged += (_, _) => { if (d.IsHandleCreated) d.BeginInvoke(Setzen); };
     }
 
+    /// <summary>
+    /// Bearbeitung der aktuellen Zelle wie nach einem Klick beginnen: Textzellen mit markiertem Inhalt, Auswahlzellen mit offener
+    /// Liste (dort kann sofort gesucht werden). Schreibgeschützte Zellen, Kontrollkästchen und Knöpfe bleiben unberührt.
+    /// </summary>
+    internal static void KlickBearbeiten(DataGridView g, DataGridViewCell zelle)
+    {
+        if (g.ReadOnly || zelle.ReadOnly || zelle is DataGridViewCheckBoxCell || zelle is DataGridViewButtonCell || g.CurrentCell != zelle) return;
+        if (!g.IsCurrentCellInEditMode && !g.BeginEdit(zelle is not DataGridViewComboBoxCell)) return;
+        if (zelle is DataGridViewComboBoxCell && g.EditingControl is ComboBox cb && !cb.DroppedDown) cb.DroppedDown = true;
+    }
+
     public static void RasterGestalten(DataGridView g, bool editierbar = true)
     {
         RasterFarben(g);
@@ -308,17 +319,26 @@ public static partial class Ui
         g.CellClick += (_, e) =>
         {
             if (g.ReadOnly || e.RowIndex < 0 || e.ColumnIndex < 0 || Control.ModifierKeys != Keys.None || g.IsCurrentCellInEditMode) return;
-            // erst nach Abschluss des Zellwechsels bearbeiten (kein Wiedereintritt in den Zellwechsel der Tabelle)
-            var (zeile, spalte) = (e.RowIndex, e.ColumnIndex);
+            // erst nach Abschluss des Zellwechsels bearbeiten (kein Wiedereintritt in den Zellwechsel der Tabelle). Die Zeile wird als
+            // Objekt gemerkt: hat das Speichern der vorher bearbeiteten Zelle die Liste umsortiert bzw. auf eine neue Zeile gesprungen,
+            // gilt der Klick trotzdem der angeklickten Zelle (sonst musste man ein zweites Mal klicken)
+            var zeile = g.Rows[e.RowIndex];
+            var spalte = e.ColumnIndex;
             g.BeginInvoke(() =>
             {
-                if (g.IsDisposed || g.IsCurrentCellInEditMode || g.CurrentCell is not { } zelle || zelle.RowIndex != zeile || zelle.ColumnIndex != spalte) return;
-                if (zelle.ReadOnly || zelle is DataGridViewCheckBoxCell || zelle is DataGridViewButtonCell) return;
-                if (g.SelectedCells.Count > 1 && g.SelectionMode != DataGridViewSelectionMode.FullRowSelect) return;
+                if (g.IsDisposed || g.IsCurrentCellInEditMode || zeile.DataGridView != g || zeile.Index < 0 || !zeile.Visible || spalte >= g.ColumnCount) return;
+                var zelle = zeile.Cells[spalte];
                 try
                 {
-                    g.BeginEdit(zelle is not DataGridViewComboBoxCell);
-                    if (zelle is DataGridViewComboBoxCell && g.EditingControl is ComboBox cb) cb.DroppedDown = true;
+                    if (g.CurrentCell != zelle)
+                    {
+                        g.CurrentCell = zelle;
+                        if (g.CurrentCell != zelle) return;
+                        g.ClearSelection();
+                        zelle.Selected = true;
+                    }
+                    if (g.SelectedCells.Count > 1 && g.SelectionMode != DataGridViewSelectionMode.FullRowSelect) return;
+                    KlickBearbeiten(g, zelle);
                 }
                 catch (InvalidOperationException) { }
             });
