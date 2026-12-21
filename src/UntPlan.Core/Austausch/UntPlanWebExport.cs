@@ -286,6 +286,8 @@ public static class UntPlanWebExport
                     Art = "veranstaltung", Titel = v.Text, Von = D(v.Von), Bis = D(v.Bis), StundeVon = v.StundeVon, StundeBis = Math.Min(v.StundeBis, d.Zeitraster.StundenProTag),
                     Klassen = Kl(v.KlassenIds), Lehrer = v.LehrerIds.Select(ix.KLehrer).ToList(), Raeume = v.RaumIds.Select(ix.KRaum).ToList(),
                     Id = v.Id, AlleKlassen = VeranstaltungsLogik.AlleKlassen(d, v), AlleLehrer = VeranstaltungsLogik.AlleLehrer(d, v),
+                    Entfernt = v.Ersatz.Where(e => e.Datum >= von && e.Datum <= bis && v.LehrerIds.Contains(e.LehrerId))
+                        .Select(e => new WebTerminEntfernt(D(e.Datum), ix.KLehrer(e.LehrerId))).ToList(),
                 })
                 .Concat(d.Klausuren.Where(k => k.Aktiv && k.Datum >= von && k.Datum <= bis).Select(k => new WebTermin
                 {
