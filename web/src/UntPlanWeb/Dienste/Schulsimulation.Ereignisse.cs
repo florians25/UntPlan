@@ -325,6 +325,9 @@ public sealed partial class Schulsimulation
     {
         if (w.Krank(l, d, von)) throw new InvalidOperationException("Die Lehrkraft ist abwesend.");
         var karte = KarteJetzt(s, d, l, u, von);
+        // nur in einer Stunde, die die Lehrkraft selbst hält: nicht, wenn sie vertreten wird (z. B. Sondereinsatz) bzw. die Stunde entfällt
+        if (karte.Status is "entfall" or "abwesend" || !karte.Lehrer.Any(w => Ci.Equals(w.K, l)))
+            throw new InvalidOperationException("Die Lehrkraft hält die Stunde nicht selbst.");
         var bisher = karte.Raeume.Select(r => r.K).Where(r => r.Length > 0 && r != "???").ToList();
         if (bisher.Count == 0) throw new InvalidOperationException("Die Stunde hat keinen Raum.");
         // ausgeschlossene Räume (Einstellung) bucht die Simulation nie
