@@ -394,6 +394,16 @@ public sealed class Plandienst
     /// für den ganzen Unterricht in dieser Stunde – Räume laut Plan, die darin nicht mehr vorkommen, werden frei (z. B. andere Lehrkraft
     /// bucht für ihre Stunde einen anderen Raum: der ursprüngliche Raum steht wieder zur Buchung bereit). Liefert Plan und Vormerkungen.
     /// </summary>
+    /// <summary>
+    /// Nennt das Paket die aus Veranstaltungen entfernten Lehrkräfte (<see cref="WebTermin.Entfernt"/>)? Dann entscheidet allein UntPlan über die
+    /// Teilnahme; ältere Pakete: abwesende Lehrkräfte nehmen nicht teil.
+    /// </summary>
+    /// <summary>Wurde die Lehrkraft am Tag aus der Veranstaltung entfernt? null = das Paket nennt die entfernten Lehrkräfte nicht (ältere Pakete).</summary>
+    internal static bool? AusVeranstaltungEntfernt(WebTermin t, DateOnly d, string lehrer) =>
+        t.Entfernt is { } e ? e.Any(x => x.Datum == Iso(d) && Ci.Equals(x.Lehrer, lehrer)) : null;
+
+    internal static bool MitEntferntenLehrkraeften(Stand s) => s.Paket.Termine.Any(t => t.Art == "veranstaltung" && t.Entfernt != null);
+
     public static List<Rohstunde> MitRaumaenderungen(IEnumerable<Rohstunde> plan, IEnumerable<Rohstunde> vorgemerkt)
     {
         var vm = vorgemerkt.ToList();
@@ -601,11 +611,13 @@ public sealed class Plandienst
         roh = RaumaenderungAufKopplung(s, d, roh, out var raumVertretung);
         // Prüfung in einer Kopplung: gilt für die ganze Kopplung (alle Klassen der gekoppelten Zeilen zur selben Zeit)
         roh = PruefungAufKopplung(s, roh);
-        // Veranstaltung: abwesende (kranke) Lehrkräfte nehmen nicht teil – sie verschwinden aus der Veranstaltung (in allen Plänen) und die
-        // Veranstaltung aus ihrem eigenen Plan (siehe betrifft)
+        // Veranstaltung: Wer teilnimmt, entscheidet UntPlan (eine abwesende Lehrkraft bleibt, bis sie beim Erfassen der Absenz ausdrücklich
+        // entfernt wird). Nur ältere Pakete ohne diese Angabe: abwesende (kranke) Lehrkräfte nehmen nicht teil – sie verschwinden aus der
+        // Veranstaltung (in allen Plänen) und die Veranstaltung aus ihrem eigenen Plan (siehe betrifft)
         bool IstVeranstaltung(Rohstunde x) => IstVeranstaltungsStunde(s, x);
         bool Abwesend(string l, int stunde) => LehrerAbwesend(s, d, l, stunde);
-        roh = roh.Select(x => IstVeranstaltung(x) && x.Lehrer.Any(l => Abwesend(l, x.Stunde)) ? x with { Lehrer = x.Lehrer.Where(l => !Abwesend(l, x.Stunde)).ToList() } : x).ToList();
+        if (!MitEntferntenLehrkraeften(s))
+            roh = roh.Select(x => IstVeranstaltung(x) && x.Lehrer.Any(l => Abwesend(l, x.Stunde)) ? x with { Lehrer = x.Lehrer.Where(l => !Abwesend(l, x.Stunde)).ToList() } : x).ToList();
         // Kopplung mit gleichem Fach und gleichem Raum: im Lehrerplan auch die Zeilen der Kolleg*innen (eine gemeinsame Karte)
         static bool GleicherRaum(Rohstunde a, Rohstunde b) => a.Raeume.Count == b.Raeume.Count && a.Raeume.All(x => Enthaelt(b.Raeume, x));
         // Zusatzstunde ohne Unterricht (z. B. Konferenz, Besprechung, Sondereinsatz mehrerer Lehrkräfte – UntPlan legt je Lehrkraft eine
@@ -1861,10 +1873,10 @@ public sealed class Plandienst
         var raeume = k.Raeume.Concat(t.Raeume.Where(r => !k.Raeume.Any(w => Ci.Equals(w.K, r))).Select(r => new Wert(r))).ToList();
         var klassen = k.Klassen.Count > 0 ? k.Klassen : t.Klassen.Select(x => new Wert(x)).ToList();
         // alle teilnehmenden Lehrkräfte der Veranstaltung (nicht nur die des angezeigten Plans)
-        // (ohne abwesende Lehrkräfte – sie nehmen nicht teil)
+        // (ohne Lehrkräfte, die an diesem Tag aus der Veranstaltung entfernt wurden; ältere Pakete: ohne abwesende Lehrkräfte)
         // Steht eine Teilnehmerin nur als Vertretung (Label) auf der Karte, kommt sie zusätzlich schlicht dazu: SN nimmt regulär teil UND
         // vertritt SZ → „SN, [SN]“ (schlicht vor dem Label)
-        var lehrer = LehrerEinmal(k.Lehrer.Concat(t.Lehrer.Where(l => !abwesend(l) && !k.Lehrer.Any(w => Ci.Equals(w.K, l) && string.IsNullOrEmpty(w.Alt)))
+        var lehrer = LehrerEinmal(k.Lehrer.Concat(t.Lehrer.Where(l => !(AusVeranstaltungEntfernt(t, d, l) ?? abwesend(l)) && !k.Lehrer.Any(w => Ci.Equals(w.K, l) && string.IsNullOrEmpty(w.Alt)))
             .Select(l => new Wert(l))));
         return k with { Raeume = raeume, Klassen = klassen, Lehrer = lehrer };
     }
@@ -2555,9 +2567,13 @@ public sealed class Plandienst
             var von = DateOnly.Parse(t.Von) == d ? Math.Max(1, t.StundeVon) : 1;
             var bis = DateOnly.Parse(t.Bis) == d && t.StundeBis > 0 ? Math.Min(t.StundeBis, letzte) : letzte;
             if (bis < von) bis = von;
-            // Lehrkräfte, die während der ganzen Veranstaltung (an diesem Tag) abwesend sind, nehmen nicht teil: nicht in der Liste und im
-            // eigenen Plan keine Veranstaltung (ausgenommen schulweite Veranstaltungen ohne Teilnehmerliste)
-            var lehrer = t.Lehrer.Where(l => !LehrerAbwesend(s, d, l, von, bis)).ToList();
+            // Lehrkräfte, die an diesem Tag aus der Veranstaltung entfernt wurden (UntPlan; ältere Pakete: während der ganzen Veranstaltung
+            // abwesend), nehmen nicht teil: nicht in der Liste und im eigenen Plan keine Veranstaltung (ausgenommen schulweite Veranstaltungen
+            // ohne Teilnehmerliste)
+            var iso = Iso(d);
+            var lehrer = t.Entfernt is { } entfernt
+                ? t.Lehrer.Where(l => !entfernt.Any(x => x.Datum == iso && Ci.Equals(x.Lehrer, l))).ToList()
+                : t.Lehrer.Where(l => !LehrerAbwesend(s, d, l, von, bis)).ToList();
             if (typ == Elementtyp.Lehrer && !schulweit && Enthaelt(t.Lehrer, kurz) && !Enthaelt(lehrer, kurz)) continue;
             res.Add(new Ereignis(t.Titel, t.Art, von, bis, von <= 1 && bis >= letzte, t.Klassen, lehrer, t.Raeume));
         }

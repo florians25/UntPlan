@@ -18,7 +18,7 @@ public class StandardtextVeranstaltungTests
     }
 
     [Fact]
-    public void AbwesendeLehrkraftFaelltAusDerVeranstaltungUndKehrtOhneAbsenzZurueck()
+    public void AbwesendeLehrkraftBleibtInDerVeranstaltungBisSieEntferntWird()
     {
         var d = Testdaten.Verplant();
         var tag = Testdaten.Unterrichtstag(d);
@@ -27,18 +27,21 @@ public class StandardtextVeranstaltungTests
         d.Veranstaltungen.Add(va);
         Vertretungen.Aktualisieren(d, tag);
         bool Zeile(int l, int s) => d.Vertretungen.Any(x => x.Datum == tag && x.Stunde == s && x.Art == VertretungsArt.Veranstaltung && x.VeranstaltungId == va.Id && x.VertreterId == l);
+        bool Offen(int fuer, int s) => d.Vertretungen.Any(x => x.Datum == tag && x.Stunde == s && x.Art == VertretungsArt.Veranstaltung && x.VeranstaltungId == va.Id
+            && x.ErsatzFuerLehrerId == fuer && x.VertreterId is null);
         Assert.True(Zeile(lehrer[0], 2));
-        // erste Lehrkraft in der 2. Stunde krank: ihre Zeile entfällt nur in dieser Stunde, die andere bleibt
+        // erste Lehrkraft in der 2. Stunde krank, Frage „aus der Veranstaltung entfernen?“ mit Nein beantwortet: sie bleibt in der Veranstaltung
         var absenz = new Abwesenheit { Id = d.NeueId(), Art = AbwesenheitsArt.Lehrer, ElementId = lehrer[0], Von = tag, Bis = tag, StundeVon = 2, StundeBis = 2 };
         d.Abwesenheiten.Add(absenz);
         Vertretungen.Aktualisieren(d, tag);
-        Assert.False(Zeile(lehrer[0], 2));
         Assert.True(Zeile(lehrer[0], 1));
+        Assert.True(Zeile(lehrer[0], 2));
         Assert.True(Zeile(lehrer[0], 3));
         Assert.True(Zeile(lehrer[1], 2));
-        // Absenz entfernt: beim nächsten Abgleich wieder dabei
-        d.Abwesenheiten.Remove(absenz);
-        Vertretungen.Aktualisieren(d, tag);
-        Assert.True(Zeile(lehrer[0], 2));
+        // mit Ja: an diesem Tag entfernt, ihr Platz bleibt offen („?“), die andere Lehrkraft bleibt
+        VeranstaltungsLogik.LehrerEntfernen(d, va.Id, lehrer[0], new[] { tag }, absenz.Id);
+        Assert.False(Zeile(lehrer[0], 2));
+        Assert.True(Offen(lehrer[0], 2));
+        Assert.True(Zeile(lehrer[1], 2));
     }
 }

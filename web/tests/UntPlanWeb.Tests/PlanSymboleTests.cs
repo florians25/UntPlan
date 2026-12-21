@@ -414,15 +414,19 @@ public class PlanSymboleTests
 
     // ------------------------------------------------------------------ Veranstaltung und abwesende Lehrkraft
 
-    private static (Schuldatei D, Lehrer Krank, Lehrer Gesund, Klasse Klasse, int Von, int Bis) VeranstaltungMitKranker(int? krankVon = null, int? krankBis = null)
+    /// <param name="entfernen">Antwort auf die Frage beim Erfassen der Absenz, ob die Lehrkraft aus der Veranstaltung entfernt wird.</param>
+    private static (Schuldatei D, Lehrer Krank, Lehrer Gesund, Klasse Klasse, int Von, int Bis) VeranstaltungMitKranker(int? krankVon = null, int? krankBis = null,
+        bool entfernen = true)
     {
         var d = Schule();
         var tp = Tagesplan.Berechnen(d, Do);
         var lehrer = d.Lehrer.Where(l => !l.Ignorieren && !tp.Stunde(3).Concat(tp.Stunde(4)).Any(e => e.Findetstatt && e.LehrerIds.Contains(l.Id))).Take(2).ToList();
         var klasse = d.Klassen.First(k => !k.Ignorieren);
         d.Veranstaltungen.Add(new Veranstaltung { Id = d.NeueId(), Von = Do, Bis = Do, StundeVon = 3, StundeBis = 4, KlassenIds = { klasse.Id }, LehrerIds = lehrer.Select(l => l.Id).ToList(), Text = "Museumsbesuch" });
-        d.Abwesenheiten.Add(new Abwesenheit { Id = d.NeueId(), Art = AbwesenheitsArt.Lehrer, ElementId = lehrer[0].Id, Von = Do, Bis = Do, StundeVon = krankVon ?? 1, StundeBis = krankBis ?? 99 });
+        var absenz = new Abwesenheit { Id = d.NeueId(), Art = AbwesenheitsArt.Lehrer, ElementId = lehrer[0].Id, Von = Do, Bis = Do, StundeVon = krankVon ?? 1, StundeBis = krankBis ?? 99 };
+        d.Abwesenheiten.Add(absenz);
         Vertretungen.Aktualisieren(d, Do);
+        if (entfernen) VeranstaltungsLogik.LehrerEntfernen(d, d.Veranstaltungen.Last().Id, lehrer[0].Id, new[] { Do }, absenz.Id);
         return (d, lehrer[0], lehrer[1], klasse, 3, 4);
     }
 
@@ -455,19 +459,26 @@ public class PlanSymboleTests
     }
 
     [Fact]
-    public void Veranstaltung_nur_in_den_Stunden_der_Abwesenheit_ohne_die_Lehrkraft()
+    public void Kranke_Lehrkraft_bleibt_in_der_Veranstaltung_wenn_sie_nicht_entfernt_wird()
     {
-        var (d, krank, gesund, klasse, von, bis) = VeranstaltungMitKranker(1, 3);
-        var k = new DatenIndex(d).KLehrer(krank.Id);
+        // Frage beim Erfassen der Absenz mit „Nein“ beantwortet: die Lehrkraft bleibt in der Veranstaltung (in allen Plänen)
+        var (d, krank, gesund, klasse, von, bis) = VeranstaltungMitKranker(1, 3, entfernen: false);
+        var ix = new DatenIndex(d);
+        var (k, kl) = (ix.KLehrer(krank.Id), ix.K(ElementTyp.Klasse, klasse.Id));
         var s = new Stand(Paket(d), "");
-        Assert.DoesNotContain(Karten(s, "lehrer", k, Do, 3), x => x.Status == "veranstaltung");
-        Assert.Single(Karten(s, "lehrer", k, Do, 4), x => x.Status == "veranstaltung");
-        // Teilnahme in Stunde 4: die Veranstaltung bleibt in seinem Tageskopf
-        Assert.Contains(new Plandienst().Ereignisse(s, Do, "lehrer", k), e => e.Titel == "Museumsbesuch");
+        var plan = new Plandienst();
+        for (var st = von; st <= bis; st++)
+        {
+            Assert.Single(Karten(s, "lehrer", k, Do, st), x => x.Status == "veranstaltung");
+            Assert.Contains(Assert.Single(Karten(s, "klasse", kl, Do, st), x => x.Status == "veranstaltung").Lehrer, w => w.K == k);
+        }
+        Assert.Contains(plan.Ereignisse(s, Do, "lehrer", k), e => e.Titel == "Museumsbesuch");
+        Assert.Contains(k, plan.Ereignisse(s, Do, "klasse", kl).Single(e => e.Titel == "Museumsbesuch").Lehrer);
+        Assert.Contains(Vertretungsplan(plan).Tag(s, Do, true).Zeilen, z => z.Art.StartsWith("Veranst") && z.Lehrer.Split(',').Contains(k));
     }
 
     [Fact]
-    public async Task In_UntPlanWeb_gemeldete_Abwesenheit_nimmt_die_Lehrkraft_aus_der_Veranstaltung_in_der_App_API()
+    public async Task In_UntPlanWeb_gemeldete_Abwesenheit_laesst_die_Lehrkraft_in_der_Veranstaltung_in_der_App_API()
     {
         await using var server = await Testserver.StartenAsync(mitPaket: false);
         var d = Schule();
@@ -488,15 +499,12 @@ public class PlanSymboleTests
         Assert.Single(await Veranstaltungen("lehrer", k));
         Assert.Contains(k, Lehrer((await Veranstaltungen("klasse", kl)).Single()));
 
-        // Lehrkraft meldet sich in UntPlanWeb krank (noch nicht von UntPlan übernommen)
+        // Lehrkraft meldet sich in UntPlanWeb krank (noch nicht von UntPlan übernommen): Sie bleibt in der Veranstaltung – ob sie entfernt
+        // wird, entscheidet UntPlan beim Übernehmen der Absenz (Frage „aus der Veranstaltung entfernen?“)
         var antwort = await c.PostAsJsonAsync("/api/app/meldungen/abwesenheit", new { von = Do, bis = Do, grund = "Krankheit" });
         Assert.Equal(HttpStatusCode.OK, antwort.StatusCode);
-        Assert.Empty(await Veranstaltungen("lehrer", k));
-        Assert.DoesNotContain(k, Lehrer((await Veranstaltungen("klasse", kl)).Single()));
-        Assert.Contains(g, Lehrer((await Veranstaltungen("lehrer", g)).Single()));
-        // Meldung zurückgezogen: wieder dabei
-        var id = (await Testserver.HolenAsync(c, "/api/app/meldungen")).AsArray()[0]!["id"]!.GetValue<string>();
-        Assert.Equal(HttpStatusCode.OK, (await c.DeleteAsync($"/api/app/meldungen/{id}")).StatusCode);
         Assert.Single(await Veranstaltungen("lehrer", k));
+        Assert.Contains(k, Lehrer((await Veranstaltungen("klasse", kl)).Single()));
+        Assert.Contains(g, Lehrer((await Veranstaltungen("lehrer", g)).Single()));
     }
 }

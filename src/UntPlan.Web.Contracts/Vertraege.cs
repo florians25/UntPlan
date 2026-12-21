@@ -296,7 +296,15 @@ public sealed record WebTermin
     public bool AlleKlassen { get; init; }
     /// <summary>Alle Lehrkräfte nehmen teil: als „Alle Lehrkräfte“ anzeigen (<see cref="Lehrer"/> bleibt vollständig). Ältere Pakete: false.</summary>
     public bool AlleLehrer { get; init; }
+    /// <summary>
+    /// Veranstaltung: Lehrkräfte, die an einzelnen Tagen ausdrücklich aus der Veranstaltung entfernt wurden (Frage beim Erfassen einer Absenz,
+    /// Antwort „Ja“). Nur sie nehmen an diesem Tag nicht teil; eine abwesende Lehrkraft ohne Eintrag bleibt in der Veranstaltung. Ältere Pakete: null.
+    /// </summary>
+    public List<WebTerminEntfernt>? Entfernt { get; init; }
 }
+
+/// <summary>Lehrkraft (Kürzel), die am Tag (yyyy-MM-dd) aus einer Veranstaltung entfernt wurde.</summary>
+public sealed record WebTerminEntfernt(string Datum, string Lehrer);
 
 public sealed record WebTagestext(string Datum, int GueltigTage, string Text, string Fuer, List<string> Elemente)
 {

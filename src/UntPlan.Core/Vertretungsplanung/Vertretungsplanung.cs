@@ -163,14 +163,11 @@ public static class Vertretungen
                     if (!va.Deckt(datum, s) || !d.Zeitraster.Verfuegbar(tag, s)) continue;
                     foreach (var (l0, fuer) in plaetze)
                     {
-                        // abwesende Lehrkraft (Lehrer-Absenz zu dieser Stunde) nimmt nicht teil: eigene Zeile entfällt, ein abwesender
-                        // Ersatz macht den Platz wieder offen („?“); ohne Absenz erscheint sie beim nächsten Abgleich wieder
+                        // Abwesende Lehrkraft (Lehrer-Absenz zu dieser Stunde): Sie bleibt in der Veranstaltung, bis sie auf die Frage beim Erfassen
+                        // der Absenz ausdrücklich entfernt wird (dann Platz „?“ bzw. Ersatz, siehe Ersatz). Ein abwesender Ersatz macht den Platz
+                        // wieder offen („?“)
                         var l = l0;
-                        if (l is int al && lehrerAbsenzen && Absenzen.Lehrer(d, al, datum, s) != null)
-                        {
-                            if (fuer is null) continue;
-                            l = null;
-                        }
+                        if (fuer is not null && l is int al && lehrerAbsenzen && Absenzen.Lehrer(d, al, datum, s) != null) l = null;
                         benoetigt.Add(new Vertretung
                         {
                             Datum = datum, Stunde = s, Art = VertretungsArt.Veranstaltung, Quelle = VertretungsQuelle.Veranstaltung, VeranstaltungId = va.Id,

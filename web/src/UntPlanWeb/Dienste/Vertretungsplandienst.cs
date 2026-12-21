@@ -118,9 +118,10 @@ public sealed class Vertretungsplandienst
                 var von = DateOnly.Parse(t.Von) == d ? t.StundeVon : 1;
                 var bis = DateOnly.Parse(t.Bis) == d ? t.StundeBis : 99;
                 var std = von <= 1 && bis >= 20 ? "ganztägig" : bis >= 20 ? $"ab {von}. Std." : von == bis ? $"{von}. Std." : $"{von}.–{bis}. Std.";
-                // abwesende Lehrkräfte (während der ganzen Veranstaltung) nehmen nicht teil
+                // aus der Veranstaltung entfernte Lehrkräfte (ältere Pakete: während der ganzen Veranstaltung abwesende) nehmen nicht teil
                 var letzte = s.Paket.Zeitraster.Stunden.Select(z => z.Nr).DefaultIfEmpty(10).Max();
-                var tl = t.Lehrer.Where(l => !_plan.LehrerAbwesend(s, d, l, Math.Max(1, von), Math.Max(Math.Max(1, von), Math.Min(bis, letzte)))).ToList();
+                var tl = t.Lehrer.Where(l => !(Plandienst.AusVeranstaltungEntfernt(t, d, l)
+                    ?? _plan.LehrerAbwesend(s, d, l, Math.Max(1, von), Math.Max(Math.Max(1, von), Math.Min(bis, letzte))))).ToList();
                 // alle Klassen bzw. alle Lehrkräfte (Kennzeichen aus UntPlan, ältere Pakete: false): Bezeichnung statt endloser Liste
                 var wer = t.AlleKlassen ? "alle Klassen" : t.Klassen.Count > 0 ? string.Join(", ", t.Klassen)
                     : tl.Count > 0 && kollegium ? (t.AlleLehrer ? "alle Lehrkräfte" : tl.Count > 8 ? $"{tl.Count} Lehrkräfte" : string.Join(", ", tl)) : "";
@@ -150,10 +151,12 @@ public sealed class Vertretungsplandienst
             // Vertretung ohne Lehrkraft („+++“): keine neue Lehrkraft, die bisherige steht durchgestrichen
             var ohneLehrer = !veranstaltung && v.Vertreter is "+" or "+++";
             var neuLehrer = v.Vertreter is "---" || ohneLehrer ? "" : v.Vertreter;
-            // Veranstaltung: abwesende Lehrkräfte nehmen nicht teil; ohne Lehrkräfte kein Platzhalter („---“, „???“, „+++“)
+            // Veranstaltung: ohne Lehrkräfte kein Platzhalter („---“, „???“, „+++“); wer teilnimmt, entscheidet UntPlan (ältere Pakete:
+            // abwesende Lehrkräfte nehmen nicht teil)
+            var alteTeilnahme = !Plandienst.MitEntferntenLehrkraeften(s);
             if (veranstaltung)
                 neuLehrer = string.Join(",", neuLehrer.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-                    .Where(l => !Plandienst.IstPlatzhalter(l) && !_plan.LehrerAbwesend(s, d, l, v.Stunde)));
+                    .Where(l => !Plandienst.IstPlatzhalter(l) && !(alteTeilnahme && _plan.LehrerAbwesend(s, d, l, v.Stunde))));
             // zusätzlicher Unterricht ohne Lehrkraft: „---“
             if (zusatz && neuLehrer.Length == 0 && !ohneLehrer && status != "entfall") neuLehrer = Plandienst.OhneLehrkraftZusatz;
             var lehrerAlt = v.Lehrer.Length > 0 && !Ci.Equals(v.Lehrer, neuLehrer) ? v.Lehrer : null;
