@@ -1929,6 +1929,11 @@ struct RasterSeite: View, Equatable {
         // Gleichzeitige Stunden (Kopplungen, Vertretung neben Entfall …) nebeneinander in gleich breiten Spuren wie im Web
         let belegung = Anordnungsspeicher.belegung(kacheln, spaltenBreite: breite, tagesansicht: nurTage?.count == 1)
         let vorErste = belegung.lagen.filter { $0.kachel.vorErsterStunde }.map(\.kachel.id)
+        // Karten nach einer Pausenaufsicht liegen über ihr: deren Schatten fällt so nur auf den Grund, nie auf die Karte
+        // darunter. Über eine Pause laufende Stunden beginnen früher und bleiben unter der Aufsicht. Mit gesperrten Feldern
+        // bleibt die feste Reihenfolge.
+        let pausenEnden = kacheln.contains(where: \.feld) ? [] : kacheln.filter(\.inPause).map(\.ende)
+        let ebene: (Int) -> Double = { beginn in Double(10 * pausenEnden.filter { $0 <= beginn }.count) }
         return ZStack(alignment: .topLeading) {
             if tag.frei {
                 // Vorlage 179: oben 15,5 pt unter dem Kopf (auch wenn die erste Linie tiefer liegt) und bis zum unteren
@@ -1952,7 +1957,7 @@ struct RasterSeite: View, Equatable {
                     kachelKnopf(lage.kachel, alle: kacheln, breite: r.width, hoehe: r.height)
                         .frame(width: r.width, height: r.height)
                         .offset(x: r.minX, y: r.minY)
-                        .zIndex(lage.kachel.feld ? 5 : (lage.kachel.inPause ? 6 : 2))
+                        .zIndex(ebene(lage.kachel.beginn) + (lage.kachel.feld ? 5 : (lage.kachel.inPause ? 6 : 2)))
                 }
                 ForEach(belegung.streifen) { st in
                     let r = streifenRechteck(st, zeiten: zeiten, mass: mass, breite: breite)
@@ -1972,7 +1977,7 @@ struct RasterSeite: View, Equatable {
                     .buttonStyle(KartenKnopfStil())
                     .frame(width: r.width, height: r.height)
                     .offset(x: r.minX, y: r.minY)
-                    .zIndex(3)
+                    .zIndex(ebene(st.beginn) + 3)
                 }
             }
         }
