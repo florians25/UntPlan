@@ -391,9 +391,13 @@ struct KachelView: View {
         .clipShape(RoundedRectangle(cornerRadius: klein ? 3 : 3.33, style: .continuous))
         .contentShape(Rectangle())
         .overlay { rahmen(a) }
-        // Dunkel ohne Schatten (2bb77419: Rastergrund und Linie direkt unter der Pille unverändert)
-        .shadow(color: a.schatten == .keiner || dunkel ? .clear : Farben.kartenSchattenFlach,
-                radius: a.schatten == .keiner || dunkel ? 0 : 1.5, y: a.schatten == .keiner || dunkel ? 0 : 1)
+        // Derselbe Schatten wie bei den Stundenkarten (ausdrücklicher Wunsch); dunkel ohne Schatten (2bb77419: Rastergrund und
+        // Linie direkt unter der Pille unverändert)
+        .background {
+            if !dunkel && a.schatten != .keiner {
+                Kartenschatten(radius: klein ? 3 : 3.33, voll: a.schatten == .voll)
+            }
+        }
     }
 
     private var aufsichtHinweis: String? {
@@ -749,11 +753,11 @@ struct Kachelaussehen {
             switch k.aufsichtsstand {
             case .regulaer:
                 hintergrund = v ? Farben.karteVergangen : Farben.karte
-                schatten = .flach
+                schatten = v ? .flach : .voll
             case .vertretung:
                 // Eingesprungen: grüne Änderungskarte, abwesende Lehrkraft durchgestrichen, Vertretung als grüne Plakette
                 farbigeKarte(flaeche: Farben.aenderungHintergrund, vergangeneFlaeche: Farben.aenderungVergangen,
-                             rand: Farben.aenderungRand, vergangenerRand: Farben.aenderungRandVergangen, akzent: Farben.gruen, vergangen: v, dunkel: dunkel, schatten: false)
+                             rand: Farben.aenderungRand, vergangenerRand: Farben.aenderungRandVergangen, akzent: Farben.gruen, vergangen: v, dunkel: dunkel, schatten: true)
                 randBreite = 1.5
                 text = Farben.aenderungText
             case .abgegeben:
@@ -765,7 +769,7 @@ struct Kachelaussehen {
             case .entfall:
                 // Entfallene Aufsicht: wie eine entfallene Stunde (rosa, roter Rahmen, Ort durchgestrichen); Balken bleibt lila
                 farbigeKarte(flaeche: Farben.entfallHintergrund, vergangeneFlaeche: Farben.entfallVergangen,
-                             rand: Farben.entfallRand, vergangenerRand: Farben.entfallRandVergangen, vergangen: v, dunkel: dunkel, schatten: false)
+                             rand: Farben.entfallRand, vergangenerRand: Farben.entfallRandVergangen, vergangen: v, dunkel: dunkel, schatten: true)
                 randBreite = 1.5
                 text = v ? Farben.karteTextVergangen : Farben.entfallText
                 durchgestrichen = true

@@ -231,7 +231,6 @@ enum Farben {
     static let bereitschaftRand = Color(hell: 0x5F7180, dunkel: 0xC3CCD4)
     static let bereitschaftRandVergangen = Color(hell: 0xB7C2CB, dunkel: 0x4A5560)
     static let bereitschaftText = Color(hell: 0x5D727F, dunkel: 0xCFD6DC)
-    static let kartenSchattenFlach = Color(hell: 0x1F2F3D, dunkel: 0x000000, deckkraftHell: 0.30, deckkraftDunkel: 0.30)
     static let veranstaltungFlaeche = Color(hell: 0xE0FDF3, dunkel: 0x22352F)
     static let veranstaltungRand = Color(hell: 0xA9DCCB, dunkel: 0x3D6457)
     static let zaehlerFlaeche = Color(hell: 0xF4F6F7, dunkel: 0x323C45)
