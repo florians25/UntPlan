@@ -66,7 +66,7 @@ enum Leistensymbole {
     /// Die kleinen Ränder rücken die Zeichen in der Systemleiste auf den Bildpunkt der Vorlage.
     @MainActor static let schule: Image = vorlage(Leistenschule().padding(.leading, 0.67), ersatz: "building.columns")
     @MainActor static let umschlag: Image = vorlage(Leistenumschlag().padding(.leading, 0.4).padding(.top, 0.67), ersatz: "envelope")
-    @MainActor static let person: Image = vorlage(Leistenperson().padding(.trailing, 0.4).padding(.bottom, 0.87), ersatz: "person")
+    @MainActor static let person: Image = vorlage(Leistenperson().padding(.bottom, 0.87), ersatz: "person")
 
     @MainActor
     private static func vorlage<V: View>(_ ansicht: V, ersatz: String) -> Image {
