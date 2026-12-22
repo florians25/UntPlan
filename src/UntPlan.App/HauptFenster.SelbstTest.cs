@@ -2928,9 +2928,12 @@ public sealed partial class HauptFenster
                     cb.SelectAll();
                     if (text.Length == 0) Steuerelemente.ListenSuche.SelbsttestTippen(cb, "\b");
                     else Steuerelemente.ListenSuche.SelbsttestTippen(cb, text);
+                    var getippt = cb.Text;
                     Steuerelemente.ListenSuche.SelbsttestTaste(cb, Keys.Enter);
                     Warten(100);
+                    var uebernommen = cb.Text;
                     tabelle.EndEdit();
+                    log.Add($"MASS  27a {spalte}: getippt „{getippt}“, nach Enter „{uebernommen}“, Hinweis „{Steuerelemente.ListenSuche.LetzterHinweis}“ / „{Ui.LetzterEingabeHinweis}“");
                     Warten(200);
                 }
                 Eintippen("L", "Alle Lehrkräfte");

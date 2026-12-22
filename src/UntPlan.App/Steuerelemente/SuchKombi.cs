@@ -189,7 +189,7 @@ public static class SuchKombi
             ListenSuche.Einrichten(cb, st is null && symbol is null ? null : text => MitSymbol(st?.Invoke(zelle, text), text, symbol));
             if (zelle.OwningColumn is ListenSpalte ls) ListenSuche.ArtSetzen(cb, ls.Mehrfach, ls.NeuErlaubt, ls.AlleErlaubt);
             // Suchsymbol nur, wo das Fenster es ausdrücklich verlangt (Absenzen, Veranstaltungen, Sondereinsätze); die übrigen bleiben ohne Lupe
-            if (b.Suchsymbol && (!b.LupeNurMitPlatz || PlatzFuerLupe(cb))) Lupe.Anbringen(cb);
+            if (b.Suchsymbol) Lupe.Anbringen(cb, !b.LupeNurMitPlatz || PlatzFuerLupe(cb));
             if (Pfeile.Add(cb))
             {
                 cb.KeyDown += (_, k) => ZeileWechseln(cb, k);
@@ -305,7 +305,8 @@ public static class SuchKombi
     /// zeigen sonst nichts vom Getippten – dort bleibt die Lupe weg, alles andere ist gleich.
     /// </summary>
     internal static bool PlatzFuerLupe(ComboBox cb) =>
-        cb.Width >= cb.LogicalToDeviceUnits(16) + 3 + SystemInformation.VerticalScrollBarWidth + cb.LogicalToDeviceUnits(24);
+        // maßgeblich ist die Spalte: das Eingabefeld bekommt die Größe der Zelle erst nach dem Beginn der Bearbeitung
+        (cb is IDataGridViewEditingControl { EditingControlDataGridView.CurrentCell.OwningColumn: { } spalte } ? spalte.Width : cb.Width) >= cb.LogicalToDeviceUnits(16) + 3 + SystemInformation.VerticalScrollBarWidth + cb.LogicalToDeviceUnits(24);
 
     /// <summary>
     /// Symbol der Elementart, zu der die Einträge der Liste gehören (Lehrkräfte, Klassen oder Räume; null bei anderen Listen wie
@@ -344,12 +345,14 @@ public static class SuchKombi
     {
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ComboBox, Lupe> Angebracht = new();
         private readonly ComboBox _cb;
+        /// <summary>Zeigt die gerade bearbeitete Zelle die Lupe? (Das Eingabefeld wird für jede Zelle wiederverwendet.)</summary>
+        private bool _an;
 
         private Lupe(ComboBox cb) => _cb = cb;
 
-        public static bool IstAngebracht(ComboBox cb) => Angebracht.TryGetValue(cb, out var l) && l.Handle != IntPtr.Zero;
+        public static bool IstAngebracht(ComboBox cb) => Angebracht.TryGetValue(cb, out var l) && l._an && l.Handle != IntPtr.Zero;
 
-        public static void Anbringen(ComboBox cb)
+        public static void Anbringen(ComboBox cb, bool an)
         {
             if (cb.DropDownStyle == ComboBoxStyle.DropDownList) return;
             if (!Angebracht.TryGetValue(cb, out var l))
@@ -361,12 +364,13 @@ public static class SuchKombi
                 cb.HandleDestroyed += (_, _) => l.Trennen();
                 cb.FontChanged += (_, _) => { if (cb.IsHandleCreated) cb.BeginInvoke(l.Verbinden); };
             }
+            l._an = an;
             l.Verbinden();
             // die Tabelle setzt Schrift und Größe beim Beginn der Bearbeitung: Rand danach noch einmal setzen
             if (cb.IsHandleCreated) cb.BeginInvoke(l.Verbinden);
         }
 
-        private int Breite => _cb.LogicalToDeviceUnits(16) + 3;
+        private int Breite => _an ? _cb.LogicalToDeviceUnits(16) + 3 : 0;
 
         private void Verbinden()
         {
@@ -395,7 +399,7 @@ public static class SuchKombi
             const int WM_PAINT = 0x000F, WM_SETFONT = 0x0030, WM_NCDESTROY = 0x0082;
             if (m.Msg == WM_NCDESTROY) return;
             if (m.Msg == WM_SETFONT) { try { SendMessage(Handle, 0x00D3, (IntPtr)1, (IntPtr)Breite); } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { } }
-            if (m.Msg != WM_PAINT || Handle == IntPtr.Zero) return;
+            if (!_an || m.Msg != WM_PAINT || Handle == IntPtr.Zero) return;
             try
             {
                 using var g = Graphics.FromHwnd(Handle);
