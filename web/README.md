@@ -101,8 +101,10 @@ lizenzierten Dateien in den Ordner `wwwroot/fonts/` (im Docker-Container `/app/w
 `AvenirNextPro` und Endung `.woff2`, `.woff`, `.otf` oder `.ttf`, z. B. `AvenirNextPro-Regular.woff2`, `AvenirNextPro-Medium.woff2`,
 `AvenirNextPro-Demi.woff2`, `AvenirNextPro-Bold.woff2`, `AvenirNextPro-It.woff2`. Gewicht und Stil werden aus dem Namen erkannt
 (UltraLight/Thin, Light, Regular, Medium, Demi/SemiBold, Bold, Heavy/Black, …It/Italic). `/css/schrift.css` erzeugt daraus beim Aufruf die
-`@font-face`-Regeln; fehlen die Dateien, gilt Lato. Die Oberfläche nutzt nur **Regular** (CSS 100–400) und **Medium**
-(CSS 500–900); Demi-/Bold-Dateien werden nur geladen, wenn kein Medium-Schnitt vorhanden ist. Mit Docker z. B.:
+`@font-face`-Regeln; alternativ lassen sie sich in der Administration unter *Ansichtseinstellungen*, *Schrift* hochladen (Vorrang).
+Die Oberfläche nutzt **Regular** (CSS 100–400), **Medium** (500) und **Demi** (600–900). Mit den Dateien sieht die Schrift auf allen
+Geräten gleich aus. Ohne sie nutzen Geräte mit installierter Schrift (iPad, iPhone, Mac) dieselben Schnitte, alle anderen Lato.
+Mit Docker z. B.:
 
 ```yaml
     volumes:

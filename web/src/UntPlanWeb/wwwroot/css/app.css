@@ -5,15 +5,13 @@
 
 /* ------------------------------------------------------------------ Farben & Maße */
 
-/* Apple-Geräte (iPad, iPhone, Mac) haben Avenir Next als Systemschrift. Die Vorlage setzt dort sichtbar kräftigere Schnitte als
-   „Regular“ (am iPad nachgemessen: Strichstärke normaler Texte wie Medium, Seitenleiste und Tageszeile wie Demi). Darum wird die
-   installierte Systemschrift unter eigenem Namen mit einem Schnitt kräftiger zugeordnet. Auf Geräten ohne Avenir Next greift diese
-   Familie nicht (local() findet nichts), dann gilt wie bisher Lato. Es wird keine Schriftdatei ausgeliefert. */
-@font-face { font-family: "UP Avenir"; font-weight: 100 300; src: local("Avenir Next Regular"), local("AvenirNext-Regular"); }
-@font-face { font-family: "UP Avenir"; font-weight: 400; src: local("Avenir Next Medium"), local("AvenirNext-Medium"); }
-@font-face { font-family: "UP Avenir"; font-weight: 500 600; src: local("Avenir Next Demi Bold"), local("AvenirNext-DemiBold"); }
-@font-face { font-family: "UP Avenir"; font-weight: 700 800; src: local("Avenir Next Bold"), local("AvenirNext-Bold"); }
-@font-face { font-family: "UP Avenir"; font-weight: 900; src: local("Avenir Next Heavy"), local("AvenirNext-Heavy"); }
+/* Avenir auf allen Geräten gleich (ausdrücklicher Wunsch): Ist die Schrift auf dem Gerät installiert (iPad, iPhone, Mac; unter
+   Windows als „LT Pro“), gilt dieselbe Zuordnung wie bei den hochgeladenen Dateien (SchriftApi.Zuordnung): 100 bis 400 Regular,
+   500 Medium, 600 bis 900 Demi. Hochgeladene Dateien haben Vorrang. Auf Geräten ohne diese Schrift greift die Familie nicht
+   (local() findet nichts), dann gilt Lato. Es wird keine Schriftdatei ausgeliefert. */
+@font-face { font-family: "UP Avenir"; font-weight: 100 400; src: local("Avenir Next Regular"), local("AvenirNext-Regular"), local("Avenir Next LT Pro"), local("AvenirNextLTPro-Regular"); }
+@font-face { font-family: "UP Avenir"; font-weight: 500; src: local("Avenir Next Medium"), local("AvenirNext-Medium"), local("Avenir Next LT Pro Medium"), local("AvenirNextLTPro-Medium"); }
+@font-face { font-family: "UP Avenir"; font-weight: 600 900; src: local("Avenir Next Demi Bold"), local("AvenirNext-DemiBold"), local("Avenir Next LT Pro Demi"), local("AvenirNextLTPro-Demi"); }
 
 :root {
   --bs-body-font-weight: 400;
