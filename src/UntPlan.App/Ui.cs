@@ -265,7 +265,10 @@ public static partial class Ui
     {
         if (g.ReadOnly || zelle.ReadOnly || zelle is DataGridViewCheckBoxCell || zelle is DataGridViewButtonCell || g.CurrentCell != zelle) return;
         if (!g.IsCurrentCellInEditMode && !g.BeginEdit(!Steuerelemente.SuchKombi.IstAuswahl(zelle))) return;
-        if (Steuerelemente.SuchKombi.IstAuswahl(zelle) && g.EditingControl is ComboBox cb && !cb.DroppedDown) cb.DroppedDown = true;
+        if (!Steuerelemente.SuchKombi.IstAuswahl(zelle) || g.EditingControl is not ComboBox cb || cb.DroppedDown) return;
+        cb.DroppedDown = true;
+        // Tippen ersetzt den Wert (Windows markiert beim Öffnen nur Texte, die genau ein Eintrag der Liste sind)
+        if (zelle is Steuerelemente.ListenZelle) cb.SelectAll();
     }
 
     public static void RasterGestalten(DataGridView g, bool editierbar = true)
@@ -315,10 +318,14 @@ public static partial class Ui
         g.ReadOnly = !editierbar;
         g.SelectionMode = DataGridViewSelectionMode.CellSelect;
         g.EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2;
+        // Klick in die bereits aktuelle Zelle: die Tabelle beginnt die Bearbeitung schon selbst – eine Auswahlzelle muss dann trotzdem
+        // noch ihre Liste öffnen (sonst brauchte es einen zweiten Klick)
+        bool SchonInArbeit(int z, int s) => g.IsCurrentCellInEditMode &&
+            !(g.CurrentCell is { } c && c.RowIndex == z && c.ColumnIndex == s && Steuerelemente.SuchKombi.IstAuswahl(c) && g.EditingControl is ComboBox { DroppedDown: false });
         // ein Klick genügt, um in ein änderbares Feld zu wechseln (Strg/Umschalt-Klick bleibt Mehrfachauswahl)
         g.CellClick += (_, e) =>
         {
-            if (g.ReadOnly || e.RowIndex < 0 || e.ColumnIndex < 0 || Control.ModifierKeys != Keys.None || g.IsCurrentCellInEditMode) return;
+            if (g.ReadOnly || e.RowIndex < 0 || e.ColumnIndex < 0 || Control.ModifierKeys != Keys.None || SchonInArbeit(e.RowIndex, e.ColumnIndex)) return;
             // erst nach Abschluss des Zellwechsels bearbeiten (kein Wiedereintritt in den Zellwechsel der Tabelle). Die Zeile wird als
             // Objekt gemerkt: hat das Speichern der vorher bearbeiteten Zelle die Liste umsortiert bzw. auf eine neue Zeile gesprungen,
             // gilt der Klick trotzdem der angeklickten Zelle (sonst musste man ein zweites Mal klicken)
@@ -326,7 +333,7 @@ public static partial class Ui
             var spalte = e.ColumnIndex;
             g.BeginInvoke(() =>
             {
-                if (g.IsDisposed || g.IsCurrentCellInEditMode || zeile.DataGridView != g || zeile.Index < 0 || !zeile.Visible || spalte >= g.ColumnCount) return;
+                if (g.IsDisposed || zeile.DataGridView != g || SchonInArbeit(zeile.Index, spalte) || zeile.Index < 0 || !zeile.Visible || spalte >= g.ColumnCount) return;
                 var zelle = zeile.Cells[spalte];
                 try
                 {
