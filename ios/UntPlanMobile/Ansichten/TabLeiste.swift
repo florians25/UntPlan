@@ -58,14 +58,15 @@ enum Leistensymbole {
 
     @MainActor
     private static func kalenderZeichnen(tag: Int) -> Image {
-        vorlage(Leistenkalender(tag: tag), ersatz: "calendar")
+        vorlage(Leistenkalender(tag: tag).padding(.leading, 0.67), ersatz: "calendar")
     }
 
     /// Schulgebäude mit Fahne, Briefumschlag und Person wie in den Vorlagen (hell, 3 px/pt): Umrisse 1,5 pt, Größe wie
     /// gemessen (Schule 24 × 24 pt, Umschlag 22,57 × 16,5 pt, Person 17,07 × 19,47 pt).
-    @MainActor static let schule: Image = vorlage(Leistenschule(), ersatz: "building.columns")
-    @MainActor static let umschlag: Image = vorlage(Leistenumschlag(), ersatz: "envelope")
-    @MainActor static let person: Image = vorlage(Leistenperson(), ersatz: "person")
+    /// Die kleinen Ränder rücken die Zeichen in der Systemleiste auf den Bildpunkt der Vorlage.
+    @MainActor static let schule: Image = vorlage(Leistenschule().padding(.leading, 0.67), ersatz: "building.columns")
+    @MainActor static let umschlag: Image = vorlage(Leistenumschlag().padding(.leading, 0.4).padding(.top, 0.67), ersatz: "envelope")
+    @MainActor static let person: Image = vorlage(Leistenperson().padding(.trailing, 0.4).padding(.bottom, 0.87), ersatz: "person")
 
     @MainActor
     private static func vorlage<V: View>(_ ansicht: V, ersatz: String) -> Image {

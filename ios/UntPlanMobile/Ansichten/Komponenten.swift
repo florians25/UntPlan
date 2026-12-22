@@ -261,6 +261,7 @@ struct KontoSymbol: View {
             .scaledToFit()
             .frame(width: groesse, height: groesse)
             .foregroundStyle(farbe)
+            .offset(x: 0.3, y: 0.3)
             .accessibilityHidden(true)
     }
 }
