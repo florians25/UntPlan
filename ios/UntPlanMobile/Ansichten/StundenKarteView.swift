@@ -47,9 +47,9 @@ struct KachelView: View {
     // vom Balken)
     static let balkenRand: CGFloat = 4
     static let balkenBreite: CGFloat = 4
-    /// Abgeglichen mit Bildschirmfotos der App (175/176) gegen das Original (173, gleicher Maßstab 2,289 px/pt): mit 4 pt
-    /// stand die Schrift 0,44 pt (1 px) weiter rechts als im Original – daher 3,56 pt (Glyphe „B“ 13,11 pt von der Kante)
-    static let textAbstand: CGFloat = 3.56
+    /// Vorlagen hell in voller Auflösung (3 px/pt): Labels beginnen genau 30 px = 10 pt von der Kartenkante, die Schrift 2 pt
+    /// weiter rechts (12 pt) – mit 3,56 pt stand beides 1 px zu weit links
+    static let textAbstand: CGFloat = 4
     static var textLinks: CGFloat { balkenRand + balkenBreite + textAbstand }
     static let textOben: CGFloat = 4
     /// Untere Zeilen (ab der zweiten) sitzen um diesen Betrag höher (nur optisch, ohne Einfluss auf das Layout).

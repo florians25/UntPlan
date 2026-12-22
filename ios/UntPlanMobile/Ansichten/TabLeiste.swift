@@ -58,12 +58,11 @@ enum Leistensymbole {
 
     @MainActor
     private static func kalenderZeichnen(tag: Int) -> Image {
-        // Vorlage 6a2e7724 (3 px/pt): Kalenderblatt 72 × 72 px (vorher 68 px)
-        vorlage(KalenderSymbol(inhalt: .tag(tag), groesse: 27.6), ersatz: "calendar")
+        vorlage(Leistenkalender(tag: tag), ersatz: "calendar")
     }
 
-    /// Schulgebäude mit Fahne, Briefumschlag und Person wie in der Vorlage (6a2e7724, 3 px/pt): Umrisse 1,67 pt, Größe wie
-    /// gemessen (Schule 24 × 24 pt, Umschlag 22,67 × 16,33 pt, Person 17,33 × 19,33 pt).
+    /// Schulgebäude mit Fahne, Briefumschlag und Person wie in den Vorlagen (hell, 3 px/pt): Umrisse 1,5 pt, Größe wie
+    /// gemessen (Schule 24 × 24 pt, Umschlag 22,57 × 16,5 pt, Person 17,07 × 19,47 pt).
     @MainActor static let schule: Image = vorlage(Leistenschule(), ersatz: "building.columns")
     @MainActor static let umschlag: Image = vorlage(Leistenumschlag(), ersatz: "envelope")
     @MainActor static let person: Image = vorlage(Leistenperson(), ersatz: "person")
@@ -79,88 +78,107 @@ enum Leistensymbole {
     }
 }
 
-/// Strichstärke der Leistensymbole (Vorlage: 5 px bei 3 px/pt)
-private let leistenStrich: CGFloat = 1.67
+/// Strichstärke der Leistensymbole (Vorlagen hell in voller Auflösung: 4,5 px bei 3 px/pt, runde Enden)
+private let leistenStrich: CGFloat = 1.5
+private let leistenStil = StrokeStyle(lineWidth: leistenStrich, lineCap: .round, lineJoin: .round)
 
 /// Schulgebäude mit Fahne (24 × 24 pt): Mittelbau mit rundem Giebel und Rundfenster, Seitenflügel mit Fenstern, Tür.
 struct Leistenschule: View {
     var body: some View {
-        ZStack {
-            Path { p in
-                // Fahnenmast und Fahne
-                p.move(to: CGPoint(x: 12, y: 6.4))
-                p.addLine(to: CGPoint(x: 12, y: 0.6))
-                p.addLine(to: CGPoint(x: 16.3, y: 0.6))
-                p.addLine(to: CGPoint(x: 16.3, y: 3.8))
-                p.addLine(to: CGPoint(x: 12, y: 3.8))
-                // Mittelbau mit rundem Giebel
-                p.move(to: CGPoint(x: 7.5, y: 23.2))
-                p.addLine(to: CGPoint(x: 7.5, y: 11))
-                p.addArc(center: CGPoint(x: 12, y: 11), radius: 4.5, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
-                p.addLine(to: CGPoint(x: 16.5, y: 23.2))
-                // Seitenflügel
-                p.move(to: CGPoint(x: 7.5, y: 13.35))
-                p.addLine(to: CGPoint(x: 2, y: 13.35))
-                p.addQuadCurve(to: CGPoint(x: 0.8, y: 14.6), control: CGPoint(x: 0.8, y: 13.35))
-                p.addLine(to: CGPoint(x: 0.8, y: 23.2))
-                p.addLine(to: CGPoint(x: 23.2, y: 23.2))
-                p.addLine(to: CGPoint(x: 23.2, y: 14.6))
-                p.addQuadCurve(to: CGPoint(x: 22, y: 13.35), control: CGPoint(x: 23.2, y: 13.35))
-                p.addLine(to: CGPoint(x: 16.5, y: 13.35))
-                // Tür
-                p.move(to: CGPoint(x: 10.5, y: 23.2))
-                p.addLine(to: CGPoint(x: 10.5, y: 19.5))
-                p.addArc(center: CGPoint(x: 12, y: 19.5), radius: 1.5, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
-                p.addLine(to: CGPoint(x: 13.5, y: 23.2))
-                // Rundfenster
-                p.addEllipse(in: CGRect(x: 10.85, y: 9.65, width: 2.3, height: 2.3))
-            }
-            .stroke(style: StrokeStyle(lineWidth: leistenStrich, lineCap: .round, lineJoin: .round))
+        Path { p in
+            // Fahnenmast und Fahne
+            p.move(to: CGPoint(x: 12, y: 6.77))
+            p.addLine(to: CGPoint(x: 12, y: 0.75))
+            p.addLine(to: CGPoint(x: 16.5, y: 0.75))
+            p.addLine(to: CGPoint(x: 16.5, y: 3.77))
+            p.addLine(to: CGPoint(x: 12, y: 3.77))
+            // Mittelbau mit rundem Giebel
+            p.move(to: CGPoint(x: 7.5, y: 23.25))
+            p.addLine(to: CGPoint(x: 7.5, y: 11.27))
+            p.addArc(center: CGPoint(x: 12, y: 11.27), radius: 4.5, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+            p.addLine(to: CGPoint(x: 16.5, y: 23.25))
+            // Seitenflügel
+            p.move(to: CGPoint(x: 7.5, y: 13.5))
+            p.addLine(to: CGPoint(x: 1.75, y: 13.5))
+            p.addQuadCurve(to: CGPoint(x: 0.75, y: 14.5), control: CGPoint(x: 0.75, y: 13.5))
+            p.addLine(to: CGPoint(x: 0.75, y: 23.25))
+            p.addLine(to: CGPoint(x: 23.25, y: 23.25))
+            p.addLine(to: CGPoint(x: 23.25, y: 14.5))
+            p.addQuadCurve(to: CGPoint(x: 22.25, y: 13.5), control: CGPoint(x: 23.25, y: 13.5))
+            p.addLine(to: CGPoint(x: 16.5, y: 13.5))
+            // Tür
+            p.move(to: CGPoint(x: 10.5, y: 23.25))
+            p.addLine(to: CGPoint(x: 10.5, y: 19.5))
+            p.addArc(center: CGPoint(x: 12, y: 19.5), radius: 1.5, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+            p.addLine(to: CGPoint(x: 13.5, y: 23.25))
+            // Rundfenster
+            p.addEllipse(in: CGRect(x: 10.53, y: 9.83, width: 2.94, height: 2.94))
             // Fenster der Seitenflügel
-            Path { p in
-                for x in [3.0, 19.0] {
-                    p.addRoundedRect(in: CGRect(x: x, y: 16, width: 2, height: 1.15), cornerSize: CGSize(width: 0.3, height: 0.3))
-                    p.addRoundedRect(in: CGRect(x: x, y: 19.35, width: 2.1, height: 1.6), cornerSize: CGSize(width: 0.5, height: 0.5))
+            for x in [4.13, 19.87] {
+                for y in [16.5, 20.23] {
+                    p.move(to: CGPoint(x: x - 0.35, y: y))
+                    p.addLine(to: CGPoint(x: x + 0.35, y: y))
                 }
             }
-            .fill()
+        }
+        .stroke(style: leistenStil)
+        .frame(width: 24, height: 24)
+    }
+}
+
+/// Kalenderblatt mit der heutigen Tageszahl (24 × 24 pt).
+struct Leistenkalender: View {
+    let tag: Int
+
+    var body: some View {
+        ZStack {
+            Path { p in
+                p.addRoundedRect(in: CGRect(x: 0.75, y: 3.77, width: 22.5, height: 19.48), cornerSize: CGSize(width: 1.6, height: 1.6))
+                p.move(to: CGPoint(x: 0.75, y: 9.77))
+                p.addLine(to: CGPoint(x: 23.25, y: 9.77))
+                for x in [6.73, 17.23] {
+                    p.move(to: CGPoint(x: x, y: 0.75))
+                    p.addLine(to: CGPoint(x: x, y: 5.92))
+                }
+            }
+            .stroke(style: leistenStil)
+            Text("\(tag)")
+                .font(.system(size: 10.7, weight: .semibold))
+                .monospacedDigit()
+                .tracking(-0.4)
+                .fixedSize()
+                .position(x: 12.2, y: 16.2)
         }
         .frame(width: 24, height: 24)
     }
 }
 
-/// Briefumschlag (22,67 × 16,33 pt): Rahmen mit Ecken 2 pt, Lasche bis 8,3 pt unter die Oberkante.
+/// Briefumschlag (22,57 × 16,5 pt): Rahmen mit kleinen Ecken, Lasche mit gerundeter Spitze 8,23 pt unter der Oberkante.
 struct Leistenumschlag: View {
     var body: some View {
-        let s = leistenStrich
-        ZStack {
-            RoundedRectangle(cornerRadius: 2.2, style: .continuous)
-                .inset(by: s / 2)
-                .stroke(lineWidth: s)
-            Path { p in
-                p.move(to: CGPoint(x: 1.9, y: 1.6))
-                p.addLine(to: CGPoint(x: 11.33, y: 8.4))
-                p.addLine(to: CGPoint(x: 20.77, y: 1.6))
-            }
-            .stroke(style: StrokeStyle(lineWidth: s, lineCap: .round, lineJoin: .round))
+        Path { p in
+            p.addRoundedRect(in: CGRect(x: 0.75, y: 0.75, width: 21.07, height: 15), cornerSize: CGSize(width: 1.5, height: 1.5))
+            p.move(to: CGPoint(x: 1.4, y: 1.33))
+            p.addLine(to: CGPoint(x: 9, y: 7.35))
+            p.addQuadCurve(to: CGPoint(x: 13.57, y: 7.35), control: CGPoint(x: 11.28, y: 9.1))
+            p.addLine(to: CGPoint(x: 21.17, y: 1.33))
         }
-        .frame(width: 22.67, height: 16.33)
+        .stroke(style: leistenStil)
+        .frame(width: 22.57, height: 16.5)
     }
 }
 
-/// Person (17,33 × 19,33 pt): Kopf (Ring, Radius 4,17 pt) und Schultern als offener Bogen.
+/// Person (17,07 × 19,47 pt): Kopf (Ring, Radius 4,2 pt) und Schultern als Halbkreis (Radius 7,82 pt) mit runden Enden.
 struct Leistenperson: View {
     var body: some View {
-        let s = leistenStrich
         Path { p in
-            p.addEllipse(in: CGRect(x: 8.67 - 4.17, y: s / 2, width: 8.33, height: 8.33))
-            // Schultern: obere Hälfte einer Ellipse (Mitte unten), Enden senkrecht
-            p.move(to: CGPoint(x: s / 2, y: 19.33))
-            p.addCurve(to: CGPoint(x: 8.67, y: 11.9), control1: CGPoint(x: s / 2, y: 15.2), control2: CGPoint(x: 4.3, y: 11.9))
-            p.addCurve(to: CGPoint(x: 17.33 - s / 2, y: 19.33), control1: CGPoint(x: 13.0, y: 11.9), control2: CGPoint(x: 17.33 - s / 2, y: 15.2))
+            p.addEllipse(in: CGRect(x: 4.33, y: 0.75, width: 8.4, height: 8.4))
+            p.move(to: CGPoint(x: 0.71, y: 18.7))
+            p.addArc(center: CGPoint(x: 8.53, y: 18.6), radius: 7.82, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+            p.addLine(to: CGPoint(x: 16.35, y: 18.7))
         }
-        .stroke(style: StrokeStyle(lineWidth: s, lineCap: .butt, lineJoin: .round))
-        .frame(width: 17.33, height: 19.33)
+        .stroke(style: leistenStil)
+        .frame(width: 17.07, height: 19.47)
     }
 }
 
@@ -242,7 +260,7 @@ struct GlasTabLeiste: View {
     private func symbol(_ reiter: AppReiter) -> some View {
         switch reiter {
         case .start: Leistenschule()
-        case .stundenplan: KalenderSymbol(inhalt: .tag(Leistensymbole.heutigerTag), groesse: 26)
+        case .stundenplan: Leistenkalender(tag: Leistensymbole.heutigerTag)
         case .mitteilungen: Leistenumschlag()
         case .profil: Leistenperson()
         }

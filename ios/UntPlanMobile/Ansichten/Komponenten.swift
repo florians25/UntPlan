@@ -181,15 +181,8 @@ extension View {
     }
 }
 
-/// Kalenderblatt mit Tageszahl oder Stern (Reiter „Stundenplan“, „Mein Stundenplan“): Blatt aus Tabler „calendar“
-/// (ohne dessen Ziffer, Linie 1,67 pt bei 24 pt), 0,88 der Feldgröße wie im Vorbild (24,33 pt im 27,6-pt-Feld der Leiste).
+/// Kalenderblatt mit Stern („Mein Stundenplan“): Blatt aus Tabler „calendar“ (ohne dessen Ziffer), 0,88 der Feldgröße.
 struct KalenderSymbol: View {
-    enum Inhalt {
-        case tag(Int)
-        case stern
-    }
-
-    let inhalt: Inhalt
     var groesse: CGFloat = 24
 
     var body: some View {
@@ -197,21 +190,10 @@ struct KalenderSymbol: View {
         ZStack(alignment: .top) {
             Tablersymbol(name: "TablerKalender", faktor: b * 0.88 / 24)
                 .offset(y: b * 0.05)
-            Group {
-                switch inhalt {
-                case .tag(let tag):
-                    Text("\(tag)")
-                        .font(.system(size: b * 0.36, weight: .medium))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                case .stern:
-                    Image(systemName: "star")
-                        .font(.system(size: b * 0.34, weight: .medium))
-                }
-            }
-            .frame(width: b * 0.8, height: b * 0.5)
-            .offset(y: b * 0.41)
+            Image(systemName: "star")
+                .font(.system(size: b * 0.34, weight: .medium))
+                .frame(width: b * 0.8, height: b * 0.5)
+                .offset(y: b * 0.41)
         }
         .frame(width: b, height: b, alignment: .top)
     }
@@ -268,8 +250,9 @@ struct Glasknopf<Inhalt: View>: View {
 /// Person mit Auf-/Ab-Pfeilen unten rechts (Profil wechseln) wie in der Vorlage: eine Vektorgrafik (ProfilWechsel)
 /// mit durchgehend gleicher Strichstärke, die Pfeile (ab, auf) unten rechts neben der Schulter.
 struct KontoSymbol: View {
-    var groesse: CGFloat = 26
-    var farbe: Color = Farben.gedaempft
+    /// Vorlagen hell (3 px/pt): 72 × 72 px, mittig im Knopf, #7f8d9a
+    var groesse: CGFloat = 24
+    var farbe: Color = Farben.knopfSymbol
 
     var body: some View {
         Image("ProfilWechsel")
@@ -278,7 +261,6 @@ struct KontoSymbol: View {
             .scaledToFit()
             .frame(width: groesse, height: groesse)
             .foregroundStyle(farbe)
-            .offset(x: 1)
             .accessibilityHidden(true)
     }
 }
@@ -489,7 +471,8 @@ private struct KontoPanelHoehe: PreferenceKey {
 struct KontoKnopf: View {
     var body: some View {
         KontoMenue {
-            Glasknopf { KontoSymbol() }
+            // 26 pt Inhalt → Kreis 44 pt (Vorlage: 134 px)
+            Glasknopf(breite: 26) { KontoSymbol() }
         }
     }
 }
@@ -744,7 +727,7 @@ struct Hinweisfeld: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            KalenderSymbol(inhalt: .stern, groesse: 24)
+            KalenderSymbol(groesse: 24)
                 .foregroundStyle(Self.symbolFarbe)
                 .frame(width: 24, height: 24)
                 .accessibilityHidden(true)

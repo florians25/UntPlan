@@ -342,6 +342,7 @@ jobs:
           foto 30_Mitteilungen_hell $SL -uiAnsicht mitteilungen
           # Hellmodus: Wochenplan mit Schatten der Stunden- und Aufsichtskarten
           foto 31_Woche_Lehrkraft_hell $L -uiAnsicht woche
+          foto 32_Woche_Klasse_hell -uiLogin bec -uiPasswort Lehrer1234!x -uiPlan klasse:6a -uiDatum $(python3 -c "import datetime as d; print(d.date.today()+d.timedelta(days=21))") -uiAnsicht woche
           xcrun simctl ui $U appearance dark
           ls -la fotos
 
