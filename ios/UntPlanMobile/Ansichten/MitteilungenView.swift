@@ -156,9 +156,7 @@ struct MitteilungenView: View {
                 HStack(spacing: 12) {
                     KontoMenue {
                         Glasrund {
-                            // Hell (Vorlage): Symbol 29,5 pt, Mitte 38 pt vom Rand
-                            KontoSymbol(groesse: hell ? 29.5 : 26, farbe: Self.kontoFarbe)
-                                .offset(x: hell ? -1.7 : 0, y: hell ? -0.33 : 0)
+                            KontoSymbol(farbe: Self.kontoFarbe)
                         }
                     }
                     Spacer(minLength: 8)

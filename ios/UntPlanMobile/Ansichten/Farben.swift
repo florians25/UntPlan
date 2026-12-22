@@ -61,6 +61,8 @@ enum Farben {
     static let detailLinie = Color(hell: 0xDBDFE5, dunkel: 0x323D45)
     /// Zeichen in den runden Glasknöpfen (X, ⋮, Haken)
     static let knopfSymbol = Color(hell: 0x7F8D9A, dunkel: 0x8E9CAA)
+    /// (i) und ⋮ oben im Stundenplan (hell wie die Vorlage #7f8d9a)
+    static let leistenSymbol = Color(hell: 0x7F8D9A, dunkel: 0xC9D1D8)
     /// Haken im Glasknopf „Sichern“, solange nichts zu sichern ist
     static let knopfSymbolAus = Color(hell: 0xB0B0B1, dunkel: 0x5C5C60)
     /// Oranger Haken im Glasknopf „Sichern“, sobald gesichert werden kann (Vorlagen fbcdb9e9 hell #fe6033, f32d5ffe dunkel #ff6d41)
@@ -177,7 +179,7 @@ enum Farben {
 
     // Untere Leiste (Glas)
     static let leisteText = Color(hell: 0x2B333A, dunkel: 0xC9CED3)
-    static let leisteAktiv = Color(hell: 0x253746, dunkel: 0xFFFFFF)
+    static let leisteAktiv = Color(hell: 0x10161D, dunkel: 0xFFFFFF)
     /// Helles Feld hinter dem aktiven Reiter der oberen Kapsel (iPad)
     static let reiterAktiv = Color(hell: 0xF4ECE7, dunkel: 0xFFFFFF, deckkraftHell: 0.95, deckkraftDunkel: 0.13)
 

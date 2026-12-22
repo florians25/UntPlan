@@ -390,12 +390,22 @@ struct StundenplanView: View {
                 plantitel
             }
         }
-        // (i) (nur bei Klassenplänen) und ⋮ wie in der Vorlage nebeneinander (iPhone und iPad)
+        // (i) (nur bei Klassenplänen) und ⋮ wie in der Vorlage nebeneinander. iPhone: Zeichen 44 pt auseinander in einer
+        // 88,7 pt breiten Kapsel – als ein Eintrag, denn einzelne Einträge hält das System 52 pt auseinander
         ToolbarItemGroup(placement: .topBarTrailing) {
-            if typ == "klasse" {
-                infoMenue
+            if typ == "klasse" && !istBreit {
+                HStack(spacing: 0) {
+                    infoMenue
+                        .padding(.trailing, 11)
+                    menue
+                        .padding(.leading, 11)
+                }
+            } else {
+                if typ == "klasse" {
+                    infoMenue
+                }
+                menue
             }
-            menue
         }
     }
 
@@ -427,8 +437,7 @@ struct StundenplanView: View {
             }
         } label: {
             Glasknopf(breite: 22) {
-                Image(systemName: "info.circle")
-                    .font(.system(size: 18, weight: .regular))
+                Infokreis()
             }
         }
         .tint(Color.primary)
@@ -453,15 +462,18 @@ struct StundenplanView: View {
             // Nur so breit wie der Name (höchstens 170 bzw. 360 pt): ein fest breiter Knopf würde von den Knöpfen rechts
             // aus der Mitte geschoben – so steht die Planauswahl immer oben mittig
             Hoechstbreite(breite: istBreit ? 360 : 170).callAsFunction {
-                HStack(spacing: 4) {
+                HStack(spacing: istBreit ? 4 : 6.7) {
                     Text(titel)
                         // Vorlage iPhone: 17 pt Regular (Versalhöhe 12 pt)
                         .font(.system(size: 17, weight: istBreit ? .medium : .regular))
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    // Vorlage 173: Pfeil 10,5 pt breit, dünn
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: istBreit ? 11 : 12, weight: .regular))
+                    if istBreit {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 11, weight: .regular))
+                    } else {
+                        Titelpfeil()
+                    }
                 }
             }
             .foregroundStyle(Farben.titelGrau)
@@ -535,6 +547,7 @@ struct StundenplanView: View {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 17, weight: .medium))
                     .rotationEffect(.degrees(90))
+                    .foregroundStyle(Farben.leistenSymbol)
             }
         }
         // Symbole im Menü schwarz bzw. weiß je nach Modus (nicht orange bzw. grau)
@@ -1684,6 +1697,56 @@ struct Rasterrahmen: Equatable {
     }
 }
 
+/// Maße der Systemschrift, um Text auf eine feste Grundlinie zu setzen.
+enum Schriftmass {
+    /// Höhe des Kopfs aus KW/Monat bzw. Wochentag/Tageszahl (iPhone)
+    static let kopfHoehe: CGFloat = 36.5
+
+    static func unterlaenge(_ schrift: CGFloat) -> CGFloat { schrift * 0.2412 }
+}
+
+private extension View {
+    /// Text mit der Grundlinie `linie` Punkte unter der Oberkante; das Feld endet an seiner Unterlänge.
+    func grundlinie(_ linie: CGFloat, schrift: CGFloat) -> some View {
+        frame(height: linie + Schriftmass.unterlaenge(schrift), alignment: .bottom)
+    }
+}
+
+/// Pfeil neben dem Plannamen (Vorlage: 31,5 × 17,9 px, Strich 4,5 px, runde Enden).
+private struct Titelpfeil: View {
+    var body: some View {
+        Path { p in
+            p.move(to: CGPoint(x: 0.75, y: 0.75))
+            p.addLine(to: CGPoint(x: 5.25, y: 5.22))
+            p.addLine(to: CGPoint(x: 9.75, y: 0.75))
+        }
+        .stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+        .frame(width: 10.5, height: 5.97)
+    }
+}
+
+/// Info-Zeichen oben rechts bei Klassenplänen (Vorlage: Kreis 72 px, Strich 4,5 px, „i“ mit Füßchen).
+private struct Infokreis: View {
+    var body: some View {
+        ZStack {
+            Path { p in
+                p.addEllipse(in: CGRect(x: 0.75, y: 0.75, width: 22.5, height: 22.5))
+                p.move(to: CGPoint(x: 10.2, y: 10.17))
+                p.addLine(to: CGPoint(x: 12, y: 10.17))
+                p.addLine(to: CGPoint(x: 12, y: 17.5))
+                p.move(to: CGPoint(x: 10.27, y: 17.5))
+                p.addLine(to: CGPoint(x: 13.73, y: 17.5))
+            }
+            .stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            Circle()
+                .frame(width: 2.4, height: 2.4)
+                .position(x: 12, y: 6.03)
+        }
+        .foregroundStyle(Farben.leistenSymbol)
+        .frame(width: 24, height: 24)
+    }
+}
+
 /// „KW / Monat“ links oben – steht beim Wischen fest. Ein Tipp führt zur aktuellen Woche (Tagesansicht: zurück zur Woche).
 struct KWFeld: View {
     let montag: Date
@@ -1693,22 +1756,50 @@ struct KWFeld: View {
     let antippen: () -> Void
     @Environment(\.colorScheme) private var schema
 
+    /// iPhone, Vorlagen hell in voller Auflösung (3 px/pt): passt „KW n“ in die schmale Spalte, steht die Woche größer und der
+    /// Monat 14 pt („KW 2“ 12,5 pt, „KW 51“ mit der schmalen 1 11,7 pt); sonst („KW 50“, „KW 52“) 11,25 und 17 pt. Grundlinien
+    /// ab Oberkante des Felds.
+    private var masse: (kw: CGFloat, monat: CGFloat, kwLinie: CGFloat, monatLinie: CGFloat) {
+        let kw = "\(Datumsformat.kalenderwoche(montag))"
+        if kw.count == 1 { return (12.5, 14, 13.1, 31.7) }
+        if kw.contains("1") { return (11.7, 14, 13, 31.05) }
+        return (11.25, 17, 10.95, 32.07)
+    }
+
+    private var kwText: some View {
+        Text("KW \(Datumsformat.kalenderwoche(montag))").foregroundStyle(Farben.kopfText2)
+    }
+
+    private var monatText: some View {
+        Text(Wochenkopf.monat(montag)).tracking(-0.18).foregroundStyle(Farben.kopfText)
+    }
+
     var body: some View {
-        // Vorlage (3 px/pt): „KW“ 11,5 pt Regular, Monat 17,5 pt Semibold (Versalhöhe 8 bzw. 12,33 pt), Abstand 2 pt
-        VStack(alignment: .leading, spacing: kompakt ? 2 : 3) {
-            Text("KW \(Datumsformat.kalenderwoche(montag))")
-                .font(.system(size: kompakt ? 11.5 : 12, weight: .regular))
-                .foregroundStyle(Farben.kopfText2)
-            Text(Wochenkopf.monat(montag))
-                // Monat 17,5 pt Semibold (Versalhöhe 12,33 pt), hell und dunkel gleich
-                .font(.system(size: kompakt ? 17.5 : 18, weight: kompakt ? .semibold : .medium))
-                .tracking(-0.18)
-                .foregroundStyle(Farben.kopfText)
+        Group {
+            if kompakt {
+                let m = masse
+                VStack(alignment: .leading, spacing: 0) {
+                    kwText
+                        .font(.system(size: m.kw))
+                        .fixedSize()
+                        .grundlinie(m.kwLinie, schrift: m.kw)
+                    monatText
+                        .font(.system(size: m.monat, weight: .semibold))
+                        .fixedSize()
+                        .grundlinie(m.monatLinie - m.kwLinie - Schriftmass.unterlaenge(m.kw), schrift: m.monat)
+                }
+                .frame(width: breite, height: Schriftmass.kopfHoehe, alignment: .top)
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    kwText.font(.system(size: 12))
+                    monatText.font(.system(size: 18, weight: .medium))
+                }
+                .padding(.leading, 6)
+                .frame(width: breite, alignment: .leading)
+            }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.6)
-        .padding(.leading, kompakt ? 4.5 : 6)
-        .frame(width: breite, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture { antippen() }
         .accessibilityElement(children: .combine)
@@ -1737,16 +1828,25 @@ struct KopfSeite: View, Equatable {
         HStack(alignment: .bottom, spacing: 0) {
             ForEach(tage, id: \.self) { iso in
                 let heute = Datumsformat.istHeute(iso)
-                VStack(spacing: kompakt ? 2 : 3) {
-                    // Vorlage (3 px/pt): Wochentag 12,3 pt Regular, Tageszahl 16,5 pt Semibold (Ziffernhöhe 11,67 pt)
-                    Text(Datumsformat.anzeige(iso, "EE"))
-                        .font(.system(size: kompakt ? 12.3 : 12.5, weight: .regular))
-                        .foregroundStyle(heute ? Farben.heute : Farben.kopfText2)
-                    Text(Datumsformat.anzeige(iso, "d"))
-                        .font(.system(size: kompakt ? 16.5 : 18, weight: kompakt ? .semibold : .medium))
-                        .tracking(-0.36)
-                        .foregroundStyle(heute ? Farben.heute : Farben.kopfText)
+                // Vorlagen hell (3 px/pt): Wochentag 12,5 pt Regular, Tageszahl 15,7 pt Semibold (Ziffernhöhe 34 px), Grundlinien
+                // 12,37 und 32,4 pt unter der Oberkante
+                let wochentag = Text(Datumsformat.anzeige(iso, "EE"))
+                    .font(.system(size: 12.5, weight: .regular))
+                    .foregroundStyle(heute ? Farben.heute : Farben.kopfText2)
+                let zahl = Text(Datumsformat.anzeige(iso, "d"))
+                    .font(.system(size: kompakt ? 15.7 : 18, weight: kompakt ? .semibold : .medium))
+                    .tracking(kompakt ? 0.4 : -0.36)
+                    .foregroundStyle(heute ? Farben.heute : Farben.kopfText)
+                VStack(spacing: kompakt ? 0 : 3) {
+                    if kompakt {
+                        wochentag.grundlinie(12.37, schrift: 12.5)
+                        zahl.grundlinie(32.4 - 12.37 - Schriftmass.unterlaenge(12.5), schrift: 15.7)
+                    } else {
+                        wochentag
+                        zahl
+                    }
                 }
+                .frame(height: kompakt ? Schriftmass.kopfHoehe : nil, alignment: .top)
                 .lineLimit(1)
                 .frame(width: spaltenBreite)
                 .contentShape(Rectangle())
