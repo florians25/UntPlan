@@ -2934,22 +2934,10 @@ public sealed partial class HauptFenster
                     f.SelbsttestAuswahlZeigen(spalte);
                     Warten(150);
                     if (tabelle.EditingControl is not ComboBox { DroppedDown: true } cb) throw new InvalidOperationException($"Auswahlliste {spalte} öffnet nicht.");
-                    cb.SelectAll();
-                    if (text.Length == 0) Steuerelemente.ListenSuche.SelbsttestTippen(cb, "\b");
-                    else
-                    {
-                        void Spur(object? o, EventArgs e) => log.Add($"MASS  27a DIAG Text „{cb.Text}“ " + string.Join(" < ", Environment.StackTrace.Split('\n').Where(l => l.Contains("UntPlan")).Skip(1).Take(5).Select(l => l.Trim().Split('(')[0])));
-                        void Zeichen(object? o, KeyPressEventArgs e) => log.Add($"MASS  27a DIAG Zeichen „{e.KeyChar}“ {(int)e.KeyChar} {e.Handled}");
-                        cb.TextChanged += Spur;
-                        cb.KeyPress += Zeichen;
-                        foreach (var ch in text)
-                        {
-                            Steuerelemente.ListenSuche.SelbsttestTippen(cb, ch.ToString());
-                            log.Add($"MASS  27a DIAG nach „{ch}“: „{cb.Text}“ Marke {cb.SelectionStart}+{cb.SelectionLength}");
-                        }
-                        cb.TextChanged -= Spur;
-                        cb.KeyPress -= Zeichen;
-                    }
+                    cb.Focus();
+                    // echte Tasten; das Öffnen hat den bisherigen Text markiert, Tippen bzw. Entf ersetzt ihn
+                    SendKeys.SendWait(text.Length == 0 ? "{DEL}" : text);
+                    Warten(150);
                     var getippt = cb.Text;
                     Steuerelemente.ListenSuche.SelbsttestTaste(cb, Keys.Enter);
                     Warten(100);
