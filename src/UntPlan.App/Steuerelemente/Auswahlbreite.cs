@@ -193,6 +193,10 @@ public static class Auswahlbreite
             case DataGridView g:
                 // jede Tabelle flimmerfrei (doppelte Pufferung), auch ohne gemeinsame Rastergestaltung
                 Ui.DoppeltPuffern(g);
+                // vertiefter Rahmen: beim Vergrößern und waagerechten Rollen blieb die rechte Kante als senkrechte Striche in Überschrift
+                // und Zeilen stehen (z. B. Stundenliste unter dem Plan) – die Tabelle danach ganz neu zeichnen
+                g.SizeChanged += (_, _) => { if (g.IsHandleCreated) g.Invalidate(); };
+                g.Scroll += (_, e) => { if (e.ScrollOrientation == ScrollOrientation.HorizontalScroll) g.Invalidate(); };
                 // Auswahlzellen jeder Tabelle (auch in Dialogen) mit demselben Baustein wie die Vertretungsliste: Kurz- und Langname,
                 // Direktsuche, Enter/Tab übernimmt, Esc stellt zurück, ungültige Eingabe bleibt beim alten Wert
                 if (!SuchKombi.IstAktiv(g)) SuchKombi.Aktivieren(g);
