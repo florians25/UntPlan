@@ -340,6 +340,8 @@ jobs:
           # Hellmodus: Mitteilungen (Posteingang des Schülerkontos) im hellen Erscheinungsbild
           xcrun simctl ui $U appearance light
           foto 30_Mitteilungen_hell $SL -uiAnsicht mitteilungen
+          # Hellmodus: Wochenplan mit Schatten der Stunden- und Aufsichtskarten
+          foto 31_Woche_Lehrkraft_hell $L -uiAnsicht woche
           xcrun simctl ui $U appearance dark
           ls -la fotos
 
