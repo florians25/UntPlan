@@ -37,6 +37,9 @@ public static class SuchKombi
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DataGridView, Bearbeitung> Laufend = new();
 
+    /// <summary>Zelle mit Auswahlliste (Auswahlspalte oder <see cref="ListenSpalte"/>)?</summary>
+    public static bool IstAuswahl(DataGridViewCell? c) => c is DataGridViewComboBoxCell or ListenZelle;
+
     public static bool IstAktiv(DataGridView g) => Aktiv.Contains(g);
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ComboBox, object> PfeilTabelle = new();
@@ -171,7 +174,8 @@ public static class SuchKombi
             // Beginn einer Bearbeitung: Zielzelle und Ausgangswert festhalten (gilt auch für Textzellen)
             b.Zelle = g.CurrentCell;
             b.Ausgang = g.CurrentCell?.FormattedValue?.ToString() ?? "";
-            if (e.Control is not ComboBox cb || g.CurrentCell is not DataGridViewComboBoxCell zelle) return;
+            if (g.CurrentCell is ListenZelle) b.Ausgang = ListenSpalte.Einzeilig(b.Ausgang);
+            if (e.Control is not ComboBox cb || g.CurrentCell is not { } zelle || !IstAuswahl(zelle)) return;
             var st = b.Stil;
             // eigene Listenschrift (wie bei den Absenzen) vor dem Einrichten setzen: Zeilenhöhe und Breite richten sich danach
             // die Tabelle wendet ihren Zellstil (Schrift) nach diesem Ereignis erneut auf das Eingabefeld an: deshalb auch im Zellstil setzen
@@ -183,6 +187,7 @@ public static class SuchKombi
             // wie im Vorbild: vor jedem Eintrag das Symbol seiner Elementart (Lehrkraft mit Doktorhut, Klasse, Raum)
             var symbol = ArtSymbol(cb);
             ListenSuche.Einrichten(cb, st is null && symbol is null ? null : text => MitSymbol(st?.Invoke(zelle, text), text, symbol));
+            if (zelle.OwningColumn is ListenSpalte ls) ListenSuche.ArtSetzen(cb, ls.Mehrfach, ls.NeuErlaubt, ls.AlleErlaubt);
             // Suchsymbol nur, wo das Fenster es ausdrücklich verlangt (Absenzen, Veranstaltungen, Sondereinsätze); die übrigen bleiben ohne Lupe
             if (b.Suchsymbol && (!b.LupeNurMitPlatz || PlatzFuerLupe(cb))) Lupe.Anbringen(cb);
             if (Pfeile.Add(cb))
@@ -206,7 +211,7 @@ public static class SuchKombi
         {
             // eine vorher registrierte Prüfung hat die Eingabe abgelehnt (Hinweis statt stiller Ersetzung durch „leer“)
             if (e.Cancel) return;
-            if (g.Columns[e.ColumnIndex] is not DataGridViewComboBoxColumn || g.EditingControl is not ComboBox cb) return;
+            if (g.Columns[e.ColumnIndex] is not (DataGridViewComboBoxColumn or ListenSpalte) || g.EditingControl is not ComboBox cb) return;
             // beim Tippen eingegrenzte Liste wieder vollständig: geprüft wird gegen alle Einträge
             ListenSuche.FilterAufheben(cb);
             if (cb.Items.Count == 0) return;
@@ -215,6 +220,13 @@ public static class SuchKombi
             var text = cb.Text.Trim();
             // unverändert (kein Suchtext, derselbe Wert wie zu Beginn): nichts ersetzen – auch Werte außerhalb der Liste bleiben
             if (!ListenSuche.HatSuchtext(cb) && string.Equals(text, b.Ausgang.Trim(), StringComparison.Ordinal)) return;
+            if (g.Columns[e.ColumnIndex] is ListenSpalte)
+            {
+                var fertig = ListenSuche.Aufgeloest(cb, text);
+                if (fertig is null) ListenSuche.UngueltigMelden(cb, text);
+                ListenSuche.TextSetzen(cb, fertig ?? b.Ausgang, true);
+                return;
+            }
             var namen = cb.Items.Cast<object>().Select(o => cb.GetItemText(o) ?? "").ToList();
             var i = text.Length == 0 ? namen.FindIndex(x => x.Length == 0) : ListenSuche.Treffer(cb, text);
             // ungültige Eingabe: vorherigen Wert der Zelle wiederherstellen statt etwas anderes (z. B. „leer“) zu übernehmen

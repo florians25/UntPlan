@@ -40,6 +40,125 @@ public static class ListenSuche
         public object[]? Alle;
         /// <summary>Die Einträge werden gerade ausgetauscht (keine Meldung „Auswahl geändert“ zählen).</summary>
         public bool Umbau;
+        /// <summary>Mehrere Kurznamen, durch Komma getrennt: gesucht wird mit dem Text nach dem letzten Komma.</summary>
+        public bool Mehrfach;
+        /// <summary>Texte außerhalb der Liste sind erlaubt: der getippte Text gilt, die Liste schlägt nur vor.</summary>
+        public bool NeuErlaubt;
+        /// <summary>„Alle Klassen“, „Alle Lehrkräfte außer …“ sind gültige Eingaben (Veranstaltungen).</summary>
+        public bool AlleErlaubt;
+        /// <summary>Mehrfach: vollständiger Text beim Öffnen der Liste bzw. nach dem letzten Tastendruck.</summary>
+        public string Basis = "";
+    }
+
+    // ---------------------------------------------------------------- mehrere Kurznamen in einem Feld (ListenSpalte)
+
+    /// <summary>Art der Zelle festlegen (nach <see cref="Einrichten"/>, das Eingabefeld wird für jede Zelle wiederverwendet).</summary>
+    internal static void ArtSetzen(ComboBox cb, bool mehrfach, bool neuErlaubt, bool alleErlaubt)
+    {
+        if (!Zustaende.TryGetValue(cb, out var z)) return;
+        z.Mehrfach = mehrfach;
+        z.NeuErlaubt = neuErlaubt;
+        z.AlleErlaubt = alleErlaubt;
+        z.Basis = cb.Text;
+    }
+
+    private static List<string> Namen(string text) =>
+        text.Split(new[] { ',', ';', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    /// <summary>„Alle Klassen“, „Alle Lehrkräfte außer …“: eigene Schreibweise der Veranstaltungen, kein Eintrag der Liste.</summary>
+    private static bool IstAlle(string text) =>
+        text.Trim() is { Length: >= 4 } t && t.StartsWith("alle", StringComparison.OrdinalIgnoreCase) && (t.Length == 4 || t[4] == ' ');
+
+    /// <summary>Gesuchter Text: bei mehreren Kurznamen der Teil nach dem letzten Komma.</summary>
+    private static string Suchteil(string text, Zustand z) =>
+        z.Mehrfach && !IstAlle(text) && text.LastIndexOfAny(new[] { ',', ';' }) is var i and >= 0 ? text[(i + 1)..] : text;
+
+    /// <summary>Gewählter Eintrag samt den davor getippten Kurznamen.</summary>
+    private static string MitVorherigen(string eintrag, Zustand z)
+    {
+        if (!z.Mehrfach || IstAlle(z.Basis) || z.Basis.LastIndexOfAny(new[] { ',', ';' }) is var i && i < 0) return eintrag;
+        return string.Join(",", Namen(z.Basis[..i]).Append(eintrag).Where(x => x.Length > 0).Distinct(StringComparer.CurrentCultureIgnoreCase));
+    }
+
+    /// <summary>Eingetragene Kurznamen; „Alle Klassen außer 5a“ steht für alle Einträge der Liste ohne 5a.</summary>
+    private static List<string> Eingetragen(ComboBox cb, Zustand z)
+    {
+        if (!z.AlleErlaubt || !IstAlle(z.Basis)) return Namen(z.Basis);
+        var ohne = z.Basis.IndexOf(" außer ", StringComparison.OrdinalIgnoreCase) is var i and >= 0 ? Namen(z.Basis[(i + 7)..]) : new List<string>();
+        return (z.Alle ?? cb.Items.Cast<object>()).Select(o => cb.GetItemText(o) ?? "").Where(x => x.Length > 0 && !ohne.Contains(x, StringComparer.CurrentCultureIgnoreCase)).ToList();
+    }
+
+    /// <summary>Strg+Klick: Eintrag zu den vorhandenen hinzufügen bzw. wieder herausnehmen.</summary>
+    private static string Umgeschaltet(ComboBox cb, string eintrag, Zustand z)
+    {
+        var namen = Eingetragen(cb, z);
+        if (namen.RemoveAll(x => string.Equals(x, eintrag, StringComparison.CurrentCultureIgnoreCase)) == 0 && eintrag.Length > 0) namen.Add(eintrag);
+        return string.Join(",", namen);
+    }
+
+    /// <summary>
+    /// Text einer Zelle mit mehreren bzw. freien Werten prüfen: Kurznamen in der Schreibweise der Liste, null = unbekannter Name
+    /// (nichts wird übernommen). Mit <paramref name="genau"/> gelten nur vollständige Kurznamen, sonst auch der beste Treffer.
+    /// </summary>
+    internal static string? Aufgeloest(ComboBox cb, string text, bool genau = false)
+    {
+        text = text.Trim();
+        if (!Zustaende.TryGetValue(cb, out var z) || text.Length == 0) return text;
+        var kurz = cb.Items.Cast<object>().Select(o => cb.GetItemText(o) ?? "").ToList();
+        string? Eintrag(string t) => kurz.FirstOrDefault(k => string.Equals(k, t, StringComparison.CurrentCultureIgnoreCase));
+        if (z.NeuErlaubt) return Eintrag(text) ?? text;
+        if (z.AlleErlaubt && IstAlle(text) && Eintrag(text) is null) return text;
+        var res = new List<string>();
+        foreach (var n in Namen(text))
+        {
+            // „???“ (offener Platz einer Veranstaltung) bleibt stehen
+            if ((n == "???" ? n : Eintrag(n)) is { } g) { res.Add(g); continue; }
+            // wie bisher auch durch Leerzeichen getrennt
+            var teile = n.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(Eintrag).ToList();
+            if (teile.Count > 1 && teile.All(t => t is not null)) { res.AddRange(teile!); continue; }
+            if (genau || Treffer(cb, n) is var i && i < 0) return null;
+            res.Add(kurz[Treffer(cb, n)]);
+        }
+        return string.Join(",", res.Distinct());
+    }
+
+    /// <summary>Text des Eingabefelds setzen, auch wenn er kein Eintrag der Liste ist; <paramref name="melden"/> = Zelle gilt als geändert.</summary>
+    internal static void TextSetzen(ComboBox cb, string text, bool melden)
+    {
+        if (!Zustaende.TryGetValue(cb, out var z)) return;
+        z.Umbau = true;
+        try
+        {
+            if (cb.SelectedIndex >= 0 && cb.GetItemText(cb.SelectedItem) != text) cb.SelectedIndex = -1;
+            if (cb.Text != text) cb.Text = text;
+        }
+        finally { z.Umbau = false; }
+        z.Basis = text;
+        VorherMerken(cb, z);
+        if (cb.Focused) { cb.SelectionStart = text.Length; cb.SelectionLength = 0; }
+        if (melden && cb is IDataGridViewEditingControl { EditingControlDataGridView: { } g }) g.NotifyCurrentCellDirty(true);
+    }
+
+    /// <summary>Mit der Maus gewählt: ein Klick setzt den Eintrag (wie bei den Absenzen), Strg+Klick ergänzt ihn und lässt die Liste offen.</summary>
+    private static void MehrfachGewaehlt(ComboBox cb, Zustand z, bool getippt)
+    {
+        var eintrag = cb.GetItemText(cb.SelectedItem) ?? "";
+        var strg = (Control.ModifierKeys & Keys.Control) != 0;
+        if (!strg && !(getippt && z.Basis.IndexOfAny(new[] { ',', ';' }) >= 0)) return;
+        var neu = getippt ? MitVorherigen(eintrag, z) : Umgeschaltet(cb, eintrag, z);
+        if (!cb.IsHandleCreated) return;
+        // erst wenn Windows die Liste geschlossen und den Eintrag in das Feld geschrieben hat
+        cb.BeginInvoke(() =>
+        {
+            if (!Bedienbar(cb)) return;
+            FilterAufheben(cb, z);
+            TextSetzen(cb, neu, true);
+            if (!strg) return;
+            cb.DroppedDown = true;
+            Cursor.Current = Cursors.Default;
+            // das Öffnen kann den Text verändern: die gesammelten Kurznamen bleiben stehen
+            if (cb.Text != neu) TextSetzen(cb, neu, true);
+        });
     }
 
     /// <summary>Zahl der Einträge, die eine geöffnete Liste höchstens zeigt (überall gleich, danach Rollbalken).</summary>
@@ -119,6 +238,7 @@ public static class ListenSuche
             var t = cb.GetItemText(cb.Items[z.VorherIndex]) ?? "";
             if (cb.Text != t) cb.Text = t;
         }
+        else if (z.Mehrfach || z.NeuErlaubt) TextSetzen(cb, z.VorherText, false);
         else if (cb.DropDownStyle != ComboBoxStyle.DropDownList && cb.Text != z.VorherText) cb.Text = z.VorherText;
         if (cb.DropDownStyle != ComboBoxStyle.DropDownList && cb.Focused) cb.SelectAll();
     }
@@ -153,7 +273,19 @@ public static class ListenSuche
     /// <summary>Markierten Treffer übernehmen (Enter, Tab); liefert false, wenn es keinen Treffer gibt.</summary>
     private static bool Uebernehmen(ComboBox cb, Zustand z)
     {
-        var i = z.Markiert >= 0 ? z.Markiert : z.Getippt ? Treffer(cb, cb.Text, z) : cb.SelectedIndex;
+        // eigener Text (neue Schülergruppe) bzw. fertig getippte Kurznamen („5a,5b,“, „Alle Klassen“): so übernehmen
+        if (z.Getippt && (z.NeuErlaubt || z.Mehrfach && (IstAlle(cb.Text) || Suchteil(cb.Text, z).Trim().Length == 0 && cb.Text.Trim().Length > 0)))
+        {
+            var eingabe = cb.Text;
+            z.Getippt = false;
+            Schliessen(cb);
+            FilterAufheben(cb, z);
+            if (Aufgeloest(cb, eingabe) is not { } fertig) { cb.Text = eingabe; z.Getippt = true; return false; }
+            TextSetzen(cb, fertig, true);
+            return true;
+        }
+        var getippt = z.Getippt;
+        var i = z.Markiert >= 0 ? z.Markiert : z.Getippt ? Treffer(cb, Suchteil(cb.Text, z), z) : cb.SelectedIndex;
         // Text gelöscht: den leeren Eintrag wählen (falls die Liste einen hat) – wie das Löschen einer Zelle
         if (i < 0 && z.Getippt && cb.Text.Trim().Length == 0)
             for (var k = 0; k < cb.Items.Count && i < 0; k++) if ((cb.GetItemText(cb.Items[k]) ?? "").Length == 0) i = k;
@@ -173,6 +305,11 @@ public static class ListenSuche
         var neu = cb.SelectedIndex != i || i != z.VorherIndex;
         Melden(cb, i, z.VorherIndex, z.Meldungen == z.MeldungenBeiVorher);
         var t = cb.GetItemText(cb.Items[i]) ?? "";
+        if (z.Mehrfach && getippt && MitVorherigen(t, z) is var alleNamen && alleNamen != t)
+        {
+            TextSetzen(cb, alleNamen, true);
+            return true;
+        }
         if (cb.Text != t) cb.Text = t;
         if (cb.DropDownStyle != ComboBoxStyle.DropDownList) cb.SelectAll();
         VorherMerken(cb, z);
@@ -410,6 +547,7 @@ public static class ListenSuche
             // Tabellenzellen setzen beim Öffnen Stil und Ergänzung zurück
             z.Stil = stil;
             z.Langname = langname;
+            z.Mehrfach = z.NeuErlaubt = z.AlleErlaubt = false;
             // die Tabelle hat die Einträge für diese Zelle neu gefüllt: keine Eingrenzung mehr
             z.Alle = null;
             z.Filtern = !z.Frei && cb is IDataGridViewEditingControl;
@@ -440,10 +578,18 @@ public static class ListenSuche
         cb.Enter += (_, _) => VorherMerken(cb, z);
         // Wert ohne Tippen geändert (Programm, Durchschalter, Klick in die Liste): neuer Ausgangswert
         cb.SelectedIndexChanged += (_, _) => { if (z.Umbau) return; z.Meldungen++; if (!z.Getippt && !cb.DroppedDown) VorherMerken(cb, z); };
-        cb.SelectionChangeCommitted += (_, _) => { if (cb.SelectedIndex >= 0) { z.Getippt = false; z.Markiert = -1; } };
+        cb.SelectionChangeCommitted += (_, _) =>
+        {
+            if (cb.SelectedIndex < 0) return;
+            var getippt = z.Getippt;
+            z.Getippt = false;
+            z.Markiert = -1;
+            if (z.Mehrfach) MehrfachGewaehlt(cb, z, getippt);
+        };
         cb.DropDown += (_, _) =>
         {
             LangnamenNeu();
+            if (!z.Getippt) z.Basis = cb.Text;
             KompakteZeilen(cb);
             Breite(cb, z);
             NachUnten(cb);
@@ -481,6 +627,11 @@ public static class ListenSuche
                 if (cb.DroppedDown) return;
                 // eingegrenzte Liste wieder vollständig (Treffer und Ausgangswert beziehen sich auf alle Einträge)
                 FilterAufheben(cb, z);
+                if (z.Getippt && (z.Mehrfach || z.NeuErlaubt))
+                {
+                    if (Aufgeloest(cb, cb.Text, genau: true) is { } fertig) TextSetzen(cb, fertig, true); else Ablehnen(cb, z);
+                    return;
+                }
                 if (z.Getippt && !IstEintrag(cb, cb.Text.Trim())) { Ablehnen(cb, z); return; }
                 // genau einen Eintrag getippt und daneben geklickt: übernehmen wie mit Enter (mit Meldung, nie still)
                 if (z.Getippt && !z.Frei) { if (!Uebernehmen(cb, z)) Ablehnen(cb, z); return; }
@@ -509,6 +660,7 @@ public static class ListenSuche
             // freies Feld: der Text bleibt, wie getippt; eine offene Liste zeigt nur den passenden Vorschlag
             if (z.Frei) { if (cb.DroppedDown) ListeMarkieren(cb, Treffer(cb, cb.Text, z)); return; }
             z.Getippt = true;
+            z.Basis = cb.Text;
             Suchen(cb, z);
         };
         // Tab übernimmt den markierten Treffer (wie Enter), danach geht der Fokus normal weiter; ohne Treffer bleibt der alte Wert
@@ -713,7 +865,8 @@ public static class ListenSuche
             cb.SelectionLength = 0;
         }
         Eingrenzen(cb, z);
-        z.Markiert = Treffer(cb, text, z);
+        // neue Namen erlaubt: Enter übernimmt den getippten Text, deshalb keinen Vorschlag markieren
+        z.Markiert = z.NeuErlaubt ? -1 : Treffer(cb, Suchteil(text, z), z);
         ListeMarkieren(cb, z.Markiert);
         ListeNeuZeichnen(cb);
         // Windows gleicht die offene Liste nach dem Tastendruck selbst mit dem Text ab (bei selbst gezeichneten Einträgen ohne Treffer):
@@ -1002,7 +1155,7 @@ public static class ListenSuche
     {
         if (!z.Filtern) return;
         var alle = z.Alle ?? cb.Items.Cast<object>().ToArray();
-        var such = cb.Text.Trim();
+        var such = Suchteil(cb.Text, z).Trim();
         var passend = such.Length == 0 ? alle : alle.Where(o => PasstZurSuche(cb, z, o, such)).ToArray();
         if (passend.Length == 0) passend = alle;
         if (z.Alle is null && passend.Length == alle.Length) return;
@@ -1121,7 +1274,9 @@ public static class ListenSuche
         var text = cb.GetItemText(cb.Items[e.Index]) ?? "";
         var s = z?.Stil?.Invoke(text);
         var zusatz = !string.IsNullOrEmpty(s?.Zusatz) ? s.Value.Zusatz : Zusatz(cb.Items[e.Index], text, z?.Langname);
-        var ausgewaehlt = (e.State & DrawItemState.Selected) != 0;
+        // mehrere Kurznamen: auch die schon eingetragenen Einträge hervorheben
+        var ausgewaehlt = (e.State & DrawItemState.Selected) != 0 ||
+                          z is { Mehrfach: true, Getippt: false } && text.Length > 0 && Eingetragen(cb, z).Contains(text, StringComparer.CurrentCultureIgnoreCase);
         // Tabellenzellen: Liste wie im Vorbild immer weiß (nicht in der Farbe der Zeile bzw. einer Fehlermarkierung)
         var grund = cb is IDataGridViewEditingControl ? Color.White : cb.BackColor;
         var hinter = ausgewaehlt ? Aufklappliste.AuswahlHintergrund : s?.Hintergrund is Color h && h != Color.Empty ? h : grund;
@@ -1139,7 +1294,7 @@ public static class ListenSuche
         var schrift = Ui.OhneFett(cb.Font);
         var kurzBreite = string.IsNullOrEmpty(zusatz) ? r.Width - 4 : Math.Min(Math.Max(64, KurzSpalte(cb, schrift)), r.Width / 2);
         // beim Tippen die Fundstelle hinterlegen (im Kurznamen, sonst im Langnamen), damit man sieht, warum der Eintrag passt
-        var such = z is { Getippt: true } ? cb.Text : Tippsuchtext(cb);
+        var such = z is { Getippt: true } ? Suchteil(cb.Text, z) : Tippsuchtext(cb);
         var kurzRect = new Rectangle(r.X + 4, r.Y, kurzBreite, r.Height);
         var langRect = new Rectangle(r.X + 10 + kurzBreite, r.Y, r.Width - kurzBreite - 12, r.Height);
         if (such.Trim().Length > 0)

@@ -13,6 +13,7 @@ namespace UntPlan.App;
 public sealed partial class HauptFenster
 {
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern void mouse_event(uint flags, int dx, int dy, int daten, UIntPtr extra);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern void keybd_event(byte taste, byte scan, uint flags, UIntPtr extra);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetDpiForSystem();
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetThreadDpiAwarenessContext();
@@ -1723,23 +1724,14 @@ public sealed partial class HauptFenster
                 {
                     va.SelbsttestAuswahlZeigen(spalte);
                     Warten(500);
-                    Pruefen(Steuerelemente.MehrfachAuswahl.Offen is { Visible: true }, $"Aufklappliste der Spalte {spalte} nicht offen.");
-                    var l = Steuerelemente.MehrfachAuswahl.Offen!;
-                    log.Add($"MASS  V52 Liste {spalte}: {l.RectangleToScreen(l.ClientRectangle)}, Zeile {l.ItemHeight}, Schrift {l.Font.Name} {l.Font.SizeInPoints}");
-                    Pruefen(l.ItemHeight == 16, "Zeilenhöhe der Aufklappliste nicht 16 Pixel wie im Vorbild.");
+                    var gl = Ui.Tabellen(va).First();
+                    Pruefen(gl.EditingControl is ComboBox { DroppedDown: true }, $"Aufklappliste der Spalte {spalte} nicht offen.");
+                    var l = (ComboBox)gl.EditingControl!;
+                    log.Add($"MASS  V52 Liste {spalte}: {l.RectangleToScreen(l.ClientRectangle)}, Breite {l.DropDownWidth}, Schrift {l.Font.Name} {l.Font.SizeInPoints}");
                     Foto(Path.Combine(ordner, bild));
-                    if (spalte == "K")
-                    {
-                        // Liste wie im Vorbild 141 Pixel breit ohne Knöpfe; nach einer Mehrfachauswahl erscheinen „Alle“, „Inverse“,
-                        // „Markierte“, „Ok“, „Abbrechen“ wie im Dialog „Auswahl“
-                        var (knoepfe, b0, b1) = Steuerelemente.MehrfachAuswahl.SelbsttestMehrfach();
-                        log.Add($"MASS  V52 Mehrfachauswahl: Breite {b0} → {b1}, Knöpfe {string.Join(", ", knoepfe)}");
-                        Pruefen(b0 == 141, $"Klassenliste {b0} statt 141 Pixel breit.");
-                        Pruefen(knoepfe.SequenceEqual(new[] { "Alle", "Inverse", "Markierte", "Ok", "Abbrechen" }), "Knopfleiste der Mehrfachauswahl: " + string.Join(", ", knoepfe));
-                        Warten(300);
-                        Foto(Path.Combine(ordner, "V52c2_Liste_Klasse_mehrfach_F.png"));
-                    }
-                    Steuerelemente.MehrfachAuswahl.SelbsttestSchliessen();
+                    l.DroppedDown = false;
+                    gl.CancelEdit();
+                    gl.EndEdit();
                     Warten(200);
                 }
                 va.Close();
@@ -1765,9 +1757,11 @@ public sealed partial class HauptFenster
                                 SendKeys.Send("%{DOWN}");
                                 break;
                             case 1:
-                                log.Add($"MASS  V52 Sondereinsätze Lehrerliste offen: {Steuerelemente.MehrfachAuswahl.Offen is { Visible: true }}");
+                                if (g.EditingControl is not ComboBox { DroppedDown: true } offen) { fehler = "Lehrerliste öffnet mit Alt+↓ nicht."; break; }
                                 Foto(Path.Combine(ordner, "V52d_Sondereinsaetze_Lehrer_F.png"));
-                                Steuerelemente.MehrfachAuswahl.SelbsttestSchliessen();
+                                offen.DroppedDown = false;
+                                g.CancelEdit();
+                                g.EndEdit();
                                 break;
                             case 2:
                                 var t2 = new System.Windows.Forms.Timer { Interval = 700 };
@@ -1827,39 +1821,45 @@ public sealed partial class HauptFenster
                 va.SelbsttestNeueZeile();
                 Warten(300);
                 var g = Ui.Tabellen(va).First();
-                if (!Steuerelemente.MehrfachAuswahl.IstAngebunden(g)) fehler.Add("Veranstaltungen: Auswahlzellen nicht über den gemeinsamen Baustein");
-                // Alt+↓ öffnet
+                ComboBox? Offen() => g.EditingControl is ComboBox { DroppedDown: true } c && g.IsCurrentCellInEditMode ? c : null;
+                var klassen = Stammdaten.Sortiert(AppZustand.D, ElementTyp.Klasse).Where(k => !k.Ignorieren).Select(k => k.Kurzname).ToList();
+                var (k1, k2) = (klassen[1], klassen[2]);
+                // Alt+↓ öffnet, Tippen und Tab übernehmen
                 g.Focus();
-                Aufrufen(g, "OnKeyDown", new KeyEventArgs(Keys.Alt | Keys.Down));
+                SendKeys.SendWait("%{DOWN}");
                 Warten(300);
-                if (Steuerelemente.MehrfachAuswahl.Offen is not { Visible: true } liste) { fehler.Add("Alt+↓ öffnet die Klassenliste nicht"); }
+                if (Offen() is not { } liste) fehler.Add("Alt+↓ öffnet die Klassenliste nicht");
                 else
                 {
-                    // Tippen: bester Treffer (Kurzname beginnt), danach Tab übernimmt
-                    var ziel = Stammdaten.Sortiert(AppZustand.D, ElementTyp.Klasse).Where(k => !k.Ignorieren).Skip(1).First().Kurzname;
-                    foreach (var z in ziel) Aufrufen(liste, "OnKeyPress", new KeyPressEventArgs(z));
-                    var markiert = liste.SelectedItems.Cast<Steuerelemente.MehrfachAuswahl.Eintrag>().Select(x => x.Kurz).ToList();
-                    if (!markiert.SequenceEqual(new[] { ziel })) fehler.Add($"Tippen „{ziel}“ markiert {string.Join(",", markiert)}");
-                    Aufrufen(liste, "OnKeyDown", new KeyEventArgs(Keys.Tab));
+                    // mehrere Klassen nacheinander: nach dem Komma wird mit dem nächsten Namen gesucht
+                    Steuerelemente.ListenSuche.SelbsttestTippen(liste, k1 + "," + k2);
+                    Warten(200);
+                    Steuerelemente.ListenSuche.SelbsttestTaste(liste, Keys.Enter);
+                    Warten(100);
+                    if (liste.Text != k1 + "," + k2) fehler.Add($"Enter nach „{k1},{k2}“ ergibt „{liste.Text}“");
+                    g.EndEdit();
                     Warten(300);
-                    if (Steuerelemente.MehrfachAuswahl.Offen != null) fehler.Add("Tab schließt die Liste nicht");
-                    var wert = g.Rows.Cast<DataGridViewRow>().Select(r => r.Cells["K"].Value?.ToString()).FirstOrDefault(v => v == ziel);
-                    if (wert != ziel) fehler.Add($"Tab übernimmt „{ziel}“ nicht in die Zelle");
+                    if (!AppZustand.D.Veranstaltungen.Any(v => v.KlassenIds.Count == 2 && v.KlassenIds.All(i => AppZustand.D.Klassen.First(x => x.Id == i).Kurzname is { } n && (n == k1 || n == k2))))
+                        fehler.Add("zwei getippte Klassen nicht gespeichert");
                 }
-                // F4 öffnet, Esc schließt ohne Änderung
+                // F4 öffnet, Esc verwirft
                 va.SelbsttestNeueZeile();
                 Warten(150);
-                Aufrufen(g, "OnKeyDown", new KeyEventArgs(Keys.F4));
+                g.Focus();
+                SendKeys.SendWait("{F4}");
                 Warten(300);
-                if (Steuerelemente.MehrfachAuswahl.Offen is not { Visible: true } l2) fehler.Add("F4 öffnet die Liste nicht");
+                if (Offen() is not { } l2) fehler.Add("F4 öffnet die Liste nicht");
                 else
                 {
-                    var zeilen = g.Rows.Count;
-                    Aufrufen(l2, "OnKeyPress", new KeyPressEventArgs('0'));
-                    Aufrufen(l2, "OnKeyDown", new KeyEventArgs(Keys.Escape));
-                    Warten(300);
-                    if (Steuerelemente.MehrfachAuswahl.Offen != null) fehler.Add("Esc schließt die Liste nicht");
-                    if (g.Rows.Count != zeilen) fehler.Add("Esc hat trotzdem einen Eintrag übernommen");
+                    var zahl = AppZustand.D.Veranstaltungen.Count;
+                    Steuerelemente.ListenSuche.SelbsttestTippen(l2, k1);
+                    Steuerelemente.ListenSuche.SelbsttestTaste(l2, Keys.Escape);
+                    Warten(200);
+                    if (l2.DroppedDown) fehler.Add("Esc schließt die Liste nicht");
+                    if (l2.Text.Length > 0) fehler.Add($"Esc lässt „{l2.Text}“ stehen");
+                    g.EndEdit();
+                    Warten(200);
+                    if (AppZustand.D.Veranstaltungen.Count != zahl) fehler.Add("Esc hat trotzdem einen Eintrag übernommen");
                 }
                 va.Close();
                 // Unterricht (Spalte Klassen) nutzt denselben Baustein
@@ -1881,20 +1881,18 @@ public sealed partial class HauptFenster
         }, -1);
         Schritt("V57_Auswahllisten_wie_Absenzen", () =>
         {
-            // Auswahllisten der Veranstaltungen (Fa., Grund) und der Sondereinsätze (Fach, Raum) sehen aus und verhalten sich genau
+            // alle Auswahllisten der Veranstaltungen und der Sondereinsätze sehen aus und verhalten sich genau
             // wie bei der Eingabe von Absenzen (Lehrer, Grund): gemeinsamer Baustein SuchKombi.WieAbsenzen, gleiche Spalteneinstellung,
             // gleiche Schrift, Lupe, Direktsuche (Aufklappen, Tippen, Enter), Liste mit Kurz- und Langnamen; die Mehrfachauswahl
             // (Klassen, Lehrer, Räume) zeigt dieselben Symbole und Langnamen wie die Absenzen
             var sicherung = Dokument.Klonen(AppZustand.D);
             var fehler = new List<string>();
             var protokoll = new List<string>();
-            string Spaltenkennung(DataGridViewComboBoxColumn c) =>
-                $"Flat={c.FlatStyle} Anzeige={c.DisplayStyle}/{c.DisplayStyleForCurrentCellOnly} AutoComplete={c.AutoComplete} Sichtbar={c.MaxDropDownItems} Sort={c.SortMode} Leer={c.Items.Count > 0 && Equals(c.Items[0], "")}";
             // Bearbeitung der Zelle beginnen und die Einstellungen der Auswahlliste lesen (danach ohne Änderung abbrechen)
             string? Listenkennung(string ort, DataGridView g, string spalte, bool lupeOptional)
             {
-                if (g.Columns[spalte] is not DataGridViewComboBoxColumn c) { fehler.Add($"{ort} {spalte}: keine Auswahlspalte"); return null; }
-                var zeile = g.Rows.Cast<DataGridViewRow>().LastOrDefault(r => r.Visible && !r.Cells[c.Index].ReadOnly && r.Cells[c.Index] is DataGridViewComboBoxCell);
+                if (g.Columns[spalte] is not { } c || c is not (DataGridViewComboBoxColumn or Steuerelemente.ListenSpalte)) { fehler.Add($"{ort} {spalte}: keine Auswahlspalte"); return null; }
+                var zeile = g.Rows.Cast<DataGridViewRow>().LastOrDefault(r => r.Visible && !r.Cells[c.Index].ReadOnly && Steuerelemente.SuchKombi.IstAuswahl(r.Cells[c.Index]));
                 if (zeile is null) { fehler.Add($"{ort} {spalte}: keine bearbeitbare Zeile"); return null; }
                 g.Focus();
                 g.CurrentCell = zeile.Cells[c.Index];
@@ -1910,10 +1908,10 @@ public sealed partial class HauptFenster
                 cb.DroppedDown = false;
                 var k = $"Stil={cb.DropDownStyle} AutoComplete={cb.AutoCompleteMode} Zeichnen={cb.DrawMode} Sichtbar={cb.MaxDropDownItems} Schrift={cb.Font.Name} {cb.Font.SizeInPoints} " +
                         $"Zeile={cb.ItemHeight} Breite>={(breite >= Steuerelemente.ListenSuche.MindestListenbreite ? "ok" : breite.ToString())}";
-                protokoll.Add($"{ort} {spalte}: {k} Lupe={lupe} | {Spaltenkennung(c)}");
+                protokoll.Add($"{ort} {spalte}: {k} Lupe={lupe}");
                 g.CancelEdit();
                 g.EndEdit();
-                return k + " | " + Spaltenkennung(c);
+                return k;
             }
             try
             {
@@ -1933,7 +1931,7 @@ public sealed partial class HauptFenster
                 Warten(300);
                 var gv = Ui.Tabellen(va).First();
                 if (!Steuerelemente.SuchKombi.IstWieAbsenzen(gv)) fehler.Add("Veranstaltungen: nicht über SuchKombi.WieAbsenzen");
-                foreach (var sp in new[] { "F", "G" })
+                foreach (var sp in new[] { "K", "KT", "L", "R", "F", "G", "SG" })
                     if (Listenkennung("Veranstaltungen", gv, sp, true) is { } k && vorbild != null && k != vorbild) fehler.Add($"Veranstaltungen {sp}: {k} statt {vorbild}");
                 va.Close();
                 // Sondereinsätze (modal): Tabelle prüfen, dann abbrechen
@@ -1948,7 +1946,7 @@ public sealed partial class HauptFenster
                     {
                         var g = Ui.Tabellen(f).First();
                         if (!Steuerelemente.SuchKombi.IstWieAbsenzen(g)) fehler.Add("Sondereinsätze: nicht über SuchKombi.WieAbsenzen");
-                        foreach (var sp in new[] { "F", "R" })
+                        foreach (var sp in new[] { "L", "K", "F", "R", "G" })
                             if (Listenkennung("Sondereinsätze", g, sp, false) is { } k && vorbild != null && k != vorbild) fehler.Add($"Sondereinsätze {sp}: {k} statt {vorbild}");
                     }
                     catch (Exception ex) { fehler.Add("Sondereinsätze: " + ex.Message); }
@@ -2026,7 +2024,32 @@ public sealed partial class HauptFenster
                 va.SelbsttestNeueZeile();
                 Warten(300);
                 var gv = Ui.Tabellen(va).First();
-                Pruefen("Veranstaltungen", gv, gv.Rows[gv.Rows.Count - 1], "F", "G");
+                var neueZeile = gv.Rows[gv.Rows.Count - 1];
+                foreach (var (a, b) in new[] { ("F", "G"), ("K", "KT"), ("L", "R"), ("R", "K"), ("KT", "L"), ("G", "SG") }) Pruefen("Veranstaltungen", gv, neueZeile, a, b);
+                // Strg+Klick in der offenen Liste sammelt mehrere Klassen, die Liste bleibt dabei offen
+                Klick(Zelle(gv, neueZeile, "K"));
+                if (gv.EditingControl is not ComboBox { DroppedDown: true } sammeln || Steuerelemente.ListenSuche.ListenFenster(sammeln) is not { } feld) fehler.Add("Klassenliste für Strg+Klick nicht offen");
+                else
+                {
+                    var hoehe = sammeln.ItemHeight;
+                    keybd_event(0x11, 0, 0, UIntPtr.Zero);
+                    try
+                    {
+                        // Einträge 1 und 2 (Eintrag 0 ist leer)
+                        foreach (var n in new[] { 1, 2 }) Klick(new Point(feld.Left + 30, feld.Top + 1 + n * hoehe + hoehe / 2));
+                    }
+                    finally { keybd_event(0x11, 0, 2, UIntPtr.Zero); }
+                    Warten(200);
+                    var erwartet = $"{sammeln.Items[1]},{sammeln.Items[2]}";
+                    if (sammeln.Text != erwartet) fehler.Add($"Strg+Klick auf zwei Klassen ergibt „{sammeln.Text}“ statt „{erwartet}“");
+                    if (!sammeln.DroppedDown) fehler.Add("Strg+Klick schließt die Klassenliste");
+                    Foto(Path.Combine(ordner, "V58a_Klassen_mehrfach_F.png"));
+                    sammeln.DroppedDown = false;
+                    Warten(150);
+                    gv.EndEdit();
+                    Warten(300);
+                    if (!AppZustand.D.Veranstaltungen.Any(v => string.Join(",", v.KlassenIds.Select(i => AppZustand.D.Klassen.First(x => x.Id == i).Kurzname)) == erwartet)) fehler.Add("Strg+Klick: beide Klassen nicht gespeichert");
+                }
                 va.Close();
                 var stufe = 0;
                 var t = new System.Windows.Forms.Timer { Interval = 400 };
@@ -2042,7 +2065,8 @@ public sealed partial class HauptFenster
                         var g = Ui.Tabellen(f).First();
                         var zeile = g.Rows.Cast<DataGridViewRow>().LastOrDefault(r => r.Visible && r.Cells["F"] is DataGridViewComboBoxCell { ReadOnly: false } && !r.Cells["R"].ReadOnly);
                         if (zeile is null) fehler.Add("Sondereinsätze: keine bearbeitbare Zeile");
-                        else Pruefen("Sondereinsätze", g, zeile, "F", "R");
+                        else
+                            foreach (var (a, b) in new[] { ("F", "R"), ("L", "K"), ("K", "G"), ("G", "L") }) Pruefen("Sondereinsätze", g, zeile, a, b);
                     }
                     catch (Exception ex) { fehler.Add("Sondereinsätze: " + ex.Message); }
                     f.DialogResult = DialogResult.Cancel;
@@ -2060,6 +2084,56 @@ public sealed partial class HauptFenster
             }
             if (fehler.Count > 0) throw new InvalidOperationException("Auswahllisten brauchen einen zweiten Klick: " + string.Join("; ", fehler));
             log.Add("INFO  V58 Auswahllisten: ein Klick genügt (Öffnen, Suchen im Eingabefeld, Wechsel in eine andere Zelle)");
+        }, -1);
+        Schritt("V59_Stundenliste_ohne_Streifen", () =>
+        {
+            // Stundenliste unter dem Plan: nach dem Vergrößern (in kleinen Schritten wie beim Ziehen) und nach waagerechtem Rollen
+            // zeigt der Bildschirm genau dasselbe wie nach vollständigem Neuzeichnen (keine stehen gebliebenen senkrechten Striche)
+            ModusFuerBild(true);
+            try
+            {
+                var sp = StundenplanFenster.Neu(ElementTyp.Lehrer, null, false);
+                sp.WindowState = FormWindowState.Normal;
+                sp.Bounds = new Rectangle(60, 40, 420, 520);
+                sp.Activate();
+                Warten(400);
+                var g = Ui.Tabellen(sp).First(t => t.Columns.Contains("LFR"));
+                Bitmap Bild()
+                {
+                    var r = g.RectangleToScreen(g.ClientRectangle);
+                    var b = new Bitmap(r.Width, r.Height);
+                    using var gr = Graphics.FromImage(b);
+                    gr.CopyFromScreen(r.Location, Point.Empty, r.Size);
+                    return b;
+                }
+                int Abweichung(string name)
+                {
+                    using var vorher = Bild();
+                    Foto(Path.Combine(ordner, $"V59_{name}_F.png"));
+                    g.Invalidate(true);
+                    g.Update();
+                    Warten(150);
+                    using var nachher = Bild();
+                    var n = 0;
+                    for (var y = 0; y < vorher.Height; y += 2)
+                        for (var x = 0; x < vorher.Width; x++)
+                            if (vorher.GetPixel(x, y) != nachher.GetPixel(x, y)) n++;
+                    log.Add($"MASS  V59 {name}: {n} abweichende Bildpunkte ({vorher.Width} x {vorher.Height})");
+                    return n;
+                }
+                var summe = 0;
+                for (var i = 0; i < 40; i++) { sp.Width += 2 + i % 6; Application.DoEvents(); }
+                Warten(200);
+                summe += Abweichung("groesser");
+                for (var i = 0; i < 30; i++) { sp.Width -= 2 + i % 6; Application.DoEvents(); }
+                Warten(200);
+                summe += Abweichung("kleiner");
+                for (var i = 0; i < 25; i++) { g.HorizontalScrollingOffset += 5; Application.DoEvents(); }
+                Warten(200);
+                summe += Abweichung("gerollt");
+                Pruefen(summe == 0, $"Stundenliste: {summe} Bildpunkte bleiben nach Vergrößern bzw. Rollen stehen.");
+            }
+            finally { AlleSchliessen(); }
         }, -1);
         Schritt("V53_Schriftprobe", () =>
         {
@@ -2843,31 +2917,31 @@ public sealed partial class HauptFenster
                 Warten(150);
                 nachher = AppZustand.D.Veranstaltungen.First(v => v.Id == va.Id);
                 if (nachher.LehrerIds.Count <= lehrerVorher) throw new InvalidOperationException("Aus den Stunden wurden keine Lehrkräfte übernommen.");
-                // Auswahlliste der Spalte Lehrer: „Alle“ wählen und übernehmen
-                f.SelbsttestWaehlen(va.Id, "L");
-                f.SelbsttestAuswahlZeigen("L");
-                Warten(150);
-                if (Steuerelemente.MehrfachAuswahl.Offen is null) throw new InvalidOperationException("Auswahlliste Lehrer öffnet nicht.");
-                // Knöpfe wie im Dialog „Auswahl“ des Vorbilds (Bild 349), „Keine“ im Kontextmenü
-                var knoepfe = Steuerelemente.MehrfachAuswahl.Offen.Parent?.Controls.OfType<Panel>().FirstOrDefault()?.Controls.OfType<Button>().Select(b => b.Text).ToList() ?? new List<string>();
-                if (!knoepfe.SequenceEqual(new[] { "Alle", "Inverse", "Markierte", "Ok", "Abbrechen" }))
-                    throw new InvalidOperationException("Auswahlliste ohne „Alle“, „Inverse“, „Markierte“, „Ok“, „Abbrechen“: " + string.Join(", ", knoepfe));
-                if (Steuerelemente.MehrfachAuswahl.Offen.ContextMenuStrip?.Items.Cast<ToolStripItem>().Any(i => i.Text == "Keine") != true)
-                    throw new InvalidOperationException("Auswahlliste ohne „Keine“ im Kontextmenü.");
-                Steuerelemente.MehrfachAuswahl.SelbsttestAlleUebernehmen(true);
-                Warten(200);
+                // Spalte Lehrer: Liste öffnet, „Alle“ eintippen und übernehmen
+                var tabelle = Ui.Tabellen(f).First();
+                void Eintippen(string spalte, string text)
+                {
+                    f.SelbsttestWaehlen(va.Id, spalte);
+                    f.SelbsttestAuswahlZeigen(spalte);
+                    Warten(150);
+                    if (tabelle.EditingControl is not ComboBox { DroppedDown: true } cb) throw new InvalidOperationException($"Auswahlliste {spalte} öffnet nicht.");
+                    cb.SelectAll();
+                    if (text.Length == 0) Steuerelemente.ListenSuche.SelbsttestTippen(cb, "\b");
+                    else Steuerelemente.ListenSuche.SelbsttestTippen(cb, text);
+                    Steuerelemente.ListenSuche.SelbsttestTaste(cb, Keys.Enter);
+                    Warten(100);
+                    tabelle.EndEdit();
+                    Warten(200);
+                }
+                Eintippen("L", "Alle Lehrkräfte");
                 nachher = AppZustand.D.Veranstaltungen.First(v => v.Id == va.Id);
                 var alleLehrer = AppZustand.D.Lehrer.Count(l => !l.Ignorieren);
                 // offener Platz (???) wird mit der ersten neuen Lehrkraft besetzt, die übrigen nehmen zusätzlich teil
                 var teilnehmer = nachher.LehrerIds.Concat(nachher.Ersatz.Where(x => x.ErsatzId.HasValue).Select(x => x.ErsatzId!.Value)).Distinct().Count();
                 if (teilnehmer < alleLehrer) throw new InvalidOperationException($"„Alle“ in der Auswahlliste: {teilnehmer} von {alleLehrer} Lehrkräften.");
-                // „Keine“ leert die Spalte Räume
-                f.SelbsttestWaehlen(va.Id, "R");
-                f.SelbsttestAuswahlZeigen("R");
-                Warten(100);
-                Steuerelemente.MehrfachAuswahl.SelbsttestAlleUebernehmen(false);
-                Warten(200);
-                if (AppZustand.D.Veranstaltungen.First(v => v.Id == va.Id).RaumIds.Count != 0) throw new InvalidOperationException("„Keine“ hat die Räume nicht geleert.");
+                // gelöschter Text leert die Spalte Räume
+                Eintippen("R", "");
+                if (AppZustand.D.Veranstaltungen.First(v => v.Id == va.Id).RaumIds.Count != 0) throw new InvalidOperationException("Gelöschter Text hat die Räume nicht geleert.");
                 // aus einer im Stundenplan gewählten Stunde: neue Veranstaltung in der leeren Zeile
                 var r = Core.Vertretungsplanung.Tagesplan.Regulaer(AppZustand.D, tag).First(x => x.LehrerId.HasValue && x.KlassenIds.Count > 0);
                 var anzahl = AppZustand.D.Veranstaltungen.Count;

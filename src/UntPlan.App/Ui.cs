@@ -264,8 +264,8 @@ public static partial class Ui
     internal static void KlickBearbeiten(DataGridView g, DataGridViewCell zelle)
     {
         if (g.ReadOnly || zelle.ReadOnly || zelle is DataGridViewCheckBoxCell || zelle is DataGridViewButtonCell || g.CurrentCell != zelle) return;
-        if (!g.IsCurrentCellInEditMode && !g.BeginEdit(zelle is not DataGridViewComboBoxCell)) return;
-        if (zelle is DataGridViewComboBoxCell && g.EditingControl is ComboBox cb && !cb.DroppedDown) cb.DroppedDown = true;
+        if (!g.IsCurrentCellInEditMode && !g.BeginEdit(!Steuerelemente.SuchKombi.IstAuswahl(zelle))) return;
+        if (Steuerelemente.SuchKombi.IstAuswahl(zelle) && g.EditingControl is ComboBox cb && !cb.DroppedDown) cb.DroppedDown = true;
     }
 
     public static void RasterGestalten(DataGridView g, bool editierbar = true)
