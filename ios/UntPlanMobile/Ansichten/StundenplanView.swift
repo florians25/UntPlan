@@ -396,9 +396,11 @@ struct StundenplanView: View {
             if typ == "klasse" && !istBreit {
                 HStack(spacing: 0) {
                     infoMenue
-                        .padding(.trailing, 11)
+                        .padding(.leading, 1.6)
+                        .padding(.trailing, 7.1)
                     menue
-                        .padding(.leading, 11)
+                        .padding(.leading, 7.1)
+                        .padding(.trailing, 5.1)
                 }
             } else {
                 if typ == "klasse" {
@@ -1757,13 +1759,13 @@ struct KWFeld: View {
     @Environment(\.colorScheme) private var schema
 
     /// iPhone, Vorlagen hell in voller Auflösung (3 px/pt): passt „KW n“ in die schmale Spalte, steht die Woche größer und der
-    /// Monat 14 pt („KW 2“ 12,5 pt, „KW 51“ mit der schmalen 1 11,7 pt); sonst („KW 50“, „KW 52“) 11,25 und 17 pt. Grundlinien
+    /// Monat 14 pt („KW 2“ 12,9 pt, „KW 51“ mit der schmalen 1 11,7 pt); sonst („KW 50“, „KW 52“) 11,25 und 17 pt. Grundlinien
     /// ab Oberkante des Felds.
     private var masse: (kw: CGFloat, monat: CGFloat, kwLinie: CGFloat, monatLinie: CGFloat) {
         let kw = "\(Datumsformat.kalenderwoche(montag))"
-        if kw.count == 1 { return (12.5, 14, 13.1, 31.7) }
-        if kw.contains("1") { return (11.7, 14, 13, 31.05) }
-        return (11.25, 17, 10.95, 32.07)
+        if kw.count == 1 { return (12.9, 14, 13.4, 32.4) }
+        if kw.contains("1") { return (11.7, 14, 13.33, 31.05) }
+        return (11.25, 17, 11.28, 32.07)
     }
 
     private var kwText: some View {
@@ -1829,7 +1831,7 @@ struct KopfSeite: View, Equatable {
             ForEach(tage, id: \.self) { iso in
                 let heute = Datumsformat.istHeute(iso)
                 // Vorlagen hell (3 px/pt): Wochentag 12,5 pt Regular, Tageszahl 15,7 pt Semibold (Ziffernhöhe 34 px), Grundlinien
-                // 12,37 und 32,4 pt unter der Oberkante
+                // 12,37 und 32,73 pt unter der Oberkante
                 let wochentag = Text(Datumsformat.anzeige(iso, "EE"))
                     .font(.system(size: 12.5, weight: .regular))
                     .foregroundStyle(heute ? Farben.heute : Farben.kopfText2)
@@ -1840,7 +1842,10 @@ struct KopfSeite: View, Equatable {
                 VStack(spacing: kompakt ? 0 : 3) {
                     if kompakt {
                         wochentag.grundlinie(12.37, schrift: 12.5)
-                        zahl.grundlinie(32.4 - 12.37 - Schriftmass.unterlaenge(12.5), schrift: 15.7)
+                        zahl
+                            // gleicht den Zeichenabstand hinter der letzten Ziffer aus
+                            .padding(.leading, 0.6)
+                            .grundlinie(32.73 - 12.37 - Schriftmass.unterlaenge(12.5), schrift: 15.7)
                     } else {
                         wochentag
                         zahl
