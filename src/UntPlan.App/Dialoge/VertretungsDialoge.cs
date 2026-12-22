@@ -172,12 +172,22 @@ public static class SondereinsatzDialog
         g.AllowUserToAddRows = true;
         g.AllowUserToDeleteRows = true;
         g.RowHeadersVisible = false;
-        foreach (var (n, k) in new[] { ("D", "Datum"), ("SV", "Stunde von"), ("SB", "Stunde bis"), ("L", "Lehrer"), ("K", "Klassen") })
+        foreach (var (n, k) in new[] { ("D", "Datum"), ("SV", "Stunde von"), ("SB", "Stunde bis") })
             g.Columns.Add(new DataGridViewTextBoxColumn { Name = n, HeaderText = k, Width = 95 });
+        IEnumerable<string> Namen(ElementTyp typ) => Stammdaten.Sortiert(d, typ).Where(x => !x.Ignorieren).Select(x => x.Kurzname);
+        g.Columns.Add(Steuerelemente.ListenSpalte.Neu("L", "Lehrer", 95, _ => Namen(ElementTyp.Lehrer)));
+        g.Columns.Add(Steuerelemente.ListenSpalte.Neu("K", "Klassen", 95, _ => Namen(ElementTyp.Klasse)));
         g.Columns["SV"]!.DefaultCellStyle.Alignment = g.Columns["SB"]!.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
         g.Columns.Add(Steuerelemente.SuchKombi.Spalte("F", "Fach", 95, Stammdaten.Sortiert(d.Faecher).Select(x => x.Kurzname)));
         g.Columns.Add(Steuerelemente.SuchKombi.Spalte("R", "Raum", 95, Stammdaten.Sortiert(d.Raeume).Select(x => x.Kurzname)));
-        g.Columns.Add(new DataGridViewTextBoxColumn { Name = "G", HeaderText = "Schülergruppe", Width = 95 });
+        // Schülergruppe: bekannte Schülergruppen (Unterrichte der eingetragenen Klassen zuerst) zur Auswahl, eine neue wird eingetippt
+        g.Columns.Add(Steuerelemente.ListenSpalte.Neu("G", "Schülergruppe", 95, zelle =>
+        {
+            var klassen = (zelle.OwningRow!.Cells["K"].Value?.ToString() ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(k => d.Klassen.FirstOrDefault(x => x.Kurzname.Equals(k, StringComparison.OrdinalIgnoreCase))?.Id).OfType<int>().ToList();
+            var fach = d.Faecher.FirstOrDefault(x => x.Kurzname == zelle.OwningRow.Cells["F"].Value?.ToString())?.Id;
+            return Schuelergruppen.Auswahl(d, klassen, fach);
+        }, mehrfach: false, neuErlaubt: true));
         g.Columns.Add(new DataGridViewTextBoxColumn { Name = "T", HeaderText = "Text", Width = 95 });
         // aktuelle Zeile wie im Vorbild (Bild 348): gefüllte Zellen (192, 217, 207), leere (206, 226, 218)
         g.CellFormatting += (_, e) =>
@@ -196,24 +206,15 @@ public static class SondereinsatzDialog
             if (z >= 0) g.InvalidateRow(z);
             letzteZeile = z;
         };
-        // Auswahllisten (Fach, Raum) genau wie bei der Eingabe von Absenzen: Lupe, Schrift, Symbol, Kurz- und Langname, Direktsuche
-        Steuerelemente.SuchKombi.WieAbsenzen(g, (zelle, text) => zelle.OwningColumn.Name == "F"
-            ? d.Faecher.FirstOrDefault(x => x.Kurzname == text) : d.Raeume.FirstOrDefault(x => x.Kurzname == text));
-        // Schülergruppe: bekannte Schülergruppen (Unterrichte der eingetragenen Klassen zuerst) zur Auswahl, eine neue wird eingetippt
-        g.EditingControlShowing += (_, e) =>
+        // Auswahllisten (Lehrer, Klassen, Fach, Raum, Schülergruppe) genau wie bei der Eingabe von Absenzen: Lupe, Schrift, Symbol, Kurz- und Langname, Direktsuche
+        Steuerelemente.SuchKombi.WieAbsenzen(g, (zelle, text) => zelle.OwningColumn.Name switch
         {
-            if (e.Control is not TextBox tb) return;
-            if (g.CurrentCell?.OwningColumn.Name != "G") { tb.AutoCompleteMode = AutoCompleteMode.None; return; }
-            var zeile = g.CurrentCell.OwningRow;
-            var klassen = (zeile.Cells["K"].Value?.ToString() ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Select(k => d.Klassen.FirstOrDefault(x => x.Kurzname.Equals(k, StringComparison.OrdinalIgnoreCase))?.Id).OfType<int>().ToList();
-            var fach = d.Faecher.FirstOrDefault(x => x.Kurzname == zeile.Cells["F"].Value?.ToString())?.Id;
-            var quelle = new AutoCompleteStringCollection();
-            quelle.AddRange(Schuelergruppen.Auswahl(d, klassen, fach).ToArray());
-            tb.AutoCompleteCustomSource = quelle;
-            tb.AutoCompleteSource = AutoCompleteSource.CustomSource;
-            tb.AutoCompleteMode = AutoCompleteMode.SuggestAppend;
-        };
+            "L" => d.Lehrer.FirstOrDefault(x => x.Kurzname == text),
+            "K" => d.Klassen.FirstOrDefault(x => x.Kurzname == text),
+            "F" => d.Faecher.FirstOrDefault(x => x.Kurzname == text),
+            "R" => d.Raeume.FirstOrDefault(x => x.Kurzname == text),
+            _ => (Element?)null,
+        });
         f.Controls.Add(g);
 
         // Wie Vorbild: Die erste Zeile eines Sondereinsatzes gilt für den ganzen Stundenbereich; darunter stehen die Stunden
@@ -375,23 +376,6 @@ public static class SondereinsatzDialog
         }
         List<int> Ids(ElementTyp typ, object? v) => (v?.ToString() ?? "").Split(new[] { ',', ' ', ';' }, StringSplitOptions.RemoveEmptyEntries)
             .Select(k => d.AlleElemente(typ).FirstOrDefault(x => x.Kurzname.Equals(k, StringComparison.OrdinalIgnoreCase))?.Id).OfType<int>().ToList();
-        // Lehrer und Klassen: Mehrfachauswahl mit Häkchen und Langnamen über den Pfeil in der Zelle (Doppelklick oder Alt+↓)
-        void MehrfachZeigen(int zeile, int spalte)
-        {
-            var name = g.Columns[spalte].Name;
-            var typ = name == "L" ? ElementTyp.Lehrer : ElementTyp.Klasse;
-            var eintraege = Stammdaten.Sortiert(d, typ).Where(x => !x.Ignorieren)
-                .Select(x => Steuerelemente.MehrfachAuswahl.WieAbsenzen(x, typ)).ToList();
-            var aktuell = (g.Rows[zeile].Cells[spalte].Value?.ToString() ?? "").Split(new[] { ',', ' ', ';' }, StringSplitOptions.RemoveEmptyEntries);
-            Steuerelemente.MehrfachAuswahl.Zeigen(g, zeile, spalte, eintraege, aktuell, true, gewaehlt =>
-            {
-                if (f.IsDisposed || zeile >= g.Rows.Count) return;
-                if (g.Rows[zeile].IsNewRow) zeile = Zeile();
-                g.Rows[zeile].Cells[name].Value = string.Join(",", gewaehlt);
-                Uebertragen(zeile, name);
-            }, zeilenHoehe: 15);
-        }
-        Steuerelemente.MehrfachAuswahl.Anbinden(g, z => z.OwningColumn.Name is "L" or "K", MehrfachZeigen);
         bKl.Click += (_, _) =>
         {
             var i = Zeile();

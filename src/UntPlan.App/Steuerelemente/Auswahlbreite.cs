@@ -214,7 +214,7 @@ public static class Auswahlbreite
                 {
                     if (!Ui.Vertretungsmodus || e.Handled || e.RowIndex < 0 || e.ColumnIndex < 0 || g.IsCurrentCellInEditMode || g.ReadOnly) return;
                     if (g.CurrentCell is not { } c || c.RowIndex != e.RowIndex || c.ColumnIndex != e.ColumnIndex) return;
-                    if (g.Columns[e.ColumnIndex] is DataGridViewComboBoxColumn { ReadOnly: false } && !c.ReadOnly) MehrfachAuswahl.PfeilZeichnen(e);
+                    if (g.Columns[e.ColumnIndex] is DataGridViewComboBoxColumn { ReadOnly: false } or ListenSpalte { ReadOnly: false } && !c.ReadOnly) MehrfachAuswahl.PfeilZeichnen(e);
                 };
                 // Kopieren nur als reiner Text (sichtbare Zellen, ohne HTML/CSV-Formate)
                 NurText.Tabelle(g);

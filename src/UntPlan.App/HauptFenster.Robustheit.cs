@@ -596,7 +596,7 @@ public sealed partial class HauptFenster
 
     private static EingabeArt SpaltenArt(DataGridView g, DataGridViewColumn c, int zeile, bool erste)
     {
-        if (c is DataGridViewComboBoxColumn || g.Rows[zeile].Cells[c.Index] is DataGridViewComboBoxCell) return EingabeArt.Auswahl;
+        if (c is DataGridViewComboBoxColumn or Steuerelemente.ListenSpalte { NeuErlaubt: false } || g.Rows[zeile].Cells[c.Index] is DataGridViewComboBoxCell) return EingabeArt.Auswahl;
         var text = g.Rows[zeile].Cells[c.Index].FormattedValue?.ToString()?.Trim() ?? "";
         var de = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
         if (text.Length > 0 && decimal.TryParse(text, System.Globalization.NumberStyles.Number, de, out _)) return EingabeArt.Zahl;

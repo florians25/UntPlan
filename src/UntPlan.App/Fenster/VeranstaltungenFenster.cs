@@ -26,7 +26,6 @@ public sealed class VeranstaltungenFenster : MdiFenster
     private readonly ZeitraumAuswahl _zeitraum;
     private bool _laedt;
     private readonly ZellKommentare _kommentare;
-    private static readonly string[] AuswahlSpalten = { "K", "KT", "L", "R", "SG" };
 
     /// <summary>Kurzer Hilfetext je Spalte für die Statuszeile (Spaltenhilfe).</summary>
     internal static readonly Dictionary<string, string> Spaltenhilfen = new()
@@ -107,11 +106,12 @@ public sealed class VeranstaltungenFenster : MdiFenster
         _g.MultiSelect = true;
         // Spalten und Breiten wie im Vorbild (Bild 350 vermessen, samt Rasterlinie): VA-Nr. | Klasse | Kl-Teil | Lehrer | Raum | Fa. |
         // Von TT.MM. | ab St. | Bis TT.MM. | bis St. | Grund | Text | zählen | N.Druck. (N) | Neu | Schülergruppe | Wert
-        foreach (var (n, k, b) in new[]
+        _g.Columns.Add(new DataGridViewTextBoxColumn { Name = "Nr", HeaderText = "VA-Nr.", Width = 44, ReadOnly = true });
+        foreach (var (n, k, b, typ) in new[]
         {
-            ("Nr", "VA-Nr.", 44), ("K", "Klasse", 44), ("KT", "Kl-Teil", 42), ("L", "Lehrer", 43), ("R", "Raum", 40),
+            ("K", "Klasse", 44, ElementTyp.Klasse), ("KT", "Kl-Teil", 42, ElementTyp.Klasse), ("L", "Lehrer", 43, ElementTyp.Lehrer), ("R", "Raum", 40, ElementTyp.Raum),
         })
-            _g.Columns.Add(new DataGridViewTextBoxColumn { Name = n, HeaderText = k, Width = b, ReadOnly = n == "Nr" });
+            _g.Columns.Add(ListenSpalte.Neu(n, k, b, _ => Stammdaten.Sortiert(D, typ).Where(x => !x.Ignorieren).Select(x => x.Kurzname), alleErlaubt: true));
         _g.Columns.Add(SuchKombi.Spalte("F", "Fa.", 27, Stammdaten.Sortiert(D.Faecher).Select(x => x.Kurzname)));
         foreach (var (n, k, b) in new[] { ("V", "Von TT.MM.", 71), ("SV", "ab St.", 40), ("B", "Bis TT.MM.", 67), ("SB", "bis St.", 42) })
             _g.Columns.Add(n is "V" or "B" ? DatumSpalte.Neu(n, k, b) : new DataGridViewTextBoxColumn { Name = n, HeaderText = k, Width = b });
@@ -120,7 +120,8 @@ public sealed class VeranstaltungenFenster : MdiFenster
         _g.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Z", HeaderText = "zählen", Width = 43 });
         _g.Columns.Add(new DataGridViewCheckBoxColumn { Name = "ND", HeaderText = "N.Druck. (N)", Width = 72 });
         _g.Columns.Add(new DataGridViewTextBoxColumn { Name = "Neu", HeaderText = "Neu", Width = 31, ReadOnly = true, DefaultCellStyle = { Alignment = DataGridViewContentAlignment.MiddleCenter } });
-        _g.Columns.Add(new DataGridViewTextBoxColumn { Name = "SG", HeaderText = "Schülergruppe", Width = 83 });
+        // bestehende Schülergruppen aus den Unterrichten; eine neue Schülergruppe wird einfach eingetippt
+        _g.Columns.Add(ListenSpalte.Neu("SG", "Schülergruppe", 83, _ => VeranstaltungsLogik.Schuelergruppen(D), mehrfach: false, neuErlaubt: true));
         // Handbuch „Wert der Veranstaltung ändern“: selbst definierter Wert für den Vertretungszähler (Wie zählen: Werte)
         _g.Columns.Add(new DataGridViewTextBoxColumn
         {
@@ -143,17 +144,22 @@ public sealed class VeranstaltungenFenster : MdiFenster
             e.Paint(e.CellBounds, DataGridViewPaintParts.All & ~DataGridViewPaintParts.ContentForeground);
             e.Handled = true;
         };
-        // Auswahllisten (Fach, Grund) genau wie bei der Eingabe von Absenzen: Lupe, Schrift, Kurz- und Langname, Direktsuche
-        SuchKombi.WieAbsenzen(_g, (zelle, text) => zelle.OwningColumn.Name == "G"
-            ? D.Abwesenheitsgruende.FirstOrDefault(x => x.Kurzname == text) : D.Faecher.FirstOrDefault(x => x.Kurzname == text), lupeNurMitPlatz: true);
+        // alle Auswahllisten (Klasse, Kl-Teil, Lehrer, Raum, Fach, Grund, Schülergruppe) genau wie bei der Eingabe von Absenzen: Lupe, Schrift, Kurz- und Langname, Direktsuche
+        SuchKombi.WieAbsenzen(_g, (zelle, text) => zelle.OwningColumn.Name switch
+        {
+            "G" => D.Abwesenheitsgruende.FirstOrDefault(x => x.Kurzname == text),
+            "F" => D.Faecher.FirstOrDefault(x => x.Kurzname == text),
+            "K" or "KT" => D.Klassen.FirstOrDefault(x => x.Kurzname == text),
+            "L" => D.Lehrer.FirstOrDefault(x => x.Kurzname == text),
+            "R" => D.Raeume.FirstOrDefault(x => x.Kurzname == text),
+            _ => (Element?)null,
+        }, lupeNurMitPlatz: true);
         _g.CellEndEdit += ZelleGeaendert;
         // während der Eingabe aufgeschobenen Neuaufbau nach dem Verlassen der Zelle nachholen
         _g.CellEndEdit += (_, _) => { if (_neuaufbauAusstehend) NachZellwechsel(() => { if (_neuaufbauAusstehend) Neuaufbau(); }); };
         _g.CellContentClick += (_, e) => { if (e.RowIndex >= 0 && e.ColumnIndex >= 0 && _g.Columns[e.ColumnIndex].Name is "Z" or "ND") _g.EndEdit(); };
         _g.CellDoubleClick += (_, e) => { if (e.RowIndex >= 0 && e.ColumnIndex == 0) Bearbeiten(); };
         _g.CellFormatting += Formatieren;
-        // Auswahlspalten wie jede Zelle mit Aufklappliste: Knopf in der aktuellen Zelle, Klick, Alt+↓/F4 und Doppelklick öffnen
-        MehrfachAuswahl.Anbinden(_g, z => AuswahlSpalten.Contains(z.OwningColumn.Name), AuswahlZeigen);
         _g.KeyDown += Taste;
         _kommentare = ZellKommentare.Aktivieren(_g, r => r.Tag is Veranstaltung va ? ("Veranstaltung:" + va.Id, "Veranstaltung Nr. " + va.Id) : null);
         // Kontextmenü: Schnellauswahl für die angeklickte Spalte (Klasse, Kl-Teil, Lehrer, Raum)
@@ -330,51 +336,6 @@ public sealed class VeranstaltungenFenster : MdiFenster
         else if (e.KeyData == (Keys.Control | Keys.Delete)) { Loeschen(); e.Handled = true; }
     }
 
-    /// <summary>Auswahlliste der Spalte (Klassen/Lehrer/Räume mehrfach mit Strg-Klick, Schülergruppe einfach).</summary>
-    private void AuswahlZeigen(int zeile, int spalte)
-    {
-        var name = _g.Columns[spalte].Name;
-        List<MehrfachAuswahl.Eintrag> eintraege;
-        if (name == "SG")
-        {
-            // bestehende Schülergruppen aus den Unterrichten; eine neue Schülergruppe wird einfach eingetippt
-            eintraege = VeranstaltungsLogik.Schuelergruppen(D).Select(s => new MehrfachAuswahl.Eintrag(s, "")).ToList();
-            if (eintraege.Count == 0) { Ui.Info("Es gibt noch keine Schülergruppen. Eine neue Schülergruppe kann direkt eingetippt werden."); return; }
-        }
-        else
-        {
-            var typ = name switch { "L" => ElementTyp.Lehrer, "R" => ElementTyp.Raum, _ => ElementTyp.Klasse };
-            // wie im Vorbild (Bilder 351, 352): Symbol, Kurzname und Langname (bei Lehrkräften der Nachname)
-            eintraege = Stammdaten.Sortiert(D, typ).Where(x => !x.Ignorieren).Select(x => MehrfachAuswahl.WieAbsenzen(x, typ)).ToList();
-        }
-        var aktuell = (_g.Rows[zeile].Cells[spalte].Value?.ToString() ?? "").Split(new[] { ',', '\n', ' ', ';' }, StringSplitOptions.RemoveEmptyEntries);
-        // gespeicherte Veranstaltung: Auswahl aus den Ids (die Zelle zeigt ggf. „Alle Lehrkräfte“ bzw. „Alle Klassen außer …“)
-        if (_g.Rows[zeile].Tag is Veranstaltung va && name is "K" or "KT" or "L" or "R")
-        {
-            var offenTag = name == "L" ? OffenerTag(va) : null;
-            var (typ, ids) = name switch
-            {
-                "K" => (ElementTyp.Klasse, va.KlassenIds),
-                "KT" => (ElementTyp.Klasse, va.KlassenteilIds),
-                "R" => (ElementTyp.Raum, va.RaumIds),
-                _ => (ElementTyp.Lehrer, offenTag is DateOnly ot ? va.LehrerAm(ot) : va.LehrerIds),
-            };
-            aktuell = ids.Select(i => Ix.K(typ, i)).Concat(offenTag is DateOnly ot2 ? Enumerable.Repeat("???", va.OffenAm(ot2).Count) : Enumerable.Empty<string>()).ToArray();
-        }
-        if (name == "SG") aktuell = new[] { _g.Rows[zeile].Cells[spalte].Value?.ToString() ?? "" };
-        MehrfachAuswahl.Zeigen(_g, zeile, spalte, eintraege, aktuell, name != "SG", gewaehlt =>
-        {
-            if (IsDisposed || zeile >= _g.Rows.Count) return;
-            // offene Plätze (???) bleiben erhalten, damit neue Lehrkräfte als Ersatz eingetragen werden
-            var offen = name == "L" && aktuell.Contains("???") ? new[] { "???" } : Array.Empty<string>();
-            var wert = string.Join(",", gewaehlt.Concat(offen));
-            _laedt = true;
-            _g.Rows[zeile].Cells[spalte].Value = wert;
-            _laedt = false;
-            ZelleGeaendert(_g, new DataGridViewCellEventArgs(spalte, zeile));
-        });
-    }
-
     // ---------------------------------------------------------------- Schnellauswahl
 
     /// <summary>Zuletzt in einem Stundenplan bzw. in der Vertretungsliste gewählte Stunde (zum Übernehmen ihrer Elemente).</summary>
@@ -535,7 +496,7 @@ public sealed class VeranstaltungenFenster : MdiFenster
         // wie beim Klick auf den Aufklappknopf: die Zelle der Spalte wird aktuell
         var zelle = _g.Rows[c.RowIndex].Cells[spalte];
         if (!ReferenceEquals(_g.CurrentCell, zelle)) _g.CurrentCell = zelle;
-        AuswahlZeigen(zelle.RowIndex, zelle.ColumnIndex);
+        Ui.KlickBearbeiten(_g, zelle);
     }
 
     /// <summary>Selbsttest: Einträge des Schnellauswahl-Menüs (Toolbar).</summary>
@@ -654,6 +615,14 @@ public sealed class VeranstaltungenFenster : MdiFenster
                 }
             });
             NachZellwechsel(Neuaufbau);
+            return;
+        }
+        // nur hineingeklickt, nichts geändert: keine Rückgängig-Stufe, keine Umsortierung – die Zeile zeigt wieder ihren gespeicherten Stand
+        if (alt != null && System.Text.Json.JsonSerializer.Serialize(v) == System.Text.Json.JsonSerializer.Serialize(alt))
+        {
+            _laedt = true;
+            try { ZeileSetzen(zeile, alt); }
+            finally { _laedt = false; }
             return;
         }
         Speichern(v, alt);
