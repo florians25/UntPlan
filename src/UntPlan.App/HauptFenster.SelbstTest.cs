@@ -2026,6 +2026,15 @@ public sealed partial class HauptFenster
                 var gv = Ui.Tabellen(va).First();
                 var neueZeile = gv.Rows[gv.Rows.Count - 1];
                 foreach (var (a, b) in new[] { ("F", "G"), ("K", "KT"), ("L", "R"), ("R", "K"), ("KT", "L"), ("G", "SG") }) Pruefen("Veranstaltungen", gv, neueZeile, a, b);
+                // neue Schülergruppe mit Leerzeichen eintippen (Tastatur des Systems)
+                Klick(Zelle(gv, neueZeile, "SG"));
+                SendKeys.SendWait("Neu AG");
+                Warten(200);
+                if (gv.EditingControl?.Text != "Neu AG") fehler.Add($"Schülergruppe „Neu AG“ getippt ergibt „{gv.EditingControl?.Text}“");
+                if (gv.EditingControl is ComboBox sg) sg.DroppedDown = false;
+                Warten(100);
+                gv.CancelEdit();
+                gv.EndEdit();
                 // Strg+Klick in der offenen Liste sammelt mehrere Klassen, die Liste bleibt dabei offen
                 Klick(Zelle(gv, neueZeile, "K"));
                 if (gv.EditingControl is not ComboBox { DroppedDown: true } sammeln || Steuerelemente.ListenSuche.ListenFenster(sammeln) is not { } feld) fehler.Add("Klassenliste für Strg+Klick nicht offen");
@@ -2927,7 +2936,20 @@ public sealed partial class HauptFenster
                     if (tabelle.EditingControl is not ComboBox { DroppedDown: true } cb) throw new InvalidOperationException($"Auswahlliste {spalte} öffnet nicht.");
                     cb.SelectAll();
                     if (text.Length == 0) Steuerelemente.ListenSuche.SelbsttestTippen(cb, "\b");
-                    else Steuerelemente.ListenSuche.SelbsttestTippen(cb, text);
+                    else
+                    {
+                        void Spur(object? o, EventArgs e) => log.Add($"MASS  27a DIAG Text „{cb.Text}“ " + string.Join(" < ", Environment.StackTrace.Split('\n').Where(l => l.Contains("UntPlan")).Skip(1).Take(5).Select(l => l.Trim().Split('(')[0])));
+                        void Zeichen(object? o, KeyPressEventArgs e) => log.Add($"MASS  27a DIAG Zeichen „{e.KeyChar}“ {(int)e.KeyChar} {e.Handled}");
+                        cb.TextChanged += Spur;
+                        cb.KeyPress += Zeichen;
+                        foreach (var ch in text)
+                        {
+                            Steuerelemente.ListenSuche.SelbsttestTippen(cb, ch.ToString());
+                            log.Add($"MASS  27a DIAG nach „{ch}“: „{cb.Text}“ Marke {cb.SelectionStart}+{cb.SelectionLength}");
+                        }
+                        cb.TextChanged -= Spur;
+                        cb.KeyPress -= Zeichen;
+                    }
                     var getippt = cb.Text;
                     Steuerelemente.ListenSuche.SelbsttestTaste(cb, Keys.Enter);
                     Warten(100);
