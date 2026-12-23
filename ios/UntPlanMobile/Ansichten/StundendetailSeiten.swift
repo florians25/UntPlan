@@ -491,20 +491,28 @@ final class Stundendaten: ObservableObject {
         let antwort = try await api.raumAendern(RaumAenderungDaten(
             datum: karte.datum, stundeVon: karte.von, stundeBis: karte.bis, unterricht: u,
             klassen: klassen, aktion: aktion, raum: raum, alt: alt, fach: karte.fach.isEmpty ? nil : karte.fach))
-        let original = karte.raeume.map { w in (w.alt ?? "").isEmpty ? w.k : (w.alt ?? "") }.filter { !$0.isEmpty }
         if antwort.zurueckgesetzt {
             raeume = nil
         } else {
+            // wie auf dem Server: unveränderte Angaben bleiben, jeder bisherige Raum wird höchstens einmal ersetzt, weitere Räume
+            // sind hinzugekommen
             func enthaelt(_ liste: [String], _ x: String) -> Bool { liste.contains { $0.caseInsensitiveCompare(x) == .orderedSame } }
-            var weg = original.filter { !enthaelt(antwort.raeume, $0) }
+            var weg: [String] = []
+            for w in karte.raeume where !w.k.isEmpty && !enthaelt(antwort.raeume, w.k) {
+                let alt = w.alt ?? ""
+                let raum = alt.isEmpty ? w.k : alt
+                if !enthaelt(weg, raum) && !enthaelt(antwort.raeume, raum) { weg.append(raum) }
+            }
             var neu: [Wert] = []
             for r in antwort.raeume {
-                if enthaelt(original, r) {
+                if let w = karte.raeume.first(where: { $0.k.caseInsensitiveCompare(r) == .orderedSame }) {
+                    neu.append(w)
+                } else if karte.raeume.contains(where: { ($0.alt ?? "").caseInsensitiveCompare(r) == .orderedSame }) {
                     neu.append(Wert(k: r))
                 } else if !weg.isEmpty {
                     neu.append(Wert(k: r, alt: weg.removeFirst(), neu: true))
                 } else {
-                    neu.append(Wert(k: r, alt: nil, neu: true))
+                    neu.append(Wert(k: r, alt: nil, neu: true, plus: true))
                 }
             }
             for o in weg { neu.append(Wert(k: "", alt: o, neu: true)) }

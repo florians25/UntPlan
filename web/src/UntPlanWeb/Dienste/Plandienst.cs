@@ -590,12 +590,12 @@ public sealed class Plandienst
         {
             var schluessel = (s, (object)WebAbsenzen, (object)s.Zusatzferien, s.Zusatzferien.Count, (object)s.Zuordnungen, (object)s.Schueler, d, typ, kurz.ToLowerInvariant());
             if (_kartenCache.TryGetValue(schluessel, out var fertig)) return new List<Karte>(fertig);
-            var neu = KartenBerechnen(s, d, typ, kurz, null);
+            var neu = KartenBerechnen(s, d, typ, kurz, null).Select(RaumEinmalErsetzt).ToList();
             if (_kartenCache.Count > 20000) _kartenCache.Clear();
             _kartenCache[schluessel] = neu;
             return new List<Karte>(neu);
         }
-        return KartenBerechnen(s, d, typ, kurz, zusaetzlich);
+        return KartenBerechnen(s, d, typ, kurz, zusaetzlich).Select(RaumEinmalErsetzt).ToList();
     }
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(Stand, object, object, int, object, object, DateOnly, string, string), List<Karte>> _kartenCache = new();
@@ -1212,6 +1212,25 @@ public sealed class Plandienst
             .SelectMany(r => r.Raeume.SelectMany(RaumListe)).Where(r => r.Length > 0).Distinct(Ci).ToList();
 
     /// <summary>
+    /// Bisherige Räume, die ein neuer Raum ersetzen kann (alle, die nicht weiter genutzt werden). Jeder wird nur einmal ersetzt: Weitere neue
+    /// Räume sind hinzugekommen („B207 → A301 | A300“, nicht zweimal „B207 → …“).
+    /// </summary>
+    private static Queue<string> Ersetzbar(IEnumerable<string> bisher, IReadOnlyCollection<string> neu) =>
+        new(bisher.Where(r => !neu.Contains(r, Ci)).Distinct(Ci));
+
+    /// <summary>
+    /// Derselbe bisherige Raum steht auf einer Karte höchstens einmal als ersetzt (z. B. zwei Zeilen derselben Stunde mit je eigenem neuen Raum),
+    /// und nie, wenn die Stunde ihn weiter hat – der andere Raum ist dann hinzugekommen.
+    /// </summary>
+    public static Karte RaumEinmalErsetzt(Karte k)
+    {
+        if (!k.Raeume.Any(w => w.K.Length > 0 && !string.IsNullOrEmpty(w.Alt))) return k;
+        var ersetzt = k.Raeume.Where(w => w.K.Length > 0 && string.IsNullOrEmpty(w.Alt) && !w.Neu).Select(w => w.K).ToHashSet(Ci);
+        var raeume = k.Raeume.Select(w => w.K.Length == 0 || string.IsNullOrEmpty(w.Alt) || ersetzt.Add(w.Alt) ? w : new Wert(w.K, null, true)).ToList();
+        return raeume.SequenceEqual(k.Raeume) ? k : k with { Raeume = raeume };
+    }
+
+    /// <summary>
     /// Räume einer Stunde, die zur Prüfung wird: Ein Prüfungsraum ist unverändert (kein Label), wenn die Stunde bzw. eine Zeile ihrer Kopplung
     /// ohnehin dort stattfindet; sonst eine Änderung vom bisherigen Raum („alt → neu“). Hatte weder die Stunde noch ihre Kopplung einen Raum,
     /// steht der Prüfungsraum schlicht da – nie „+“ nur deshalb, weil eine Kopplungszeile keinen eigenen Raum hat.
@@ -1222,8 +1241,10 @@ public sealed class Plandienst
         var kopplung = KopplungsRaeume(x, roh);
         var alt = bisher.FirstOrDefault()?.K ?? kopplung.FirstOrDefault();
         var liste = pruefung.ToList();
-        var res = liste.Where(w => w.K.Length > 0).Select(w => bisher.FirstOrDefault(b => Ci.Equals(b.K, w.K))
-            ?? (kopplung.Contains(w.K, Ci) || alt is null ? new Wert(w.K) : new Wert(w.K, alt, true))).ToList();
+        var raeume = liste.Where(w => w.K.Length > 0).Select(w => w.K).ToList();
+        var frei = Ersetzbar(bisher.Count > 0 ? bisher.Select(w => w.K) : kopplung, raeume);
+        var res = raeume.Select(k => bisher.FirstOrDefault(b => Ci.Equals(b.K, k))
+            ?? (kopplung.Contains(k, Ci) || alt is null ? new Wert(k) : new Wert(k, frei.TryDequeue(out var weg) ? weg : null, true))).OrderBy(w => w.Plus).ToList();
         // Prüfungsraum gesperrt, noch ohne Ersatz (offene Raumvertretung): bisheriger Raum durchgestrichen wie bei Unterricht
         if (liste.Any(w => w.K.Length == 0 && w.Neu)) res.Insert(0, new Wert("", alt ?? "???", true));
         return res;
@@ -1388,9 +1409,10 @@ public sealed class Plandienst
                 var bisherAlle = teile.SelectMany(t => t.x.Raeume).Select(w => w.Alt is { Length: > 0 } a && w.K.Length == 0 ? a : w.K).Where(r => r.Length > 0)
                     .Concat(KopplungsRaeume(erste, roh)).Distinct(Ci).ToList();
                 var pr = kl.Raeume.Where(w => w.K.Length > 0).ToList();
+                var frei = Ersetzbar(bisherAlle, pr.Select(w => w.K).ToList());
                 var raeume = pr.Count == 0
                     ? teile.SelectMany(t => res[t.i].Raeume).DistinctBy(w => (w.K.ToLowerInvariant(), (w.Alt ?? "").ToLowerInvariant())).ToList()
-                    : pr.Select(w => bisherAlle.Contains(w.K, Ci) || bisherAlle.Count == 0 ? new Wert(w.K) : new Wert(w.K, bisherAlle[0], true)).ToList();
+                    : pr.Select(w => bisherAlle.Contains(w.K, Ci) || bisherAlle.Count == 0 ? new Wert(w.K) : new Wert(w.K, frei.TryDequeue(out var ersetzt) ? ersetzt : null, true)).OrderBy(w => w.Plus).ToList();
                 res[teile[0].i] = erste with
                 {
                     Klassen = teile.SelectMany(t => res[t.i].Klassen).DistinctBy(w => (w.K.Length > 0 ? w.K : w.Alt ?? "").ToLowerInvariant())
@@ -1692,7 +1714,7 @@ public sealed class Plandienst
     internal static List<Wert> RaeumeNachBuchung(List<Wert> bisher, IReadOnlyList<string> neu)
     {
         // ursprünglicher Raum je bisherigem Wert (bei schon geändertem Raum der Wert vor der Änderung)
-        var entfernt = bisher.Where(w => w.K.Length > 0 && !Enthaelt(neu, w.K)).Select(w => w.Alt is { Length: > 0 } a ? a : w.K).ToList();
+        var entfernt = bisher.Where(w => w.K.Length > 0 && !Enthaelt(neu, w.K)).Select(w => w.Alt is { Length: > 0 } a ? a : w.K).Distinct(Ci).ToList();
         var res = new List<Wert>();
         var j = 0;
         foreach (var x in neu.Where(x => x.Length > 0).Distinct(Ci))

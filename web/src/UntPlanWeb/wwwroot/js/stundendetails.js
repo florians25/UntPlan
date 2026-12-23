@@ -1168,7 +1168,8 @@ export function karteDialog(karte, kontext = {}) {
 
   /** Räume nach der Buchung wie auf dem Server: ersetzter Raum „alt → neu“, zusätzlicher Raum neu, entfernter Raum durchgestrichen. */
   function raeumeNach(bisher, neu) {
-    const entfernt = bisher.filter(w => w.k && !neu.includes(w.k)).map(w => w.alt || w.k);
+    // jeder bisherige Raum wird höchstens einmal ersetzt, weitere Räume sind hinzugekommen
+    const entfernt = [...new Set(bisher.filter(w => w.k && !neu.includes(w.k)).map(w => w.alt || w.k))];
     let j = 0;
     const res = neu.map(x => bisher.find(w => w.k === x) ?? (() => { const a = entfernt[j++] ?? null; return a === x ? { k: x } : { k: x, alt: a, neu: true }; })());
     for (; j < entfernt.length; j++) res.push({ k: '', alt: entfernt[j], neu: true });

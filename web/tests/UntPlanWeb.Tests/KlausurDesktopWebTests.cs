@@ -171,6 +171,58 @@ public class KlausurDesktopWebTests
     }
 
     /// <summary>
+    /// Prüfung in zwei Räumen: Der bisherige Raum wird einmal ersetzt, der weitere Raum ist hinzugekommen („B063 → B124 | C007“, nicht zweimal
+    /// „B063 → …“). Bleibt der bisherige Raum dabei, ist nur der andere hinzugekommen.
+    /// </summary>
+    [Theory]
+    [InlineData("eine Zeile", "B124,C007", "B063>B124,+C007", false)]
+    [InlineData("eine Zeile", "B124,C007", "B063>B124,+C007", true)]
+    [InlineData("eine Zeile", "C007,B063", "+C007,B063", false)]
+    [InlineData("eine Zeile", "C007,B063", "+C007,B063", true)]
+    [InlineData("Kopplung", "B124,C007", "B063>B124,+C007", false)]
+    [InlineData("Kopplung", "B124,C007", "B063>B124,+C007", true)]
+    public async Task Pruefung_in_zwei_Raeumen_ersetzt_den_bisherigen_Raum_nur_einmal(string fall, string raeume, string erwartet, bool vorgemerkt)
+    {
+        await using var s = await Testserver.StartenAsync(mitPaket: false);
+        var x = new Schule();
+        if (fall == "Kopplung") x.Unterricht("k", 3, new[] { (x.CK, x.Mik, x.Ing), (x.CK, x.Mik, x.Et) }, x.B063, x.B063);
+        else x.Unterricht("mik", 3, new[] { (x.CK, x.Mik, x.Ing) }, x.B063);
+        Vertretungen.Aktualisieren(x.D, x.Tag);
+        var liste = raeume.Split(',');
+        Func<string, string, List<Karte>> karten;
+        if (vorgemerkt)
+        {
+            await x.UebertragenAsync(s);
+            var bd = s.Dienst<Benutzerdienst>();
+            var b = bd.Anlegen("ck", "test-passwort-1", Rollen.Lehrer, "CK", "CK");
+            s.Dienst<Rueckmeldungsdienst>().Klausur(s.Dienst<Paketdienst>().Aktuell!, bd.Holen(b.Id)!, x.Tag, 3, 3, new[] { "ING12" }, liste, new[] { "CK" }, "Klausur MIK", "");
+            var stand = s.Dienst<Paketdienst>().Aktuell!;
+            karten = (typ, kurz) => s.Dienst<Plandienst>().Karten(stand, x.Tag, typ, kurz, s.Dienst<Rueckmeldungsdienst>().Vorgemerkt(x.Tag, stand));
+        }
+        else
+        {
+            x.Uebernehmen(x.Pruefung("p1", 3, 3, x.CK, new[] { x.Ing }, liste.Select(r => x.D.Raeume.First(y => y.Kurzname == r))));
+            karten = await x.UebertragenAsync(s);
+        }
+        foreach (var (typ, kurz) in new[] { (Elementtyp.Klasse, "ING12"), (Elementtyp.Lehrer, "CK") })
+        {
+            var pruefung = Assert.Single(Stunde3(karten, typ, kurz), k => k.Status == "klausur");
+            Assert.Equal(erwartet, string.Join(",", pruefung.Raeume.Select(W)));
+        }
+    }
+
+    /// <summary>Zwei Zeilen derselben Stunde mit je eigenem neuen Raum: ein Raum ersetzt, der andere hinzugekommen; ein Tausch bleibt ein Tausch.</summary>
+    [Fact]
+    public void Derselbe_Raum_wird_auf_einer_Karte_nur_einmal_ersetzt()
+    {
+        string Nach(params Wert[] raeume) => string.Join(",", Plandienst.RaumEinmalErsetzt(new Karte("2026-10-15", 3, 3, "", "", "geaendert", "MIK", null, "", "", new(), new(), raeume.ToList(), "", "", null, 1, "")).Raeume.Select(W));
+        Assert.Equal("R1>R2,+R3", Nach(new Wert("R2", "R1", true), new Wert("R3", "R1", true)));
+        Assert.Equal("R1,+R3", Nach(new Wert("R1"), new Wert("R3", "R1", true)));
+        Assert.Equal("R1>R2,R2>R1", Nach(new Wert("R2", "R1", true), new Wert("R1", "R2", true)));
+        Assert.Equal("R1>R3,R2>R4", Nach(new Wert("R3", "R1", true), new Wert("R4", "R2", true)));
+    }
+
+    /// <summary>
     /// Kopplungsklassen und Prüfungen: Findet die Prüfung im Raum der Kopplung statt (auch wenn eine Zeile keinen eigenen Raum hat bzw. in einem
     /// anderen Raum der Kopplung unterrichtet wird), ist der Raum keine Änderung – auf keiner Karte ein „+“-Label oder „alt → neu“.
     /// </summary>
