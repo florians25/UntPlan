@@ -205,7 +205,8 @@ public sealed partial class Klassenbuchdienst
                // gekoppelt: im eigenen Plan unter dem Unterricht der Mitklasse zusammengefasst
                || GekoppeltBeiLehrkraft(s, d, stunde, unterricht, l)
                // Aufsicht einer Prüfung, die diesen Unterricht ersetzt (z. B. als Vertretung einer kranken Lehrkraft)
-               || AufsichtDerPruefung(s, d, stunde, unterricht, l);
+               || AufsichtDerPruefung(s, d, stunde, unterricht, l)
+               || EigeneVorgemerktePruefung(s, d, stunde, unterricht, l);
     }
 
     /// <summary>
@@ -230,6 +231,22 @@ public sealed partial class Klassenbuchdienst
         var klassen = u.Zeilen.SelectMany(z => z.Klassen).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return _plan.Karten(s, d, Elementtyp.Lehrer, l).Any(k => k.Status == "klausur" && stunde >= k.Von && stunde <= k.Bis
             && k.Lehrer.Any(w => string.Equals(w.K, l, StringComparison.OrdinalIgnoreCase)) && k.Klassen.Any(w => klassen.Contains(w.K)));
+    }
+
+    /// <summary>
+    /// Eigener Unterricht, der im Plan entfällt, mit noch nicht übernommener Prüfung derselben Klasse unter eigener Aufsicht: die Stunde findet
+    /// als Prüfung statt (Karte wie nach der Übernahme) – nur eigene Stunden, eine Vormerkung gibt keinen Zugriff auf fremden Unterricht.
+    /// </summary>
+    private bool EigeneVorgemerktePruefung(Stand s, DateOnly d, int stunde, int unterricht, string l)
+    {
+        if (!s.Unterricht.TryGetValue(unterricht, out var u)) return false;
+        var klassen = u.Zeilen.Where(z => Ci.Equals(z.Lehrer, l)).SelectMany(z => z.Klassen).ToHashSet(Ci);
+        if (klassen.Count == 0 || !_plan.Rohstunden(s, d).Any(r => r.Unterricht == unterricht && r.Stunde == stunde)) return false;
+        static List<string> Liste(string json) => System.Text.Json.JsonSerializer.Deserialize<List<string>>(json) ?? new();
+        return _db.Liste("SELECT lehrer, weitere_lehrer, klassen FROM rueckmeldungen WHERE status = 'offen' AND typ = 'klausur' AND von = @d AND stunde_von <= @s AND stunde_bis >= @s",
+                r => (Aufsicht: Liste(r.Text("weitere_lehrer")).Append(r.Text("lehrer")).ToList(), Klassen: Liste(r.Text("klassen"))),
+                Db.P("@d", Plandienst.Iso(d)), Db.P("@s", stunde))
+            .Any(p => p.Aufsicht.Contains(l, Ci) && p.Klassen.Any(klassen.Contains));
     }
 
     public Klassenbucheintrag Speichern(Benutzer b, Stand s, DateOnly d, int stunde, int unterricht, string thema, string hausaufgabe, DateOnly? faellig, string notiz, string? notizSchueler = null,
