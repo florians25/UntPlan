@@ -818,7 +818,7 @@ public sealed class Plandienst
         }
         // Lehrerplan: Unterricht, der wegen einer vorgemerkten Prüfung einer anderen Lehrkraft entfällt (wie nach der Übernahme in UntPlan)
         if (typ == Elementtyp.Lehrer) VorgemerktEntfall(einzel, roh, kurz);
-        einzel = PruefungenZusammenfuehren(einzel, loeschungen, typ, kurz, roh);
+        einzel = PruefungStattEntfall(PruefungenZusammenfuehren(einzel, loeschungen, typ, kurz, roh), roh);
         // Lehrerplan: Zeilen von Kolleg*innen derselben Kopplung (nur für die gemeinsame Karte im Plan) stehen hier nicht mehr, wenn die
         // Lehrkraft selbst bzw. die Kollegin zu dieser Zeit in einer Prüfung ist – Prüfung und übriger Unterricht sind getrennte Blöcke
         if (typ == Elementtyp.Lehrer)
@@ -1072,6 +1072,11 @@ public sealed class Plandienst
             {
                 var faecher = roh.Where(r => r.Klausur == id && r.Unterricht.HasValue && r.Fach.Length > 0 && r.Stunde >= k.Von && r.Stunde <= k.Bis)
                     .Select(r => r.Fach).Distinct(Ci).ToList();
+                // keine Stunde mit dieser Prüfung verknüpft: die schon entfallende Stunde der Aufsicht (siehe PruefungStattEntfall)
+                if (faecher.Count == 0)
+                    faecher = roh.Where(r => r.Unterricht.HasValue && r.Status == "entfall" && r.Fach.Length > 0 && r.Stunde >= k.Von && r.Stunde <= k.Bis
+                            && r.Klassen.Any(c => k.Klassen.Any(w => Ci.Equals(w.K, c))) && r.Lehrer.Any(l => k.Lehrer.Any(w => Ci.Equals(w.K, l) || Ci.Equals(w.Alt, l))))
+                        .Select(r => r.Fach).Distinct(Ci).ToList();
                 if (faecher.Count == 1)
                 {
                     s.Faecher.TryGetValue(faecher[0], out var f);
@@ -1268,9 +1273,11 @@ public sealed class Plandienst
     private static Karte VorgemerktePruefungMitFach(Stand s, Karte k, Rohstunde r, IReadOnlyList<Rohstunde> roh)
     {
         if (k.Fach.Length > 0 || r.Klassen.Count == 0) return k;
-        var stunde = roh.Where(x => x.Stunde == r.Stunde && x.Unterricht.HasValue && x.Fach.Length > 0 && x.Status is not ("entfall" or "vorgemerkt")
-                && x.Art != "KlausurLoeschen" && x.Klassen.Any(c => Enthaelt(r.Klassen, c)))
-            .OrderByDescending(x => x.Lehrer.Any(l => Enthaelt(r.Lehrer, l))).FirstOrDefault();
+        // auch die schon entfallende Stunde der Aufsicht (siehe PruefungStattEntfall)
+        bool Eigene(Rohstunde x) => x.Lehrer.Concat(x.LehrerAlt ?? Array.Empty<string>()).Any(l => Enthaelt(r.Lehrer, l));
+        var stunde = roh.Where(x => x.Stunde == r.Stunde && x.Unterricht.HasValue && x.Fach.Length > 0 && x.Status != "vorgemerkt"
+                && (x.Status != "entfall" || Eigene(x)) && x.Art != "KlausurLoeschen" && x.Klassen.Any(c => Enthaelt(r.Klassen, c)))
+            .OrderBy(x => x.Status == "entfall").ThenByDescending(Eigene).FirstOrDefault();
         if (stunde is null) return k;
         s.Faecher.TryGetValue(stunde.Fach, out var f);
         return k with { Fach = stunde.Fach, FachName = f?.Name ?? stunde.Fach, Farbe = f?.Farbe ?? k.Farbe };
@@ -1294,6 +1301,34 @@ public sealed class Plandienst
                     einzel[j] = x with { Status = "entfall", Art = "Entfall", Vormerkung = true };
             }
         }
+    }
+
+    /// <summary>
+    /// Prüfung in einer Stunde, die im Plan schon entfällt (z. B. von Hand eingetragener Entfall, Klasse abwesend): Unterrichtet eine Aufsicht
+    /// diese Stunde selbst, findet dort die Prüfung statt – genau eine Prüfungskarte mit Unterricht, Fach und bisherigem Raum der Stunde statt
+    /// Prüfung und Entfall nebeneinander. Gilt für vorgemerkte und übernommene Prüfungen; eine verlegte Stunde bleibt an ihrem Ursprung stehen.
+    /// </summary>
+    internal static List<Karte> PruefungStattEntfall(List<Karte> einzel, IReadOnlyList<Rohstunde> roh)
+    {
+        static IEnumerable<string> Kuerzel(Karte k) => k.Lehrer.SelectMany(w => new[] { w.K, w.Alt ?? "" }).Where(l => l.Length > 0 && !IstPlatzhalter(l));
+        foreach (var kl in einzel.Where(x => x.Status == "klausur").ToList())
+        {
+            var aufsicht = Kuerzel(kl).ToHashSet(Ci);
+            var entfall = einzel.Where(x => x.Status == "entfall" && x.Unterricht.HasValue && x.Verlegung is null && x.Von == kl.Von && x.Bis == kl.Bis
+                && x.Klassen.Any(w => kl.Klassen.Any(z => Ci.Equals(z.K, w.K))) && Kuerzel(x).Any(aufsicht.Contains)).ToList();
+            if (entfall.Count == 0) continue;
+            if (kl.Unterricht is null)
+            {
+                var stunde = entfall[0];
+                var raeume = kl.Raeume.Count == 0 ? stunde.Raeume : PruefungsRaeume(stunde, kl.Raeume, roh);
+                einzel[einzel.FindIndex(x => ReferenceEquals(x, kl))] = kl with
+                {
+                    Unterricht = stunde.Unterricht, Gruppe = stunde.Gruppe, Fach = stunde.Fach, FachName = stunde.FachName, Farbe = stunde.Farbe, Raeume = raeume,
+                };
+            }
+            einzel.RemoveAll(x => entfall.Any(e => ReferenceEquals(e, x)));
+        }
+        return einzel;
     }
 
     private static bool IstPruefungsKarte(Karte x) => x.Unterricht is null && (x.Status == "klausur" || Ci.Equals(x.Art, "Klausur"));
