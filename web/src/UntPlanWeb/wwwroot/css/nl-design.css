@@ -78,8 +78,9 @@ body.leiste-zu .modal:not(.stundendetails), body.leiste-zu .modal-backdrop, body
   [data-ansicht="plan"] .tt { --tt-spalt: 16px; grid-template-columns: 44px repeat(var(--tage), minmax(0, 1fr)); }
 }
 .tt-zeit { left: 3px; right: 1px; text-align: center; font-size: 14px; font-weight: 600; color: var(--u-grau-2); }
-/* Stundennummern 12px Regular #8a96a1, waagerecht mittig unter den Uhrzeiten und senkrecht mittig in der Stunde (Höhe = Stunde) */
-.tt-nr { left: 3px; right: 1px; display: flex; align-items: center; justify-content: center; color: #8a96a1; font-weight: 400; transform: none; }
+/* Stundennummern 12px Regular #8a96a1, waagerecht mittig unter den Uhrzeiten und senkrecht mittig in der Stunde. Die Höhe der
+   Stunde setzt das Raster; 80px (Regelstunde) gilt, solange der Browser noch ein älteres Skript im Zwischenspeicher hat */
+.tt-nr { left: 3px; right: 1px; height: 80px; display: flex; align-items: center; justify-content: center; color: #8a96a1; font-weight: 400; transform: none; }
 .tt-linie, .tt-pause { left: calc(var(--tt-spalt, 16px) / -2); right: calc(var(--tt-spalt, 16px) / -2); }
 .tt-achse + .tt-spalte .tt-linie, .tt-achse + .tt-spalte .tt-jetzt:not(.heute) { left: 0; }
 .tt-tag.letzter ~ .tt-spalte:last-child .tt-linie, .tt-spalte:last-child .tt-linie { right: 0; }

@@ -131,7 +131,7 @@ public class KartenDarstellungTests
         Assert.Contains("classList.add('is-win')", Datei("js", "plattform.js"));
         Assert.Contains(".tt .std::before { width: calc(4px / var(--dpr, 1)); }", css);
         Assert.Contains("st.setProperty('--dpr', String(d))", Datei("js", "plattform.js"));
-        Assert.Contains(".tt-nr { left: 3px; right: 1px; display: flex; align-items: center; justify-content: center; color: #8a96a1; font-weight: 400; transform: none; }", nl);
+        Assert.Contains(".tt-nr { left: 3px; right: 1px; height: 80px; display: flex; align-items: center; justify-content: center; color: #8a96a1; font-weight: 400; transform: none; }", nl);
         // Uhrzeiten auf den Karten: keine Uhrzeit an der ersten Linie der Achse
         Assert.DoesNotContain("tt-zeit erste", js);
         Assert.Contains(".std .z2 + .z2 { margin-top: 0; }", css);
