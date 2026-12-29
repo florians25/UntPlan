@@ -165,7 +165,7 @@ public static class Ziehbewertung
         for (var i = 0; i < partner.Count; i++) { partner[i]!.Tag = k.PartnerTag; partner[i]!.Stunde = k.PartnerStunde + i; }
         var ix = new DatenIndex(d);
         foreach (var p in gezogen.Concat(partner))
-            if (ix.Unterrichte.TryGetValue(p!.UnterrichtId, out var u)) p.Raeume = Planungsdienst.RaeumeSuchen(d, ix, u, p.Tag, p.Stunde, new[] { p });
+            if (ix.Unterrichte.TryGetValue(p!.UnterrichtId, out var u)) p.Raeume = Planungsdienst.RaeumeSuchen(d, ix, u, p.Tag, p.Stunde, new[] { p }, p.Raeume);
         return true;
     }
 

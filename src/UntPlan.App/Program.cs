@@ -30,6 +30,9 @@ internal static class Program
             if (e.Exception is InvalidOperationException or FormatException or InvalidDataException) Ui.Fehler(e.Exception);
             else Ui.Fehler(e.Exception + Absturzschutz.Fehler(e.Exception));
         };
+        // Anzeigefehler eines Fensters nach einer Änderung: melden, die übrigen Fenster sind trotzdem auf dem neuen Stand
+        if (!args.Any(a => a.StartsWith("--selbsttest=", StringComparison.OrdinalIgnoreCase)))
+            Core.Dokument.AnzeigeFehler = ex => { if (ex is InvalidOperationException or FormatException or InvalidDataException) Ui.Fehler(ex); else Ui.Fehler(ex + Absturzschutz.Fehler(ex)); };
         AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception ex) Ui.Fehler(ex + Absturzschutz.Fehler(ex)); };
         var datei = args.FirstOrDefault(a => (a.EndsWith(Core.Dokument.Dateiendung, StringComparison.OrdinalIgnoreCase) || a.EndsWith(Core.Dokument.DateiendungAlt, StringComparison.OrdinalIgnoreCase)) && File.Exists(a));
         var test = args.FirstOrDefault(a => a.StartsWith("--selbsttest=", StringComparison.OrdinalIgnoreCase))?["--selbsttest=".Length..];

@@ -37,6 +37,13 @@ public sealed class Dokument
     public bool IstGeaendert { get; private set; }
 
     public event Action<AenderungsArt>? Geaendert;
+    /// <summary>Eine Änderung ist fehlgeschlagen: die Daten sind auf dem Stand davor, aber neu geladen (Fenster zeigen sie neu an).</summary>
+    public event Action? Zurueckgesetzt;
+    /// <summary>
+    /// Fehler beim Aktualisieren eines Fensters nach einer Änderung (Oberfläche: Meldung). Ohne Empfänger wird der erste Fehler weitergegeben,
+    /// in jedem Fall aber erst, nachdem alle Fenster benachrichtigt sind.
+    /// </summary>
+    public static Action<Exception>? AnzeigeFehler { get; set; }
     /// <summary>Nur das Änderungskennzeichen wurde gesetzt (z. B. geänderte Ansichtseinstellungen) – keine Datenänderung.</summary>
     public event Action? Markiert;
 
@@ -201,6 +208,9 @@ public sealed class Dokument
         {
             Daten = JsonSerializer.Deserialize<Schuldatei>(vorher, JsonOptionen)!;
             _index = null;
+            Kalender.CacheLeeren();
+            try { Zurueckgesetzt?.Invoke(); }
+            catch (Exception ex) when (AnzeigeFehler != null) { AnzeigeFehler(ex); }
             throw;
         }
         if (_sammelTiefe > 0 && _sammelSchritt) { /* Stand vor dem ersten Schritt des Sammelvorgangs ist bereits gemerkt */ }
@@ -228,10 +238,19 @@ public sealed class Dokument
         _index = null;
         Kalender.CacheLeeren();
         IstGeaendert = true;
-        if (Messung.An && Geaendert is { } ereignis)
-            foreach (var h in ereignis.GetInvocationList())
-                using (Messung.Start("Geaendert → " + (h.Target?.GetType().Name ?? h.Method.Name))) ((Action<AenderungsArt>)h)(art);
-        else Geaendert?.Invoke(art);
+        if (Geaendert is not { } ereignis) return;
+        // ein Fehler in einem Fenster darf die übrigen nicht auf dem alten Stand stehen lassen (die Änderung selbst ist bereits erfolgt)
+        List<Exception>? fehler = null;
+        foreach (var h in ereignis.GetInvocationList())
+            try
+            {
+                using var _m = Messung.An ? Messung.Start("Geaendert → " + (h.Target?.GetType().Name ?? h.Method.Name)) : default;
+                ((Action<AenderungsArt>)h)(art);
+            }
+            catch (Exception ex) { (fehler ??= new()).Add(ex); }
+        if (fehler is null) return;
+        if (AnzeigeFehler is null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(fehler[0]);
+        else foreach (var ex in fehler) AnzeigeFehler(ex);
     }
 
     public void Rueckgaengig()
