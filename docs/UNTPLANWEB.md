@@ -24,7 +24,7 @@ bindet sie unverändert ein – als Git-Submodul/Projektverweis oder als NuGet-P
 
 | Typ | Inhalt |
 |---|---|
-| `WebPaket` | Schema, Revision, Schule, Zeitraster, Perioden (Unterricht + Regelstundenplan), Elemente, tagesaktuelle Pläne (`Tage`), Vertretungen, Absenzen, Termine (Veranstaltungen, Klausuren), Tagestexte, Ferien, Pausenaufsichten |
+| `WebPaket` | Schema, Revision, Schule, Zeitraster, Perioden (Unterricht + Regelstundenplan + Pausenaufsichten), Elemente, tagesaktuelle Pläne (`Tage`), Vertretungen, Absenzen, Termine (Veranstaltungen, Klausuren), Tagestexte, Ferien, Pausenaufsichten |
 | `WebTag` / `WebStunde` | aufgelöster Plan je Datum: Fach, Klassen, Lehrer, Räume, Status `regulaer`, `vertreten`, `offen`, `entfall`, `zusaetzlich`, `frei` |
 | `WebVertretung` | Vertretungsplanzeile wie im Aushang (Art, (Lehrer), Vertreter, Fach, Raum, Vertr. von, (Le.) nach, Text, `nurLehrer`) |
 | `WebRueckmeldung` | `absenz`, `nachricht`, `raumbuchung` |

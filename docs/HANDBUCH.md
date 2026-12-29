@@ -402,6 +402,8 @@ Das Fenster hat die Karteikarten **Gang** und **Lehrer**:
 
 Sie können ein Lehrer-Kürzel direkt in die Zelle tippen.
 
+**Perioden:** Einteilung und Bedarf (keine Aufsicht, geteilte Aufsicht) gehören zur aktiven Periode; sie steht im Fenstertitel, sobald es mehrere Perioden gibt. Änderungen in einer Periode lassen die übrigen unverändert, eine fixierte Periode ist gesperrt. In der Vertretungsplanung und in UntPlanWeb gelten an jedem Tag die Aufsichten der Periode dieses Tages.
+
 **Werkzeugleiste:**
 
 - **Lehrervorschlag:** listet alle Lehrer mit Bewertung (Anwesenheit vor bzw. nach der Pause, Zeitwünsche, Minimal- und Maximalwerte). Ein Doppelklick trägt den Lehrer ein.
@@ -479,7 +481,7 @@ Weitere Berichte:
 
 Perioden sind verschiedene Stundenpläne für Abschnitte des Schuljahres, z. B. ab dem 2. Halbjahr oder für eine Projektwoche. Sie verwalten sie unter *Planung → Perioden*.
 
-- **Neue Periode:** wird als Tochter der markierten (Mutter-)Periode angelegt. Sie übernimmt deren Unterricht, Stundenplan und Pausenaufsichten.
+- **Neue Periode:** wird als Tochter der markierten (Mutter-)Periode angelegt. Sie übernimmt deren Unterricht, Stundenplan und Pausenaufsichten samt Aufsichtsbedarf.
   - Beginn und Ende müssen im Schuljahr und innerhalb der Mutterperiode liegen.
   - Ohne Endedatum gilt die Periode bis zum Beginn der nächsten Periode derselben Ebene.
 - **Gültigkeit:** An jedem Tag gilt die innerste Periode. Die Spalte *Schultage* zeigt, an wie vielen Unterrichtstagen sie tatsächlich gilt.
