@@ -110,6 +110,7 @@ public sealed class StundenplanApi : IStudioModul
                 var u = d.Unterrichte.FirstOrDefault(x => x.Id == s.Unterricht) ?? throw StudioFehler.NichtGefunden($"Der Unterricht U-Nr. {s.Unterricht}");
                 if (s.Tag < 0 || s.Tag >= d.Zeitraster.TageProWoche || s.Stunde < 1 || s.Stunde > d.Zeitraster.StundenProTag) throw StudioFehler.Ungueltig("Ungültige Position.");
                 if (d.Stundenplan.Count(x => x.UnterrichtId == u.Id) >= u.Wochenstunden) throw StudioFehler.Ungueltig($"U-Nr. {u.Id} ist bereits vollständig verplant.");
+                if (Planungsdienst.EigeneAmZiel(d, u.Id, s.Tag, s.Stunde)) throw StudioFehler.Ungueltig($"U-Nr. {u.Id} ist zu dieser Zeit bereits verplant.");
                 Planungsdienst.Verplanen(d, u, s.Tag, s.Stunde, behinderndeEntplanen: true, s.Fixieren);
             }, _ => new { ok = true }));
 
@@ -119,6 +120,7 @@ public sealed class StundenplanApi : IStudioModul
                 if (b.ZielTag < 0 || b.ZielTag >= d.Zeitraster.TageProWoche || b.ZielStunde < 1 || b.ZielStunde > d.Zeitraster.StundenProTag) throw StudioFehler.Ungueltig("Ungültige Zielposition.");
                 var pl = Stunde(d, b.Unterricht, b.Tag, b.Stunde);
                 if (pl.Fixiert) throw StudioFehler.Ungueltig("Die Stunde ist fixiert.");
+                if (Planungsdienst.EigeneAmZiel(d, b.Unterricht, b.ZielTag, b.ZielStunde, 1, new[] { pl })) throw StudioFehler.Ungueltig($"U-Nr. {b.Unterricht} ist zu dieser Zeit bereits verplant.");
                 Planungsdienst.Verschieben(d, pl, b.ZielTag, b.ZielStunde, b.Tauschen, behinderndeEntplanen: false);
             }, _ => new { ok = true }));
 

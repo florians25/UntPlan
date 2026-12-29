@@ -115,6 +115,7 @@ public static class Ziehbewertung
         if (zielTag == qTag && zielStunde < qStunde + n && qStunde < zielStunde + n) return null;
         for (var j = 0; j < n; j++)
             if (Planungsdienst.VorgabeVerletzt(d, ix, u, zielTag, zielStunde + j)) return null;
+        if (Planungsdienst.EigeneAmZiel(d, u.Id, zielTag, zielStunde, n, q)) return null;
         // Partner: alle Hindernisse gehören zu genau einem Unterricht
         var partner = new List<Planstunde>();
         for (var j = 0; j < n; j++)
