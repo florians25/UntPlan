@@ -27,7 +27,6 @@
   .u-app[data-ansicht="plan"] .u-inhalt { padding-left: 10px; padding-right: 10px; }
   [data-ansicht="plan"] .tt { --tt-spalt: clamp(8px, .9vw, 14px); column-gap: var(--tt-spalt); grid-template-columns: 40px repeat(var(--tage), minmax(0, 1fr)); }
   .tt-zeit { font-size: 13px; }
-  .tt-nr { left: 10px; }
   .tt-tag { font-size: .95rem; }
 }
 
