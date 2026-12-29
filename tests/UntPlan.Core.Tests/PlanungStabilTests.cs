@@ -58,4 +58,29 @@ public class PlanungStabilTests
         Assert.Equal(1, gemeldet);
         Assert.False(doc.KannRueckgaengig);
     }
+
+    [Fact]
+    public void Bandpartner_rueckt_nicht_auf_eine_Stunde_desselben_Unterrichts()
+    {
+        var d = Testdaten.Verplant();
+        var ids = d.Stundenplan.GroupBy(p => p.UnterrichtId).Where(g => g.Count() > 1).Take(2).Select(g => g.Key).ToList();
+        foreach (var u in d.Unterrichte) u.Band = ids.Contains(u.Id) ? "B1" : "";
+        var q = d.Stundenplan.First(p => p.UnterrichtId == ids[0]);
+        var partner = d.Stundenplan.Where(p => p.UnterrichtId == ids[1]).Take(2).ToList();
+        d.Stundenplan.Clear();
+        d.Stundenplan.AddRange(new[] { q }.Concat(partner));
+        (q.Tag, q.Stunde, q.Fixiert) = (0, 2, false);
+        (partner[0].Tag, partner[0].Stunde, partner[0].Fixiert) = (0, 2, false);
+        (partner[1].Tag, partner[1].Stunde, partner[1].Fixiert) = (1, 3, false);
+        var band = Planungsdienst.Bandpartner(d, new DatenIndex(d), new[] { q });
+        Assert.Same(partner[0], Assert.Single(band));
+        var nicht = Planungsdienst.BandMitverschieben(d, band, 1, 1, new[] { q });
+        Assert.Same(partner[0], Assert.Single(nicht));
+        Assert.Equal((0, 2), (partner[0].Tag, partner[0].Stunde));
+
+        // zwei Stunden des Partners rücken um eine Stunde; die hintere ist fixiert, also bleibt auch die vordere stehen
+        (partner[1].Tag, partner[1].Stunde, partner[1].Fixiert) = (0, 3, true);
+        Assert.Equal(2, Planungsdienst.BandMitverschieben(d, partner.ToList(), 0, 1, new[] { q }).Count);
+        Assert.Equal(new[] { 2, 3 }, partner.Select(p => p.Stunde));
+    }
 }

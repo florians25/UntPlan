@@ -221,6 +221,12 @@ public sealed partial class UebersichtFenster : MdiFenster, IDruckbar
             else if (h.Value.Zeile == zeile)
             {
                 // Band (paralleler Unterricht) wandert mit; was nicht mitkann, wird vorher genannt
+                if (Planungsdienst.EigeneAmZiel(d, p.UnterrichtId, h.Value.Tag, h.Value.Stunde, 1, new[] { p }))
+                {
+                    Ui.Info($"Der Unterricht {p.UnterrichtId} ist zu dieser Zeit bereits verplant ({Planungsdienst.Tagname(d, h.Value.Tag)}-{h.Value.Stunde}).");
+                    Invalidate();
+                    return;
+                }
                 var ix = AppZustand.Doc.Index;
                 var band = Planungsdienst.Bandpartner(d, ix, new[] { p });
                 var versatz = h.Value.Stunde - p.Stunde;

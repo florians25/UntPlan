@@ -160,6 +160,7 @@ public static class Planungsdienst
         }
         // Einfacher 2er-Tausch nur, wenn der Partner nicht fixiert ist und an der frei werdenden Stelle keine Kollision entsteht
         if (tauschen && hind.Count == 1 && hind[0].Planstunde is { Fixiert: false } q && !p.Fixiert
+            && !EigeneAmZiel(d, u.Id, tag, stunde, 1, new[] { p }) && !EigeneAmZiel(d, q.UnterrichtId, p.Tag, p.Stunde, 1, new[] { q })
             && Hindernisse(d, ix, hind[0].Unterricht, p.Tag, p.Stunde, new[] { p, q }).Count == 0)
         {
             int qt = q.Tag, qs = q.Stunde;
@@ -239,6 +240,9 @@ public static class Planungsdienst
 
         // Kollisionsfreiheit nach dem Tausch (alle bewegten Stunden werden bei der Prüfung ausgeblendet)
         var bewegt = quelle.Concat(partnerAlle).ToHashSet();
+        var doppelt = quelle.Where(p => EigeneAmZiel(d, p.UnterrichtId, zielTag, p.Stunde - von + zielStunde, 1, bewegt))
+            .Concat(partnerAlle.Where(p => EigeneAmZiel(d, p.UnterrichtId, tag, p.Stunde - zielStunde + von, 1, bewegt))).FirstOrDefault();
+        if (doppelt != null) { grund = $"Nach dem Tausch: U-Nr. {doppelt.UnterrichtId} läge zweimal in derselben Stunde."; return null; }
         foreach (var p in quelle)
         {
             var h = ix.Unterrichte.TryGetValue(p.UnterrichtId, out var o) ? Hindernisse(d, ix, o, zielTag, p.Stunde - von + zielStunde, bewegt) : new();
@@ -304,9 +308,14 @@ public static class Planungsdienst
             var ziel = p.Stunde + stundenVersatz;
             if (p.Fixiert) res.Add((p, $"U-Nr. {u.Id} ist fixiert"));
             else if (ziel < 1 || ziel > d.Zeitraster.StundenProTag) res.Add((p, $"U-Nr. {u.Id} passt nicht in das Zeitraster"));
+            else if (EigeneAmZiel(d, u.Id, zielTag, ziel, 1, ignorieren)) res.Add((p, $"U-Nr. {u.Id} ist am Ziel bereits verplant"));
             else if (Hindernisse(d, ix, u, zielTag, ziel, ignorieren).FirstOrDefault() is { } h)
                 res.Add((p, $"U-Nr. {u.Id}: Kollision mit U-Nr. {h.Unterricht.Id} ({h.Grund})"));
         }
+        // bleibt ein Partner stehen, darf keine andere Stunde desselben Unterrichts auf seinen Platz rücken
+        while (partner.FirstOrDefault(p => res.All(x => x.Item1 != p) &&
+                   res.Any(x => x.Item1.UnterrichtId == p.UnterrichtId && x.Item1.Tag == zielTag && x.Item1.Stunde == p.Stunde + stundenVersatz)) is { } folge)
+            res.Add((folge, $"U-Nr. {folge.UnterrichtId} ist am Ziel bereits verplant"));
         return res;
     }
 
