@@ -301,8 +301,19 @@ function formatInhalt(k, typ, kompakt, format, namen) {
   return `${marker(k, typ)}${zeileHtml('z1', oben)}${rumpf}${eckSymbole(k, typ)}`;
 }
 
-export function karteInhalt(k, typ, kompakt = false, format = null, namen = null) {
-  k = ohneLehrkraftPlatzhalter(k);
+/**
+ * Kopplung bzw. Konferenz im Lehrerplan (wie Vorlage 375): genannt werden nur die übrigen Lehrkräfte („ERL, HAR, KEN, WEE“), nicht die
+ * Lehrkraft des Plans selbst. Labels (Vertretung, Abwesenheit) bleiben immer stehen; die Stundendetails nennen weiterhin alle.
+ */
+export function ohneEigeneLehrkraft(k, typ, element) {
+  if (typ !== 'lehrer' || !element || k.status === 'veranstaltung' || k.unbestaetigt || (k.lehrer || []).length < 2) return k;
+  const ich = element.toLowerCase();
+  const uebrige = k.lehrer.filter(w => w.alt || w.neu || (w.k || '').toLowerCase() !== ich);
+  return uebrige.length && uebrige.length < k.lehrer.length ? { ...k, lehrer: uebrige, gekoppelt: true } : k;
+}
+
+export function karteInhalt(k, typ, kompakt = false, format = null, namen = null, element = '') {
+  k = ohneEigeneLehrkraft(ohneLehrkraftPlatzhalter(k), typ, element);
   if (format?.elemente?.length && !k.ereignis) return formatInhalt(k, typ, kompakt, format, namen);
   const entfall = istEntfall(k, typ);
   // online: kein Raumlabel (auch kein künstliches) – nur das Symbol unten auf der Karte
@@ -344,7 +355,7 @@ export function karteInhalt(k, typ, kompakt = false, format = null, namen = null
     // Veranstaltung, Klausur, Buchung: Bezeichnung (Prüfung: ihr Name ohne freie Angaben – in jedem Plan gleich), dann Klassen,
     // Lehrkräfte (gekürzt) und Raum
     oben = e((k.status === 'klausur' && k.pruefung) || k.text || artErsatz);
-    rest = [werteListe(k.klassen, entfall), typ !== 'lehrer' || k.lehrer.length > 1 ? werteListe(k.lehrer, entfall, true) : '', raum];
+    rest = [werteListe(k.klassen, entfall), typ !== 'lehrer' || k.gekoppelt || k.lehrer.length > 1 ? werteListe(k.lehrer, entfall, true) : '', raum];
     // ohne Bezeichnung (z. B. Sondereinsatz ohne Fach): die nächste Zeile rückt nach oben
     if (!oben) { const i = rest.findIndex(x => x); oben = i >= 0 ? rest.splice(i, 1)[0] : '—'; }
   } else if (typ === 'klasse') {
@@ -367,13 +378,13 @@ export function karteInhalt(k, typ, kompakt = false, format = null, namen = null
     // Lehrkraft, weggefallene Bereitschaft) das eigene Kürzel durchgestrichen. Kopplung: alle Lehrkräfte.
     const abw = k.lehrer.filter(w => w.alt || w.k);
     // Kopplung bzw. Konferenz: die übrigen Lehrkräfte (Kolleg*innen) stehen schlicht daneben.
-    const kollege = w => abw.length > 1 && w.k && !w.alt && !w.neu;
+    const kollege = w => (k.gekoppelt || abw.length > 1) && w.k && !w.alt && !w.neu;
     const lehrerZeile = lehrerAbwesend(k, typ) ? (abw.length ? liste(abw.map(w => kollege(w) ? e(w.k) : w.k && w.alt
         ? `<span class="lbl" ${wechselHover(w.alt, w.k, true)}>${e(w.k)}</span>`
         : `<span class="lbl weg">${e(w.alt || w.k)}</span>`), abw.map(w => kollege(w) ? { t: w.k } : w.k && w.alt ? { t: w.k, a: 'neu' } : { t: w.alt || w.k, a: 'weg' })) : '')
       // Vertretung: die vertretende Lehrkraft als grünes Label – auch im eigenen Plan der vertretenden Lehrkraft (bei reiner
       // Raumänderung liefert der Server die Lehrkraft ohne Änderung, dann kein Label)
-      : k.lehrer.length > 1 || k.lehrer.some(w => w.alt || w.neu) ? werteListe(k.lehrer, entfall, true) : '';
+      : k.gekoppelt || k.lehrer.length > 1 || k.lehrer.some(w => w.alt || w.neu) ? werteListe(k.lehrer, entfall, true) : '';
     rest = [k.klassen.length ? fach : '', raum, lehrerZeile];
   }
   const zeilen = rest.filter(x => x);
@@ -704,7 +715,7 @@ export function wochenGitter(plan, { gewaehlterTag = null, kartenZeiten = false,
         const zeit = mitZeit ? `<span class="zt o">${e(zeiten[iv].beginn)}</span><span class="zt u">${e(zeiten[ib].ende)}</span>` : '';
         belegt.push([oben, oben + h, spur * breite, breite]);
         stuecke.push([oben, `<div class="std ${e(kartenKlasse(k, plan.typ, heute, jetzt))} ${mitZeit ? 'mit-zeit' : ''}" ${nr} tabindex="0" role="button"
-          aria-label="${e(titelText(k))}" style="${fachStil(k)}top:${oben}px;height:${h}px;left:calc(${spur * breite}% + 1px);width:calc(${breite}% - 1px)">${zeit}${karteInhalt(k, plan.typ, h < 60, plan.format, plan.langnamen)}</div>`]);
+          aria-label="${e(titelText(k))}" style="${fachStil(k)}top:${oben}px;height:${h}px;left:calc(${spur * breite}% + 1px);width:calc(${breite}% - 1px)">${zeit}${karteInhalt(k, plan.typ, h < 60, plan.format, plan.langnamen, plan.element)}</div>`]);
       }
     }
     // Karte (Block, Veranstaltung) läuft über diese Pause: Aufsicht in ihrer Spur neben der Karte (kleinere Schrift)
@@ -883,7 +894,7 @@ export function tagesGitter(tag) {
       for (let n = z.nr + 1; n <= bis; n++) belegt.add(n);
       html += `<div class="tagplan-zelle" style="grid-column:span ${bis - z.nr + 1}">` + hier.map(k => {
         alle.push(k);
-        return `<div class="std ${e(kartenKlasse(k, tag.typ, jetztIso, jetzt))}" data-karte="${alle.length - 1}" tabindex="0" role="button" aria-label="${e(titelText(k))}" style="${fachStil(k)}">${karteInhalt(k, tag.typ)}</div>`;
+        return `<div class="std ${e(kartenKlasse(k, tag.typ, jetztIso, jetzt))}" data-karte="${alle.length - 1}" tabindex="0" role="button" aria-label="${e(titelText(k))}" style="${fachStil(k)}">${karteInhalt(k, tag.typ, false, null, null, zeile.kurz)}</div>`;
       }).join('') + '</div>';
     }
   }
@@ -939,7 +950,7 @@ function aufsichtLabel(a) {
 }
 
 /** Liste eines Tages (Übersicht) mit denselben Karten, Veranstaltungen und Pausenaufsichten. */
-export function tagesListe(karten, aufsichten, typ, ereignisse = []) {
+export function tagesListe(karten, aufsichten, typ, ereignisse = [], element = '') {
   const jetztIso = heuteIso(), jetzt = jetztMinuten();
   const eintraege = [
     ...ereignisse.filter(x => x.ganztaegig && !karten.some(k => k.text === x.titel)).map(x => ({ zeit: -1, html: `<div class="eintrag"><div class="zeit">ganztägig</div>
@@ -948,7 +959,7 @@ export function tagesListe(karten, aufsichten, typ, ereignisse = []) {
         <div class="z3">Veranstaltung</div></div></div>` })),
     ...karten.map((k, i) => ({ zeit: minuten(k.beginn), html: `<div class="eintrag ${k.datum === jetztIso && minuten(k.beginn) <= jetzt && jetzt < minuten(k.ende) ? 'jetzt' : ''}">
         <div class="zeit"><b>${k.von === k.bis ? k.von + '.' : k.von + '.–' + k.bis + '.'}</b>${e(k.beginn)}–${e(k.ende)}</div>
-        <div class="std ${e(kartenKlasse(k, typ, jetztIso, jetzt))}" data-karte="${i}" tabindex="0" role="button" aria-label="${e(titelText(k))}" style="${fachStil(k)}">${karteInhalt(k, typ, true)}${k.status !== 'regulaer' && k.status !== 'abwesend' && statusText(k) ? `<div class="z3">${e(statusText(k))}</div>` : ''}</div></div>` })),
+        <div class="std ${e(kartenKlasse(k, typ, jetztIso, jetzt))}" data-karte="${i}" tabindex="0" role="button" aria-label="${e(titelText(k))}" style="${fachStil(k)}">${karteInhalt(k, typ, true, null, null, element)}${k.status !== 'regulaer' && k.status !== 'abwesend' && statusText(k) ? `<div class="z3">${e(statusText(k))}</div>` : ''}</div></div>` })),
     ...aufsichten.map(a => ({ zeit: minuten(a.beginn), html: `<div class="eintrag"><div class="zeit">${e(a.beginn)}–${e(a.ende)}</div>
         <div class="aufsicht ${e(aufsichtKlasse(a))}" ${aufsichtLabel(a) ? '' : `title="${e(aufsichtTitel(a))}"`}><span class="auf-text">${[e(a.gangName), typ === 'raum' && aufsichtWer(a) ? e(aufsichtWer(a)) : '', aufsichtLabel(a)].filter(Boolean).join(' ')}</span></div></div>` })),
   ].sort((a, b) => a.zeit - b.zeit);
