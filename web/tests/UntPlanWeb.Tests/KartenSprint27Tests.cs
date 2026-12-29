@@ -342,9 +342,9 @@ public class KartenSprint27Tests
         Assert.Contains("if (zeile && karte.contains(zeile) && zeileGekuerzt(zeile)) { hoverZeigen(zeile); return; }", js);
         Assert.Contains("data-pillen=", js);
         Assert.Contains("const fachVoll = k.fachName && k.fachName !== k.fach ? k.fachName : '';", js);
-        // Vertretung: Label der vertretenden Lehrkraft auch in deren eigenem Plan (keine Ausnahme für die eigene Lehrkraft)
-        Assert.DoesNotContain("lehrerOhneEigene", js);
-        Assert.Contains(": k.lehrer.length > 1 || k.lehrer.some(w => w.alt || w.neu) ? werteListe(k.lehrer, entfall, true) : '';", js);
+        // Lehrerplan mit mehreren Lehrkräften (Kopplung, Konferenz): nur die übrigen Lehrkräfte, Labels bleiben (Vorlage 375)
+        Assert.Contains("k = ohneEigeneLehrkraft(ohneLehrkraftPlatzhalter(k), typ, element);", js);
+        Assert.Contains(": k.gekoppelt || k.lehrer.length > 1 || k.lehrer.some(w => w.alt || w.neu) ? werteListe(k.lehrer, entfall, true) : '';", js);
         // grüne Labels genau mittig über dem Label
         Assert.Contains("r.left + r.width / 2 - b / 2", js);
         // keine „Raum gesperrt“/„Klasse abwesend“ über dem Tag
