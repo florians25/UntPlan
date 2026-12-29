@@ -177,6 +177,20 @@ public class VeranstaltungKarteTests
             // sehr viele Lehrkräfte: eine gekürzte Zeile (Hover mit allen als Pillen)
             const viele = pg.karteInhalt(karte(Array.from({ length: 40 }, (_, i) => ({ k: 'L' + i }))), 'klasse', false);
             soll(viele.includes('class="z1 z-liste"') && viele.includes('L39'), 'viele: ' + viele);
+            // Kopplung im Lehrerplan: Klasse, Fach, Raum, darunter nur die übrigen Lehrkräfte; Labels bleiben, andere Pläne nennen alle
+            const text = html => html.replace(/ data-[a-z-]+="[^"]*"/g, '').replace(/<\/div>/g, '|').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
+            const kopplung = lehrer => ({ status: 'regulaer', fach: 'FA', klassen: [{ k: 'KL1' }], lehrer, raeume: [{ k: 'R1' }], marker: [] });
+            const drei = kopplung([{ k: 'AI' }, { k: 'AY' }, { k: 'BA' }]);
+            const eigene = text(pg.karteInhalt(drei, 'lehrer', false, null, null, 'AY'));
+            soll(/KL1\|FA\|R1\|AI, ?BA/.test(eigene) && !eigene.includes('AY'), 'Kopplung: ' + eigene);
+            const zwei = text(pg.karteInhalt(kopplung([{ k: 'AI' }, { k: 'AY' }]), 'lehrer', false, null, null, 'AY'));
+            soll(/R1\|AI/.test(zwei) && !zwei.includes('AY'), 'Kopplung zu zweit: ' + zwei);
+            const allein = text(pg.karteInhalt(kopplung([{ k: 'AY' }]), 'lehrer', false, null, null, 'AY'));
+            soll(!allein.includes('AY'), 'allein: ' + allein);
+            const vertritt = text(pg.karteInhalt(kopplung([{ k: 'AI' }, { k: 'AY', alt: 'CC', neu: true }]), 'lehrer', false, null, null, 'AY'));
+            soll(vertritt.includes('AI') && vertritt.includes('AY'), 'Vertretung bleibt als Label: ' + vertritt);
+            const klasse = text(pg.karteInhalt(drei, 'klasse', false, null, null, 'KL1'));
+            soll(['AI', 'AY', 'BA'].every(x => klasse.includes(x)), 'Klassenplan nennt alle: ' + klasse);
             console.log(fehler ? 'fehler' : 'ok');
             process.exit(fehler ? 1 : 0);
             """);
