@@ -863,7 +863,13 @@ enum Kachelbau {
                         return c == .orderedSame ? a.offset < b.offset : c == .orderedAscending
                     }.map(\.element)
                     let mehrere = teile.count > 1
-                    // auch im eigenen Lehrerplan stehen alle Lehrkräfte der Kopplung – das eigene Kürzel eingeschlossen (Wunsch: kein Kürzel fehlt)
+                    // Lehrerplan (wie Vorlage 375 und im Web): nur die übrigen Lehrkräfte, nicht die Lehrkraft des Plans selbst.
+                    // Plaketten (Vertretung, Abwesenheit, hinzugefügt) bleiben immer stehen; die Details nennen weiterhin alle.
+                    if mehrere && typ == "lehrer" && !ich.isEmpty
+                        && !k.lehrer.contains(where: { gleich($0.k, ich) && ($0.plus || ($0.neu && ($0.alt ?? "").isEmpty)) }) {
+                        let uebrige = teile.filter { $0.stil != .text || !gleich($0.text, ich) }
+                        if !uebrige.isEmpty { teile = uebrige }
+                    }
                     if mehrere {
                         // Mehrere Lehrkräfte immer durch Komma getrennt (ohne Leerzeichen: „CS,SZ“) – nie „alt | neu“
                         for j in teile.indices { teile[j].trenner = j < teile.count - 1 ? "," : "" }

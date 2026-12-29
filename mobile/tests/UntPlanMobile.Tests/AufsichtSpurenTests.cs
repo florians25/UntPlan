@@ -102,6 +102,24 @@ public class AufsichtSpurenTests
     }
 
     [Fact]
+    public void Lehrerplan_nennt_bei_Kopplungen_nur_die_uebrigen_Lehrkraefte()
+    {
+        JsPruefen(Abschnitt(AppJs, "KACHELTOKENS") + """
+            const l = (...x) => x.map(([text, state]) => ({ text, state }));
+            const t = (toks, kind, label) => window.UntPlanKachelTokens.ohneEigene(toks, kind, label).map(x => x.text + ':' + x.state);
+            pruefe('Kopplung', t(l(['AI', 'ok'], ['AY', 'ok'], ['BA', 'ok']), 'teacher', 'AY'), ['AI:ok', 'BA:ok']);
+            pruefe('zu zweit', t(l(['AI', 'ok'], ['AY', 'ok']), 'teacher', 'ay'), ['AI:ok']);
+            pruefe('Vertretung bleibt', t(l(['AI', 'ok'], ['AY', 'sub']), 'teacher', 'AY'), ['AI:ok', 'AY:sub']);
+            pruefe('abwesend bleibt', t(l(['AI', 'ok'], ['AY', 'absent']), 'teacher', 'AY'), ['AI:ok', 'AY:absent']);
+            pruefe('Klassenplan', t(l(['AI', 'ok'], ['AY', 'ok']), 'class', 'AY'), ['AI:ok', 'AY:ok']);
+            """);
+        // iOS-App: dieselbe Regel; mehrere Lehrkräfte in einer Zeile, nur durch Komma getrennt (ohne Leerzeichen)
+        var ios = File.ReadAllText(Path.Combine(Umgebung.Wurzel(), "ios", "UntPlanMobile", "Dienste", "Kachelbau.swift"));
+        Assert.Contains("let uebrige = teile.filter { $0.stil != .text || !gleich($0.text, ich) }", ios);
+        Assert.Contains("teile[j].trenner = j < teile.count - 1 ? \",\" : \"\"", ios);
+    }
+
+    [Fact]
     public void Kachel_zeigt_bei_Vertretung_nie_die_vertretene_Lehrkraft()
     {
         // kein durchgestrichenes „für“-Kürzel neben der Vertretung auf der Kachel (nur in den Details)

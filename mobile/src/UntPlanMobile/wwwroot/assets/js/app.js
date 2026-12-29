@@ -627,7 +627,15 @@ function kachelTokens(card){
   toks = toks.filter(t => t.state === 'sub' || !vertreten.includes(gross(t.text)));
   return toks.length === 1 && toks[0].state === 'ok' ? [{ ...toks[0], allein:true }] : toks;
 }
-if (typeof window !== 'undefined') window.UntPlanKachelTokens = { kachelTokens, koppOffen };
+/* Lehrerplan: nur die übrigen Lehrkräfte einer Kopplung, nicht die Lehrkraft
+   des Plans selbst. Plaketten (Vertretung, Abwesenheit) bleiben stehen; die
+   Details nennen weiterhin alle. */
+function ohneEigene(toks, kind, label){
+  if (kind !== 'teacher' || !label || !toks || toks.length < 2) return toks;
+  const uebrige = toks.filter(t => t.state !== 'ok' || t.text.toUpperCase() !== label.toUpperCase());
+  return uebrige.length ? uebrige : toks;
+}
+if (typeof window !== 'undefined') window.UntPlanKachelTokens = { kachelTokens, koppOffen, ohneEigene };
 /* KACHELTOKENS-ENDE */
 
 /* Die Klassen einer Kopplung mit ihrem Zustand.
@@ -778,7 +786,7 @@ function cardLines(card, kind){
      war ausgerechnet der eigene ausgenommen. Geändertes bleibt stehen,
      denn dort sagt das Kürzel etwas. */
   const label = (state.entity.code || state.entity.label || '').toUpperCase();
-  const kt    = kachelTokens(card);
+  const kt    = ohneEigene(kachelTokens(card), kind, label);
   /* Nur noch eine (unveränderte) Lehrkraft: ein gewöhnlicher Wert ohne Label. */
   const allein = kt && kt.length === 1 && kt[0].allein ? kt[0].text : '';
   const toks  = allein ? null : kt;
