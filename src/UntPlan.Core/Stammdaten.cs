@@ -186,7 +186,11 @@ public static class Stammdaten
             case Gang:
                 d.Gaenge.RemoveAll(x => x.Id == id);
                 foreach (var r in d.Raeume.Where(r => r.GangId == id)) r.GangId = null;
-                foreach (var per in d.Perioden) per.Pausenaufsichten?.RemoveAll(p => p.GangId == id);
+                foreach (var per in d.Perioden)
+                {
+                    per.Pausenaufsichten?.RemoveAll(p => p.GangId == id);
+                    per.Aufsichtsbedarf?.RemoveAll(b => b.GangId == id);
+                }
                 break;
             case Abteilung:
                 d.Abteilungen.RemoveAll(x => x.Id == id);

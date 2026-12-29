@@ -308,6 +308,8 @@ public sealed class Aufsichtsbedarf
     public int Teile { get; set; } = 1;
     /// <summary>Abweichende Minuten (Modus "Minuten anzeigen"), null = Pausendauer.</summary>
     public int? Minuten { get; set; }
+
+    public Aufsichtsbedarf Kopie() => (Aufsichtsbedarf)MemberwiseClone();
 }
 
 public enum TagestextArt

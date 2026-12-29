@@ -331,9 +331,8 @@ public static class Vertretungen
         if (tag >= 0 && Kalender.IstUnterrichtstag(d, datum))
         {
             var periode = d.PeriodeAm(datum);
-            foreach (var a in (periode.Pausenaufsichten ?? new()).Where(a => a.Tag == tag && (a.Datum is null || a.Datum == datum)))
+            foreach (var a in (periode.Pausenaufsichten ?? new()).Where(a => Module.Pausenaufsichten.GiltAm(d, a, datum)))
             {
-                if (a.UGruppeId is int ug && d.UGruppen.FirstOrDefault(x => x.Id == ug) is { } g && !Kalender.UGruppeAktiv(d, g, datum)) continue;
                 var abwesend = Absenzen.LehrerAbwesend(d, a.LehrerId, datum, a.NachStunde + 1) || Absenzen.LehrerAbwesend(d, a.LehrerId, datum, a.NachStunde);
                 if (!abwesend) continue;
                 var abw = Absenzen.Lehrer(d, a.LehrerId, datum, a.NachStunde + 1) ?? Absenzen.Lehrer(d, a.LehrerId, datum, a.NachStunde);

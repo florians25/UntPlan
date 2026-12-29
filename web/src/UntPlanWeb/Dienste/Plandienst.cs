@@ -511,20 +511,34 @@ public sealed class Plandienst
                 if (!st.Contains(r.Stunde)) st.Add(r.Stunde);
             }
         foreach (var st in res.Values) st.Sort();
-        var woche = Woche(s, d);
-        var t = TagIndex(d);
-        foreach (var a in s.Paket.Pausenaufsichten.Where(a => a.Tag == t && a.Lehrer.Length > 0 && (woche.Length == 0 || a.Wochen.Length == 0 || a.Wochen.Contains(woche))))
+        foreach (var a in RegelAufsichten(s, d).Where(a => a.Lehrer.Length > 0))
             res.TryAdd(a.Lehrer, new());
         return res;
+    }
+
+    /// <summary>Periode, die an diesem Tag gilt (innerste, d. h. zuletzt beginnende Periode, die das Datum abdeckt).</summary>
+    private static WebPeriode? PeriodeAm(Stand s, DateOnly d) => s.Paket.Perioden
+        .Where(p => DateOnly.TryParse(p.Von, out var v) && v <= d && (!DateOnly.TryParse(p.Bis, out var b) || d <= b))
+        .OrderByDescending(p => DateOnly.Parse(p.Von)).ThenByDescending(p => p.Id).FirstOrDefault();
+
+    /// <summary>
+    /// Reguläre Pausenaufsichten eines Tages: die der an diesem Tag gültigen Periode, passend zur Woche. Ältere Pakete ohne Aufsichten je
+    /// Periode: die gemeinsame Liste des Pakets.
+    /// </summary>
+    private IEnumerable<WebAufsicht> RegelAufsichten(Stand s, DateOnly d)
+    {
+        var woche = Woche(s, d);
+        var t = TagIndex(d);
+        var iso = Iso(d);
+        return (PeriodeAm(s, d)?.Pausenaufsichten ?? (s.Paket.Perioden.Any(p => p.Pausenaufsichten != null) ? new() : s.Paket.Pausenaufsichten))
+            .Where(a => a.Tag == t && (a.Datum is null || a.Datum == iso) && (woche.Length == 0 || a.Wochen.Length == 0 || a.Wochen.Contains(woche)));
     }
 
     /// <summary>Stunden laut zuletzt übertragenem Periodenstundenplan (ohne Vertretungen).</summary>
     private List<Rohstunde> RegelStunden(Stand s, DateOnly d)
     {
         if (Frei(s, d).Frei) return new List<Rohstunde>();
-        var periode = s.Paket.Perioden
-            .Where(p => DateOnly.TryParse(p.Von, out var v) && v <= d && (!DateOnly.TryParse(p.Bis, out var b) || d <= b))
-            .OrderByDescending(p => DateOnly.Parse(p.Von)).FirstOrDefault();
+        var periode = PeriodeAm(s, d);
         if (periode is null) return new List<Rohstunde>();
         var unterricht = periode.Unterricht.ToDictionary(u => u.Id);
         var woche = Woche(s, d);
@@ -2500,10 +2514,8 @@ public sealed class Plandienst
         if (Frei(s, d).Frei) return res;
         (string, string) Pause(int nach) => PausenZeit(s.Paket.Zeitraster, nach);
         string GangName(string g) => s.Gaenge.TryGetValue(g, out var x) && x.Name.Length > 0 ? x.Name : g;
-        var woche = Woche(s, d);
-        var t = TagIndex(d);
         var vertretungen = s.Paket.Vertretungen.Where(v => v.Datum == Iso(d) && v.NurLehrer && v.Art.Contains("Pausenaufsicht", StringComparison.OrdinalIgnoreCase)).ToList();
-        foreach (var a in s.Paket.Pausenaufsichten.Where(a => a.Tag == t && Ci.Equals(a.Lehrer, lehrer) && (woche.Length == 0 || a.Wochen.Length == 0 || a.Wochen.Contains(woche))))
+        foreach (var a in RegelAufsichten(s, d).Where(a => Ci.Equals(a.Lehrer, lehrer)))
         {
             var (b, e) = Pause(a.NachStunde);
             var v = vertretungen.FirstOrDefault(x => x.Stunde == a.NachStunde && Ci.Equals(x.Lehrer, lehrer));
@@ -2545,7 +2557,7 @@ public sealed class Plandienst
 
     /// <summary>Aufsichtsbereiche, die kein Raum sind (für die Auswahl der Raumpläne: Pläne der Aufsichtsorte mit ihren Aufsichten).</summary>
     public static List<WebElement> Aufsichtsorte(Stand s) =>
-        s.Paket.Elemente.Gaenge.Where(g => g.Kurz.Length > 0 && s.Paket.Pausenaufsichten.Any(a => Ci.Equals(a.Gang, g.Kurz))
+        s.Paket.Elemente.Gaenge.Where(g => g.Kurz.Length > 0 && s.Paket.Perioden.SelectMany(p => p.Pausenaufsichten ?? new()).Concat(s.Paket.Pausenaufsichten).Any(a => Ci.Equals(a.Gang, g.Kurz))
                 && !s.Paket.Elemente.Raeume.Any(r => IstAufsichtsort(s, g.Kurz, r.Kurz)))
             .DistinctBy(g => g.Kurz, Ci).ToList();
 
@@ -2557,10 +2569,8 @@ public sealed class Plandienst
     public List<Aufsicht> AufsichtenAmOrt(Stand s, DateOnly d, string ort)
     {
         if (Frei(s, d).Frei) return new();
-        var woche = Woche(s, d);
-        var t = TagIndex(d);
         var iso = Iso(d);
-        var lehrer = s.Paket.Pausenaufsichten.Where(a => a.Tag == t && IstAufsichtsort(s, a.Gang, ort) && (woche.Length == 0 || a.Wochen.Length == 0 || a.Wochen.Contains(woche)))
+        var lehrer = RegelAufsichten(s, d).Where(a => IstAufsichtsort(s, a.Gang, ort))
             .Select(a => a.Lehrer)
             .Concat(s.Paket.Vertretungen.Where(v => v.Datum == iso && v.NurLehrer && v.Art.Contains("Pausenaufsicht", StringComparison.OrdinalIgnoreCase)
                 && IstAufsichtsort(s, v.NeuerRaum.Length > 0 ? v.NeuerRaum : v.Raum, ort)).Select(v => v.Vertreter))

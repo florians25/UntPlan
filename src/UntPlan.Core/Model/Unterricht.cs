@@ -316,6 +316,8 @@ public sealed class Periode
     /// <summary>Unterrichtsfolgen dieser Periode (fixe Fachfolge, Wochenfolge, Gleichzeitigkeit).</summary>
     public List<Unterrichtsfolge>? Unterrichtsfolgen { get; set; }
     public List<Pausenaufsicht>? Pausenaufsichten { get; set; }
+    /// <summary>Aufsichtsbedarf dieser Periode je Gang, Tag und Pause (null nur in älteren Dateien, dort galt er für alle Perioden).</summary>
+    public List<Aufsichtsbedarf>? Aufsichtsbedarf { get; set; }
     /// <summary>
     /// Stand des Stundenplans beim letzten Abgleich mit der Vertretungsplanung (Moduswechsel/Neuberechnung): Stunden, die seitdem
     /// umgeplant wurden, werden daran erkannt und ihre Vertretungen auf die neue Lage übertragen (null = noch kein Stand).
@@ -332,6 +334,7 @@ public sealed class Periode
         Plan = Plan.Select(p => p.Kopie()).ToList(),
         Unterrichtsfolgen = Unterrichtsfolgen?.Select(f => new Unterrichtsfolge { Name = f.Name, Art = f.Art, UnterrichtIds = new List<int>(f.UnterrichtIds) }).ToList(),
         Pausenaufsichten = (Pausenaufsichten ?? new()).Select(a => new Pausenaufsicht { GangId = a.GangId, Tag = a.Tag, NachStunde = a.NachStunde, LehrerId = a.LehrerId, Teil = a.Teil, Datum = a.Datum, UGruppeId = a.UGruppeId }).ToList(),
+        Aufsichtsbedarf = (Aufsichtsbedarf ?? new()).Select(b => b.Kopie()).ToList(),
     };
 }
 

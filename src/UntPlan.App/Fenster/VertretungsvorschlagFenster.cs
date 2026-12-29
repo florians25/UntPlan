@@ -709,9 +709,9 @@ public sealed class VertretungsvorschlagFenster : MdiFenster
         var langname = D.Vertretungseinstellungen.Vorschlag.Langname;
         string Ja(bool b) => b ? "✔" : "";
         var zeilen = new List<DataGridViewRow>();
-        foreach (var l in Core.Module.Pausenaufsichten.Kandidaten(D, v.Datum, a))
+        foreach (var b in Core.Module.Pausenaufsichten.KandidatenBewertet(D, v.Datum, a))
         {
-            var b = Core.Module.Pausenaufsichten.Bewerten(D, Ix, l, a.GangId, tag, a.NachStunde);
+            var l = b.Lehrer;
             var bereit = Vertretungen.HatBereitschaft(D, tp, l.Id, v.Stunde) || Vertretungen.HatBereitschaft(D, tp, l.Id, v.Stunde + 1);
             var zeile = new DataGridViewRow { Height = _pause.RowTemplate.Height };
             zeile.CreateCells(_pause, Werte(_pause, ("Name", langname ? l.VollerName : l.Kurzname), ("Punkte", ((int)Math.Round(b.Punkte)).ToString()),

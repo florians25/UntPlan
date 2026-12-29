@@ -783,7 +783,7 @@ public static class StundenplanAenderungen
         var tag = Kalender.TagIndex(d, k.Datum);
         if (tag < 0) return;
         var aufsichten = d.PeriodeAm(k.Datum).Pausenaufsichten ?? new();
-        foreach (var a in aufsichten.Where(a => a.Tag == tag && (a.Datum is null || a.Datum == k.Datum) && k.LehrerIds.Contains(a.LehrerId)))
+        foreach (var a in aufsichten.Where(a => Module.Pausenaufsichten.GiltAm(d, a, k.Datum) && k.LehrerIds.Contains(a.LehrerId)))
         {
             var vor = a.NachStunde == k.StundeVon - 1;
             var nach = a.NachStunde == k.StundeBis;

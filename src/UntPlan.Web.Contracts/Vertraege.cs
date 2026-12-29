@@ -162,6 +162,8 @@ public sealed record WebPeriode
     public int? MutterId { get; init; }
     public List<WebUnterricht> Unterricht { get; init; } = new();
     public List<WebPlanstunde> Stundenplan { get; init; } = new();
+    /// <summary>Pausenaufsichten dieser Periode; null = älteres Paket (es gelten die Aufsichten des Pakets für alle Perioden).</summary>
+    public List<WebAufsicht>? Pausenaufsichten { get; init; }
 }
 
 public sealed record WebUnterricht(int Id, int Wochenstunden, List<WebZeile> Zeilen, string Wochen, string Kurs, string Text);
@@ -316,7 +318,8 @@ public sealed record WebTagestext(string Datum, int GueltigTage, string Text, st
     public string? TextHtml { get; init; }
 }
 public sealed record WebFerien(string Name, string Von, string Bis, bool Feiertag);
-public sealed record WebAufsicht(string Gang, int Tag, int NachStunde, string Lehrer, string Wochen);
+/// <summary>Pausenaufsicht. <paramref name="Datum"/> = gilt nur an diesem Tag (leer: jede Woche bzw. in den Wochen <paramref name="Wochen"/>).</summary>
+public sealed record WebAufsicht(string Gang, int Tag, int NachStunde, string Lehrer, string Wochen, string? Datum = null);
 
 /// <summary>Rückmeldung aus UntPlanWeb an UntPlan.</summary>
 public sealed record WebRueckmeldung

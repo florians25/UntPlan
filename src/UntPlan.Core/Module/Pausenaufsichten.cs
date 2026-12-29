@@ -46,6 +46,8 @@ public sealed class PaBewertung
 /// <summary>
 /// Modul Pausenaufsichten: Aufsichtsbereiche (Gänge) × Pausen × Tage, geteilte Aufsichten, Minuten, Gewichtung,
 /// Lehrervorschlag, Optimierung (nur offene Aufsichten) und Pausenaufsichtsvertretung.
+/// Aufsichten und Bedarf gehören zur Periode: ohne Angabe gilt die aktive Periode, bei allen Funktionen mit Datum die an diesem
+/// Tag gültige Periode (samt ihrem Unterricht), unabhängig davon, welche Periode gerade bearbeitet wird.
 /// </summary>
 public static class Pausenaufsichten
 {
@@ -92,11 +94,12 @@ public static class Pausenaufsichten
     }
 
     /// <summary>Anzahl Aufsichtsteile (0 = keine Aufsicht). Ohne Eintrag gilt der Bedarf des Ganges in allen Aufsichtspausen.</summary>
-    public static int Teile(Schuldatei d, int gangId, int tag, int nachStunde)
+    public static int Teile(Schuldatei d, int gangId, int tag, int nachStunde, Periode? periode = null)
     {
-        var b = d.Aufsichtsbedarf.FirstOrDefault(x => x.GangId == gangId && x.Tag == tag && x.NachStunde == nachStunde);
+        var bedarf = (periode ?? d.AktivePeriode).Aufsichtsbedarf ?? new();
+        var b = bedarf.FirstOrDefault(x => x.GangId == gangId && x.Tag == tag && x.NachStunde == nachStunde);
         if (b != null) return b.Teile;
-        if (d.Aufsichtsbedarf.Any(x => x.GangId == gangId)) return 0;
+        if (bedarf.Any(x => x.GangId == gangId)) return 0;
         return AufsichtsPausen(d).Any(p => p.NachStunde == nachStunde) ? d.Gaenge.FirstOrDefault(g => g.Id == gangId)?.Bedarf ?? 1 : 0;
     }
 
@@ -114,19 +117,29 @@ public static class Pausenaufsichten
         d.Pausenaufsichten.RemoveAll(a => a.GangId == gangId && a.Tag == tag && a.NachStunde == nachStunde && a.Datum is null && a.Teil > b.Teile);
     }
 
-    public static int Minuten(Schuldatei d, int gangId, int tag, int nachStunde)
+    /// <summary>
+    /// Gilt die Aufsicht an diesem Datum: Wochentag, nur an einem Datum gültige Aufsicht und Unterrichtsgruppe (z. B. A- oder B-Woche).
+    /// Die Aufsicht muss aus der Periode dieses Datums stammen (<see cref="Schuldatei.PeriodeAm"/>).
+    /// </summary>
+    public static bool GiltAm(Schuldatei d, Pausenaufsicht a, DateOnly datum) => a.Tag == Kalender.TagIndex(d, datum) && GiltInWoche(d, a, datum) && (a.Datum is null || a.Datum == datum);
+
+    private static bool GiltInWoche(Schuldatei d, Pausenaufsicht a, DateOnly datum) =>
+        (a.Datum is not DateOnly nur || Kalender.Montag(nur) == Kalender.Montag(datum))
+        && (a.UGruppeId is not int ug || d.UGruppen.FirstOrDefault(x => x.Id == ug) is not { } g || Kalender.UGruppeAktiv(d, g, datum));
+
+    public static int Minuten(Schuldatei d, int gangId, int tag, int nachStunde, Periode? periode = null)
     {
-        var b = d.Aufsichtsbedarf.FirstOrDefault(x => x.GangId == gangId && x.Tag == tag && x.NachStunde == nachStunde);
+        var b = (periode ?? d.AktivePeriode).Aufsichtsbedarf?.FirstOrDefault(x => x.GangId == gangId && x.Tag == tag && x.NachStunde == nachStunde);
         var min = b?.Minuten ?? PausenMinuten(d, nachStunde);
-        var teile = Math.Max(1, Teile(d, gangId, tag, nachStunde));
+        var teile = Math.Max(1, Teile(d, gangId, tag, nachStunde, periode));
         return min / teile;
     }
 
     /// <summary>Verplante Aufsichtsminuten eines Lehrers pro Woche.</summary>
-    public static int IstMinuten(Schuldatei d, int lehrerId) =>
-        d.Pausenaufsichten.Where(a => a.LehrerId == lehrerId && a.Datum is null).Sum(a => Minuten(d, a.GangId, a.Tag, a.NachStunde));
+    public static int IstMinuten(Schuldatei d, int lehrerId, Periode? periode = null) =>
+        ((periode ?? d.AktivePeriode).Pausenaufsichten ?? new()).Where(a => a.LehrerId == lehrerId && a.Datum is null).Sum(a => Minuten(d, a.GangId, a.Tag, a.NachStunde, periode));
 
-    public static int Anzahl(Schuldatei d, int lehrerId) => d.Pausenaufsichten.Count(a => a.LehrerId == lehrerId && a.Datum is null);
+    public static int Anzahl(Schuldatei d, int lehrerId, Periode? periode = null) => ((periode ?? d.AktivePeriode).Pausenaufsichten ?? new()).Count(a => a.LehrerId == lehrerId && a.Datum is null);
 
     /// <summary>Raum gehört zu einem Gang: Gang des Raumes oder Musterliste "Gänge" (Platzhalter * und ?).</summary>
     public static bool RaumImGang(Raum r, Gang g)
@@ -140,12 +153,13 @@ public static class Pausenaufsichten
         return false;
     }
 
-    private static List<(int Stunde, Unterricht U, int? Raum, int? Fach)> StundenAmTag(Schuldatei d, DatenIndex ix, int lehrerId, int tag)
+    private static List<(int Stunde, Unterricht U, int? Raum, int? Fach)> StundenAmTag(Schuldatei d, DatenIndex ix, int lehrerId, int tag, DateOnly? datum)
     {
         var res = new List<(int, Unterricht, int?, int?)>();
-        foreach (var p in d.Stundenplan.Where(p => p.Tag == tag))
+        foreach (var p in (datum is DateOnly am ? d.PeriodeAm(am) : d.AktivePeriode).Plan.Where(p => p.Tag == tag))
         {
             if (!ix.Unterrichte.TryGetValue(p.UnterrichtId, out var u) || u.Ignorieren) continue;
+            if (datum is DateOnly t && !Kalender.UnterrichtAktiv(d, u, t)) continue;
             for (var i = 0; i < u.Zeilen.Count; i++)
                 if (u.Zeilen[i].LehrerId == lehrerId && !(u.Zeilen[i].FachId is int f && ix.Faecher.TryGetValue(f, out var fa) && fa.Bereitschaft))
                     res.Add((p.Stunde, u, p.RaumFuerZeile(i), u.Zeilen[i].FachId));
@@ -153,28 +167,32 @@ public static class Pausenaufsichten
         return res;
     }
 
-    /// <summary>Kann der Lehrer die Aufsicht grundsätzlich übernehmen (PA Max &gt; 0, keine Sperre, Geschlecht)?</summary>
-    public static bool Moeglich(Schuldatei d, DatenIndex ix, Lehrer l, int tag, int nachStunde, Gang? gang = null)
+    /// <summary>
+    /// Kann der Lehrer die Aufsicht grundsätzlich übernehmen (PA Max &gt; 0, keine Sperre, Geschlecht)? Mit <paramref name="datum"/> gilt
+    /// der Unterricht der Periode dieses Tages (<paramref name="ix"/> dann aus <see cref="DatenIndex.Fuer(Schuldatei, Periode)"/>).
+    /// </summary>
+    public static bool Moeglich(Schuldatei d, DatenIndex ix, Lehrer l, int tag, int nachStunde, Gang? gang = null, DateOnly? datum = null)
     {
         if (l.KeineAufsicht || l.Ignorieren || l.PausenaufsichtMaxMinuten <= 0) return false;
         if (l.Zeitwuensche.Gesperrt(tag, nachStunde) && l.Zeitwuensche.Gesperrt(tag, nachStunde + 1)) return false;
         if (gang != null && gang.NurMaennlich && !gang.NurWeiblich && l.Geschlecht is "w" or "W") return false;
         if (gang != null && gang.NurWeiblich && !gang.NurMaennlich && l.Geschlecht is "m" or "M") return false;
-        var std = StundenAmTag(d, ix, l.Id, tag);
+        var std = StundenAmTag(d, ix, l.Id, tag, datum);
         // Fächer mit Kennzeichen (P): keine Aufsicht davor/danach
         if (std.Any(s => (s.Stunde == nachStunde || s.Stunde == nachStunde + 1) && s.Fach is int f && ix.Faecher.TryGetValue(f, out var fa) && fa.KeinePausenaufsicht)) return false;
         return std.Count > 0;
     }
 
     /// <summary>Bewertet einen Lehrer für eine Aufsicht nach der Gewichtung (Schlechtpunkte = Summe der Gewichte verletzter Kriterien).</summary>
-    public static PaBewertung Bewerten(Schuldatei d, DatenIndex ix, Lehrer l, int gangId, int tag, int nachStunde, Pausenaufsicht? ausser = null)
+    public static PaBewertung Bewerten(Schuldatei d, DatenIndex ix, Lehrer l, int gangId, int tag, int nachStunde, Pausenaufsicht? ausser = null, DateOnly? datum = null)
     {
+        var periode = datum is DateOnly am ? d.PeriodeAm(am) : d.AktivePeriode;
         var b = new PaBewertung { Lehrer = l, MaxMinuten = l.PausenaufsichtMaxMinuten };
-        var std = StundenAmTag(d, ix, l.Id, tag);
+        var std = StundenAmTag(d, ix, l.Id, tag, datum);
         var stunden = std.Select(s => s.Stunde).Distinct().ToList();
         var gang = d.Gaenge.FirstOrDefault(g => g.Id == gangId);
-        var eigene = d.Pausenaufsichten.Where(a => a.LehrerId == l.Id && a.Datum is null && a != ausser).ToList();
-        b.Minuten = eigene.Sum(a => Minuten(d, a.GangId, a.Tag, a.NachStunde));
+        var eigene = (periode.Pausenaufsichten ?? new()).Where(a => a.LehrerId == l.Id && a != ausser && (datum is DateOnly t ? GiltInWoche(d, a, t) : a.Datum is null)).ToList();
+        b.Minuten = eigene.Sum(a => Minuten(d, a.GangId, a.Tag, a.NachStunde, periode));
         b.ProTag = eigene.Count(a => a.Tag == tag);
         b.Zaehler = d.Vertretungen.Count(v => v.VertreterId == l.Id && v.Art == VertretungsArt.Pausenaufsicht);
         b.UnterrichtDavor = stunden.Contains(nachStunde);
@@ -189,7 +207,7 @@ public static class Pausenaufsichten
         b.HohlstundeDavor = !b.UnterrichtDavor && stunden.Any(s => s < nachStunde);
         b.HohlstundeDanach = !b.UnterrichtDanach && stunden.Any(s => s > nachStunde + 1);
         b.Doppelstundenpause = std.Any(a => a.Stunde == nachStunde && std.Any(c => c.Stunde == nachStunde + 1 && c.U.Id == a.U.Id));
-        var minuten = Minuten(d, gangId, tag, nachStunde);
+        var minuten = Minuten(d, gangId, tag, nachStunde, periode);
         void Pruefen(string key, bool verletzt)
         {
             if (!verletzt) return;
@@ -271,11 +289,10 @@ public static class Pausenaufsichten
         var periode = d.PeriodeAm(datum);
         var zeilen = d.Vertretungen.Where(v => v.Datum == datum && v.GangId == gangId && v.Stunde == nachStunde
                                                && v.Art is VertretungsArt.Pausenaufsicht or VertretungsArt.Entfall).ToList();
-        var regulaer = (periode.Pausenaufsichten ?? new()).Where(a => a.GangId == gangId && a.Tag == tag && a.NachStunde == nachStunde
-                && (a.Datum is null || a.Datum == datum)
-                && (a.UGruppeId is not int ug || d.UGruppen.FirstOrDefault(x => x.Id == ug) is not { } g || Kalender.UGruppeAktiv(d, g, datum)))
+        var regulaer = (periode.Pausenaufsichten ?? new()).Where(a => a.GangId == gangId && a.NachStunde == nachStunde
+                && GiltAm(d, a, datum))
             .OrderBy(a => a.Teil).ToList();
-        var teile = Math.Max(Teile(d, gangId, tag, nachStunde), regulaer.Count == 0 ? 0 : regulaer.Max(a => a.Teil));
+        var teile = Math.Max(Teile(d, gangId, tag, nachStunde, periode), regulaer.Count == 0 ? 0 : regulaer.Max(a => a.Teil));
         for (var t = 1; t <= teile; t++)
         {
             var a = regulaer.FirstOrDefault(x => x.Teil == t);
@@ -325,10 +342,8 @@ public static class Pausenaufsichten
     /// <summary>Lehrervorschlag für eine Aufsicht an einem Datum (Vertretungsmodus): anwesende, freie Lehrkräfte mit Bewertung.</summary>
     public static List<PaBewertung> LehrervorschlagAmDatum(Schuldatei d, DateOnly datum, TagesAufsicht a)
     {
-        var ix = DatenIndex.Fuer(d);
-        var tag = Kalender.TagIndex(d, datum);
-        var pa = new Pausenaufsicht { GangId = a.GangId, Tag = tag, NachStunde = a.NachStunde, LehrerId = a.Regulaer ?? 0 };
-        return Kandidaten(d, datum, pa).Select(l => Bewerten(d, ix, l, a.GangId, tag, a.NachStunde)).ToList();
+        var pa = new Pausenaufsicht { GangId = a.GangId, Tag = Kalender.TagIndex(d, datum), NachStunde = a.NachStunde, LehrerId = a.Regulaer ?? 0 };
+        return KandidatenBewertet(d, datum, pa);
     }
 
     /// <summary>Offene Pausenaufsichtsvertretungen eines Datums.</summary>
@@ -337,16 +352,19 @@ public static class Pausenaufsichten
             .Select(v => new Pausenaufsicht { GangId = v.GangId ?? 0, Tag = Kalender.TagIndex(d, datum), NachStunde = v.Stunde, LehrerId = v.LehrerId ?? 0 }).ToList();
 
     /// <summary>Vertretungskandidaten für eine Pausenaufsicht an einem Datum (anwesend, nicht selbst eingeteilt, gereiht nach Bewertung).</summary>
-    public static List<Lehrer> Kandidaten(Schuldatei d, DateOnly datum, Pausenaufsicht a)
+    public static List<Lehrer> Kandidaten(Schuldatei d, DateOnly datum, Pausenaufsicht a) => KandidatenBewertet(d, datum, a).Select(b => b.Lehrer).ToList();
+
+    /// <summary>Wie <see cref="Kandidaten"/>, mit der Bewertung nach Aufsichten und Unterricht der am Datum gültigen Periode.</summary>
+    public static List<PaBewertung> KandidatenBewertet(Schuldatei d, DateOnly datum, Pausenaufsicht a)
     {
-        var ix = DatenIndex.Fuer(d);
         var periode = d.PeriodeAm(datum);
-        var belegt = (periode.Pausenaufsichten ?? new()).Where(x => x.Tag == a.Tag && x.NachStunde == a.NachStunde).Select(x => x.LehrerId).ToHashSet();
+        var ix = DatenIndex.Fuer(d, periode);
+        var belegt = (periode.Pausenaufsichten ?? new()).Where(x => x.NachStunde == a.NachStunde && GiltAm(d, x, datum)).Select(x => x.LehrerId).ToHashSet();
         belegt.UnionWith(d.Vertretungen.Where(v => v.Datum == datum && v.Art == VertretungsArt.Pausenaufsicht && v.Stunde == a.NachStunde && v.VertreterId.HasValue).Select(v => v.VertreterId!.Value));
         var gang = d.Gaenge.FirstOrDefault(g => g.Id == a.GangId);
         return d.Lehrer.Where(l => !belegt.Contains(l.Id) && !Absenzen.LehrerAbwesend(d, l.Id, datum, a.NachStunde) && !Absenzen.LehrerAbwesend(d, l.Id, datum, a.NachStunde + 1)
-                                   && Moeglich(d, ix, l, a.Tag, a.NachStunde, gang))
-            .Select(l => (l, b: Bewerten(d, ix, l, a.GangId, a.Tag, a.NachStunde)))
-            .OrderBy(x => x.b.Punkte).ThenBy(x => Vertretungen.Zaehler(d, x.l.Id, Kalender.Montag(datum), Kalender.Montag(datum).AddDays(6))).Select(x => x.l).ToList();
+                                   && Moeglich(d, ix, l, a.Tag, a.NachStunde, gang, datum))
+            .Select(l => Bewerten(d, ix, l, a.GangId, a.Tag, a.NachStunde, null, datum))
+            .OrderBy(b => b.Punkte).ThenBy(b => Vertretungen.Zaehler(d, b.Lehrer.Id, Kalender.Montag(datum), Kalender.Montag(datum).AddDays(6))).ToList();
     }
 }

@@ -739,7 +739,7 @@ public sealed class VertretungApi : IStudioModul
                     {
                         lehrer = l.Id, name = langname ? l.VollerName : l.Kurzname, lang = l.VollerName, s = new List<object>(), merker = "", vertr = Zahl(vw), entf = Zahl(ew),
                         zaehler = ZahlLeer(z.Summe), zaehlerWert = z.Summe, zw = "", jahr = "", kennz = false, kennzText = "", regB = "", dep = "", fach = false, klasse = "",
-                        stdTag = "", woche = "", monat = "", punkte = "", kriterien = $"Aufsichten: {UntPlan.Core.Module.Pausenaufsichten.Anzahl(d, l.Id)}", rot = false, benachrichtigen = false, lage = "",
+                        stdTag = "", woche = "", monat = "", punkte = "", kriterien = $"Aufsichten: {UntPlan.Core.Module.Pausenaufsichten.Anzahl(d, l.Id, d.PeriodeAm(v.Datum))}", rot = false, benachrichtigen = false, lage = "",
                     });
                 }
             }

@@ -283,7 +283,8 @@ public sealed class Schuldatei
     public List<Vertretung> Vertretungen { get; set; } = new();
     /// <summary>Nur ältere Dateien (Pausenaufsichten vor der Umstellung auf Perioden).</summary>
     [JsonPropertyName("Pausenaufsichten")] public List<Pausenaufsicht>? PausenaufsichtenAlt { get; set; }
-    public List<Aufsichtsbedarf> Aufsichtsbedarf { get; set; } = new();
+    /// <summary>Nur ältere Dateien: Aufsichtsbedarf für alle Perioden (wird beim Laden in die Perioden übernommen).</summary>
+    [JsonPropertyName("Aufsichtsbedarf")] public List<Aufsichtsbedarf>? AufsichtsbedarfAlt { get; set; }
     public List<Tagestext> Tagestexte { get; set; } = new();
     public List<Kalendertag> Kalender { get; set; } = new();
     public List<Veranstaltung> Veranstaltungen { get; set; } = new();
@@ -325,6 +326,9 @@ public sealed class Schuldatei
 
     /// <summary>Pausenaufsichten der aktiven Periode.</summary>
     [JsonIgnore] public List<Pausenaufsicht> Pausenaufsichten => AktivePeriode.Pausenaufsichten ??= new();
+
+    /// <summary>Aufsichtsbedarf der aktiven Periode.</summary>
+    [JsonIgnore] public List<Aufsichtsbedarf> Aufsichtsbedarf => AktivePeriode.Aufsichtsbedarf ??= new();
 
     /// <summary>Unterricht aller Perioden (für Stammdatenpflege, z. B. beim Löschen von Elementen).</summary>
     [JsonIgnore] public IEnumerable<Unterricht> AlleUnterrichte => Perioden.SelectMany(p => p.Unterrichte ?? new());

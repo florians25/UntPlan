@@ -110,7 +110,7 @@ public sealed class PausenaufsichtApi : IStudioModul
                     id = v.Id, pause = Pausenaufsichten.PausenName(d, v.Stunde), nach = v.Stunde, gang = ix.K(ElementTyp.Gang, v.GangId), lehrer = ix.KLehrer(v.LehrerId),
                     vertreter = ix.KLehrer(v.VertreterId), vertreterId = v.VertreterId, offen = v.VertreterId is null, text = v.Text, grund = v.Grund,
                     kandidaten = Pausenaufsichten.Kandidaten(d, datum, a).Take(25)
-                        .Select(l => new { id = l.Id, kurz = l.Kurzname, zaehler = Zaehlung.Lehrer(d, l, zv, zb).Summe.ToString("0.#", Format.De), aufsichten = Pausenaufsichten.Anzahl(d, l.Id) }).ToList(),
+                        .Select(l => new { id = l.Id, kurz = l.Kurzname, zaehler = Zaehlung.Lehrer(d, l, zv, zb).Summe.ToString("0.#", Format.De), aufsichten = Pausenaufsichten.Anzahl(d, l.Id, d.PeriodeAm(datum)) }).ToList(),
                 };
             }).ToList(),
         };

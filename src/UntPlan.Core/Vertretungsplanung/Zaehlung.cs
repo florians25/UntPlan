@@ -121,8 +121,7 @@ public static class Zaehlung
         int paGeplant = 0, berVerplant = 0;
         foreach (var t in Kalender.Tage(von, bis).Where(t => Kalender.IstUnterrichtstag(d, t)))
         {
-            var tag = Kalender.TagIndex(d, t);
-            paGeplant += (d.PeriodeAm(t).Pausenaufsichten ?? new()).Count(a => a.LehrerId == l.Id && a.Tag == tag && (a.Datum is null || a.Datum == t));
+            paGeplant += (d.PeriodeAm(t).Pausenaufsichten ?? new()).Count(a => a.LehrerId == l.Id && Module.Pausenaufsichten.GiltAm(d, a, t));
             berVerplant += Tagesplan.Regulaer(d, t).Where(r => r.LehrerId == l.Id && Vertretungen.IstBereitschaftsfach(d, r.FachId)).Select(r => r.Stunde).Distinct().Count();
         }
         var im = d.Vertretungen.Where(v => v.Datum >= von && v.Datum <= bis).ToList();
