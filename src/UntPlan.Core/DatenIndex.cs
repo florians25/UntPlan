@@ -68,7 +68,24 @@ public sealed class DatenIndex
         public void Dispose() => _gemeinsam = _alt;
     }
 
-    public DatenIndex(Schuldatei d)
+    private Dictionary<int, DatenIndex>? _jePeriode;
+
+    /// <summary>
+    /// Index mit Unterricht und Stundenplan einer bestimmten Periode (z. B. der am Datum gültigen). Für die aktive Periode wie
+    /// <see cref="Fuer(Schuldatei)"/>; im Lese-Bereich wird jede Periode nur einmal aufgebaut.
+    /// </summary>
+    public static DatenIndex Fuer(Schuldatei d, Periode periode)
+    {
+        if (ReferenceEquals(periode, d.AktivePeriode)) return Fuer(d);
+        if (GemeinsamFuer(d) is not { } g) return new DatenIndex(d, periode);
+        g._jePeriode ??= new();
+        if (!g._jePeriode.TryGetValue(periode.Id, out var ix)) g._jePeriode[periode.Id] = ix = new DatenIndex(d, periode);
+        return ix;
+    }
+
+    public DatenIndex(Schuldatei d) : this(d, d.AktivePeriode) { }
+
+    private DatenIndex(Schuldatei d, Periode periode)
     {
         using var _m = Messung.Start("DatenIndex");
         _d = d;
@@ -78,9 +95,9 @@ public sealed class DatenIndex
         Faecher = d.Faecher.ToDictionary(x => x.Id);
         Raumgruppen = d.Raumgruppen.ToDictionary(x => x.Id);
         Gaenge = d.Gaenge.ToDictionary(x => x.Id);
-        Unterrichte = d.Unterrichte.ToDictionary(x => x.Id);
+        Unterrichte = (periode.Unterrichte ?? new()).ToDictionary(x => x.Id);
         Gruende = d.Abwesenheitsgruende.ToDictionary(x => x.Id);
-        PlanJeUnterricht = d.Stundenplan.GroupBy(p => p.UnterrichtId).ToDictionary(g => g.Key, g => g.ToList());
+        PlanJeUnterricht = periode.Plan.GroupBy(p => p.UnterrichtId).ToDictionary(g => g.Key, g => g.ToList());
     }
 
     public Element? Element(ElementTyp typ, int id) => typ switch

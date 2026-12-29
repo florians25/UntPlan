@@ -281,11 +281,13 @@ public sealed class Dokument
                 p.Unterrichte = d.UnterrichteAlt is null ? new() : erste ? d.UnterrichteAlt : d.UnterrichteAlt.Select(u => u.Kopie(u.Id)).ToList();
             if (p.Pausenaufsichten is null)
                 p.Pausenaufsichten = d.PausenaufsichtenAlt is null ? new() : d.PausenaufsichtenAlt.Select(a => new Pausenaufsicht { GangId = a.GangId, Tag = a.Tag, NachStunde = a.NachStunde, LehrerId = a.LehrerId, Teil = a.Teil }).ToList();
+            p.Aufsichtsbedarf ??= (d.AufsichtsbedarfAlt ?? new()).Select(b => b.Kopie()).ToList();
             if (string.IsNullOrEmpty(p.Langname)) p.Langname = p.Name;
             erste = false;
         }
         d.UnterrichteAlt = null;
         d.PausenaufsichtenAlt = null;
+        d.AufsichtsbedarfAlt = null;
         foreach (var t in d.Tagestexte.Where(t => t.NurLehrer && t.Art == TagestextArt.Alle)) t.Art = TagestextArt.NurLehrer;
         foreach (var v in d.Vertretungen.Where(v => v.Quelle == VertretungsQuelle.Absenz && v.AbwesenheitId is null))
         {

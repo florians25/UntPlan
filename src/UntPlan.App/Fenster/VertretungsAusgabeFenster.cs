@@ -39,6 +39,8 @@ public sealed class PausenaufsichtFenster : MdiFenster, IDruckbar
     /// <summary>Vertretungsmodus: Aufsichten der Woche des Planungsdatums; jede Änderung wird als Vertretung dieses Tages erfasst.</summary>
     private static bool VM => AppZustand.Vertretungsmodus;
     private static DateOnly TagDatum(int t) => Kalender.Montag(AppZustand.Datum).AddDays(t);
+    /// <summary>Periode der Anzeige: die bearbeitete Periode, im Vertretungsmodus die am Planungsdatum gültige.</summary>
+    private Periode AnzeigePeriode => VM ? D.PeriodeAm(AppZustand.Datum) : D.AktivePeriode;
 
     public PausenaufsichtFenster()
     {
@@ -169,7 +171,12 @@ public sealed class PausenaufsichtFenster : MdiFenster, IDruckbar
     private static string Tagname(int t) => De.DateTimeFormat.GetDayName((DayOfWeek)((t + 1) % 7));
 
     protected override bool EigeneAenderungenAnzeigen => true;
-    protected override void Aktualisieren(AenderungsArt art) => Neuaufbau();
+    protected override void Aktualisieren(AenderungsArt art)
+    {
+        // Gänge bzw. Lehrkräfte können hinzugekommen oder gelöscht sein (auch durch Rückgängig)
+        if (art is AenderungsArt.Stammdaten or AenderungsArt.Alles) ElementeFuellen();
+        Neuaufbau();
+    }
 
     private void ElementeFuellen()
     {
@@ -192,9 +199,15 @@ public sealed class PausenaufsichtFenster : MdiFenster, IDruckbar
         _g.Columns.Clear();
         _g.Rows.Clear();
         var vm = VM;
-        foreach (var t in _nurPlan) t.Enabled = !vm;
+        var periode = AnzeigePeriode;
+        // fixierte Periode: Aufsichtsplan nur ansehen
+        var fest = !vm && periode.Fixiert;
+        foreach (var t in _nurPlan) t.Enabled = !vm && !fest;
+        _optimieren.Enabled = !fest;
+        _g.ReadOnly = fest;
         _optimieren.ToolTipText = vm ? "Offene Aufsichten der Woche besetzen (als Vertretungen)" : "Optimierung";
-        Text = vm ? $"Pausenaufsichten: Woche ab {TagDatum(0):dd.MM.yyyy} (Änderungen als Vertretung)" : "Pausenaufsichten";
+        Text = vm ? $"Pausenaufsichten: Woche ab {TagDatum(0):dd.MM.yyyy} (Änderungen als Vertretung)"
+            : D.Perioden.Count > 1 || fest ? $"Pausenaufsichten: {periode.Name}{(fest ? " (fixiert)" : "")}" : "Pausenaufsichten";
         var pausen = Pausen();
         _g.Columns.Add(new DataGridViewTextBoxColumn { Name = "T", HeaderText = "", Width = vm ? 128 : 84, ReadOnly = true, SortMode = DataGridViewColumnSortMode.NotSortable });
         foreach (var n in pausen)
@@ -270,9 +283,9 @@ public sealed class PausenaufsichtFenster : MdiFenster, IDruckbar
         _lehrer.Rows.Clear();
         foreach (var l in Stammdaten.Sortiert(D.Lehrer).Where(l => !l.Ignorieren))
         {
-            var ist = Pausenaufsichten.IstMinuten(D, l.Id);
+            var ist = Pausenaufsichten.IstMinuten(D, l.Id, periode);
             var diff = ist - l.PausenaufsichtMaxMinuten;
-            var r = _lehrer.Rows.Add(l.Kurzname, l.PausenaufsichtMaxMinuten, ist, Pausenaufsichten.Anzahl(D, l.Id),
+            var r = _lehrer.Rows.Add(l.Kurzname, l.PausenaufsichtMaxMinuten, ist, Pausenaufsichten.Anzahl(D, l.Id, periode),
                 D.Vertretungen.Count(v => v.VertreterId == l.Id && v.Art == VertretungsArt.Pausenaufsicht), diff.ToString("+0;-0;0"), l.Geschlecht);
             _lehrer.Rows[r].Tag = l;
             if (diff > 0) _lehrer.Rows[r].Cells["D"].Style.ForeColor = Color.Firebrick;

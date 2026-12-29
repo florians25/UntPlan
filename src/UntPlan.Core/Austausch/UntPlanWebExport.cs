@@ -272,6 +272,7 @@ public static class UntPlanWebExport
                     u.Periodizitaet switch { Periodizitaet.AWoche => "A", Periodizitaet.BWoche => "B", _ => u.UGruppeId is int g ? d.UGruppen.FirstOrDefault(x => x.Id == g)?.Wochen ?? "" : "" },
                     u.Kursname, u.Text)).ToList(),
                 Stundenplan = p.Plan.Select(s => new WebPlanstunde(s.UnterrichtId, s.Tag, s.Stunde, s.Raeume.Where(r => r.HasValue).Select(r => ix.KRaum(r)).ToList())).ToList(),
+                Pausenaufsichten = (p.Pausenaufsichten ?? new()).Select(Aufsicht).ToList(),
             }).ToList(),
             Tage = tage,
             Vertretungen = vertretungen,
@@ -303,9 +304,12 @@ public static class UntPlanWebExport
                     t.ElementIds.Select(id => ix.K(typ, id)).ToList()) { TextHtml = TagestextHtml.FuerExport(t) };
             }).ToList(),
             Ferien = !o.Ferien ? new List<WebFerien>() : d.Ferien.Select(f => new WebFerien(f.Langname.Length > 0 ? f.Langname : f.Kurzname, D(f.Von), D(f.Bis), f.Feiertag)).ToList(),
-            Pausenaufsichten = !mitUnterricht ? new List<WebAufsicht>() : d.Pausenaufsichten.Where(a => a.Datum is null).Select(a => new WebAufsicht(ix.K(ElementTyp.Gang, a.GangId), a.Tag, a.NachStunde, ix.KLehrer(a.LehrerId),
-                a.UGruppeId is int g ? d.UGruppen.FirstOrDefault(x => x.Id == g)?.Wochen ?? "" : "")).ToList(),
+            // je Periode siehe oben; hier die Aufsichten der heute gültigen Periode für ältere Server, die nur eine Liste kennen
+            Pausenaufsichten = !mitUnterricht ? new List<WebAufsicht>() : (d.PeriodeAm(DateOnly.FromDateTime(DateTime.Today)).Pausenaufsichten ?? new()).Where(a => a.Datum is null).Select(Aufsicht).ToList(),
         };
+
+        WebAufsicht Aufsicht(Pausenaufsicht a) => new(ix.K(ElementTyp.Gang, a.GangId), a.Tag, a.NachStunde, ix.KLehrer(a.LehrerId),
+            a.UGruppeId is int g ? d.UGruppen.FirstOrDefault(x => x.Id == g)?.Wochen ?? "" : "", a.Datum is DateOnly nur ? D(nur) : null);
     }
 
     public static string Json(WebPaket p) => JsonSerializer.Serialize(p, UntPlanWebSchema.Json);
