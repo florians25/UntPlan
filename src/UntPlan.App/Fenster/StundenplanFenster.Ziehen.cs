@@ -18,8 +18,9 @@ public sealed partial class StundenplanFenster
     private void BlockAblegen(List<Planstunde> alle, int zielTag, int zielStart)
     {
         var q = alle.OrderBy(x => x.Stunde).ToList();
-        var u = Ix.Unterrichte[q[0].UnterrichtId];
+        if (q.Count == 0 || !Ix.Unterrichte.TryGetValue(q[0].UnterrichtId, out var u)) return;
         var n = q.Count;
+        if (Planungsdienst.EigeneAmZiel(D, u.Id, zielTag, zielStart, n, q)) { SchonVerplantMelden(u.Id, zielTag, zielStart); return; }
         var (vonTag, vonStunde) = (q[0].Tag, q[0].Stunde);
         if (zielStart < 1 || zielStart + n - 1 > D.Zeitraster.StundenProTag) { Ui.Info("Die Stunden passen an dieser Position nicht in das Zeitraster."); return; }
         // Rückfragen wie im Vorbild: klein neben der Maus, mit „nicht mehr anzeigen“
@@ -90,6 +91,13 @@ public sealed partial class StundenplanFenster
         Neuaufbau(false);
         if (wahl is not (BlockSpeichernWahl.Tausch or BlockSpeichernWahl.Tauschkette)) RaeumeNichtVerplantMelden(raeumeVorher, _plan.Ausgewaehlt);
     }
+
+    /// <summary>Selbsttest: Entplanen wie mit Entf bzw. Ziehen in die Ablage.</summary>
+    internal void SelbsttestEntplanen(List<Planstunde> stunden) => StundenEntplanen(stunden);
+
+    /// <summary>Am Ziel liegt schon eine Stunde desselben Unterrichts: nichts ändern (sonst lägen zwei gleiche Stunden übereinander).</summary>
+    private void SchonVerplantMelden(int uid, int tag, int stunde) =>
+        Ui.Info($"Der Unterricht {uid} ist zu dieser Zeit bereits verplant ({Planungsdienst.Tagname(D, tag)}-{stunde}).");
 
     /// <summary>
     /// Nicht verplanten Unterricht aus der Ablage auf ein belegtes Feld legen: „Block speichern“ (behindernde entplanen) oder

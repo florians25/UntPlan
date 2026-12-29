@@ -172,9 +172,10 @@ public class MdiFenster : Form
 
     private void Anmelden()
     {
-        if (_doc != null) _doc.Geaendert -= Geaendert;
+        if (_doc != null) { _doc.Geaendert -= Geaendert; _doc.Zurueckgesetzt -= Zurueckgesetzt; }
         _doc = AppZustand.Doc;
         _doc.Geaendert += Geaendert;
+        _doc.Zurueckgesetzt += Zurueckgesetzt;
     }
 
     private void DokumentGewechselt()
@@ -188,6 +189,21 @@ public class MdiFenster : Form
         if (IsDisposed) return;
         if (_eigeneAenderung && !EigeneAenderungenAnzeigen) return;
         AktualisierenSicher(art);
+    }
+
+    /// <summary>Fehlgeschlagene Änderung (gleich in welchem Fenster): die Objekte sind neu geladen, gemerkte Stunden und Zeilen gelten nicht mehr.</summary>
+    private void Zurueckgesetzt()
+    {
+        if (!IsDisposed) AktualisierenSicher(AenderungsArt.Alles);
+    }
+
+    /// <summary>Neues Fensterhandle (z. B. nach dem Minimieren): ein noch ausstehender Neuaufbau darf nicht verloren gehen.</summary>
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (_ausstehend is not AenderungsArt a) return;
+        _ausstehend = null;
+        AktualisierenSicher(a);
     }
 
     private AenderungsArt? _ausstehend;
@@ -259,7 +275,7 @@ public class MdiFenster : Form
         catch (Exception ex)
         {
             Ui.Fehler(ex);
-            AktualisierenSicher(AenderungsArt.Alles);
+            if (!IsDisposed) AktualisierenSicher(AenderungsArt.Alles);
             return false;
         }
         finally

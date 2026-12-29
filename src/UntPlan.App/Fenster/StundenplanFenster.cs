@@ -290,9 +290,11 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
         Steuerelemente.ListenSuche.NurWerte(_format, o => o is string);
         _format.DropDown += (_, _) => _format.DropDownWidth = Math.Max(_format.Width, FormatListenbreite());
 
+        _letztePeriode = D.AktivePeriodeId;
         _plan.Format = FormatHolen();
         FormateFuellen();
         _plan.AuswahlGeaendert += AuswahlGeaendert;
+        FormClosed += (_, _) => _poolTipps.Dispose();
         _plan.LeereZelleGewaehlt += LeereZelleGewaehlt;
         _plan.Abgelegt += Abgelegt;
         _plan.Doppelklick += p => { var u = Ix.Unterrichte.GetValueOrDefault(p.UnterrichtId); if (u != null) UnterrichtFenster.Zeigen(_typ is ElementTyp.Raum ? ElementTyp.Unterricht : _typ, _typ is ElementTyp.Raum ? null : _id); };
@@ -341,11 +343,7 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
             }
             if (e.Data?.GetData(DataFormats.Text) is string s && s.StartsWith("plan:") && !RegelplanNurAnzeige)
             {
-                var (_, alle) = PlanAnsicht.PlanDaten(s);
-                var idxs = alle.Select(x => D.Stundenplan.IndexOf(x)).Where(i => i >= 0).OrderByDescending(i => i).ToList();
-                Aendern(idxs.Count > 1 ? "Stunden entplanen" : "Stunde entplanen", AenderungsArt.Stundenplan, d => { foreach (var i in idxs) d.Stundenplan.RemoveAt(i); });
-                _plan.AuswahlLeeren();
-                Neuaufbau();
+                StundenEntplanen(PlanAnsicht.PlanDaten(s).Item2);
             }
         };
         // Stunde in die Lupe ziehen = Entfall (tagesaktueller Plan) bzw. Entplanen (Regelplan)
@@ -355,7 +353,7 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
         {
             if (e.Data?.GetData(DataFormats.Text) is not string x) return;
             if (x.StartsWith("plan:") && RegelplanNurAnzeige) return;
-            if (x.StartsWith("plan:")) { var (_, alle) = PlanAnsicht.PlanDaten(x); var idxs = alle.Select(a => D.Stundenplan.IndexOf(a)).Where(i => i >= 0).OrderByDescending(i => i).ToList(); Aendern("Stunde entplanen", AenderungsArt.Stundenplan, d => { foreach (var i in idxs) d.Stundenplan.RemoveAt(i); }); Neuaufbau(); return; }
+            if (x.StartsWith("plan:")) { StundenEntplanen(PlanAnsicht.PlanDaten(x).Item2); return; }
             var t = x.Split(':');
             var datum = DateOnly.ParseExact(t[1], "yyyyMMdd");
             var stunde = int.Parse(t[2]);
@@ -1139,7 +1137,8 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
     {
         PeriodenwechselPruefen();
         if (_plan.Tagesmodus) _plan.TageNeu();
-        Neuaufbau(false);
+        // Elemente können hinzugekommen, umbenannt oder gelöscht sein (Stammdaten, Rückgängig, Neuladen im MultiUser-Betrieb)
+        Neuaufbau(art is AenderungsArt.Stammdaten or AenderungsArt.Alles);
     }
     protected override bool EigeneAenderungenAnzeigen => false;
 
@@ -1310,10 +1309,27 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
         _datumsBereich.Visible = true;
     }
 
+    /// <summary>Hinweise aller Kacheln der Ablage (eine gemeinsame Sprechblase statt einer je Kachel).</summary>
+    private readonly ToolTip _poolTipps = new();
+
+    /// <summary>
+    /// Steuerelemente entfernen und freigeben. Freigegeben wird erst danach: die Kachel kann selbst noch im Ziehen bzw. in ihrem
+    /// Mausereignis stecken. Ohne Freigabe sammeln sich bei langer Planung Fensterhandles an, bis Windows keine neuen mehr vergibt.
+    /// </summary>
+    private void LeerenUndFreigeben(List<Control> alte, Action leeren)
+    {
+        leeren();
+        if (alte.Count == 0) return;
+        void Freigeben() { foreach (var c in alte) c.Dispose(); }
+        if (IsHandleCreated && !IsDisposed) BeginInvoke(Freigeben);
+        else Freigeben();
+    }
+
     private void PoolAufbauen()
     {
         _pool.SuspendLayout();
-        _pool.Controls.Clear();
+        _poolTipps.RemoveAll();
+        LeerenUndFreigeben(_pool.Controls.Cast<Control>().ToList(), () => _pool.Controls.Clear());
         if (_plan.Tagesmodus)
         {
             _pool.Controls.Add(new Label
@@ -1321,7 +1337,7 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
                 Text = "Ablage", Image = Symbole.Get("vormerkung", 32), ImageAlign = ContentAlignment.TopCenter, TextAlign = ContentAlignment.BottomCenter, Width = 64, Height = 54,
                 BorderStyle = BorderStyle.FixedSingle, BackColor = Ui.BlauSehrHell, Margin = new Padding(3, 3, 3, 6),
             });
-            new ToolTip().SetToolTip(_pool.Controls[^1], "Stunde hierher ziehen = neben den Stundenplan legen (Vormerkung). Von hier in eine andere Position oder Woche ziehen.");
+            _poolTipps.SetToolTip(_pool.Controls[^1], "Stunde hierher ziehen = neben den Stundenplan legen (Vormerkung). Von hier in eine andere Position oder Woche ziehen.");
             foreach (var vm in D.Vormerkungen.Where(v => v.Offen > 0 && (_typ switch
                      {
                          ElementTyp.Klasse => v.KlassenIds.Contains(_id),
@@ -1334,6 +1350,7 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
                 var id = vm.Id;
                 Steuerelemente.Ziehschwelle.Anbinden(kachel, _ => "vormerkung:" + id, DragDropEffects.Move);
                 _pool.Controls.Add(kachel);
+                _poolTipps.SetToolTip(kachel, kachel.Tipp);
             }
             _pool.ResumeLayout();
             return;
@@ -1377,6 +1394,7 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
                         return markiert.Count > 1 && markiert.Contains(u.Id) ? "unterricht:" + string.Join(",", markiert) : $"unterricht:{u.Id}|{block.Laenge}";
                     }, DragDropEffects.Move);
                     _pool.Controls.Add(block);
+                    _poolTipps.SetToolTip(block, block.Tipp);
                 }
             }
         }
@@ -1392,6 +1410,8 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
     /// </summary>
     private sealed class PoolBlock : Control
     {
+        /// <summary>Hinweistext der Kachel.</summary>
+        public string Tipp { get; }
         /// <summary>Höhe einer Stunde im Block.</summary>
         public const int Einheit = 32;
         public Unterricht Unterricht { get; }
@@ -1420,7 +1440,7 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
             Margin = new Padding(3);
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
-            new ToolTip().SetToolTip(this, $"U-Nr. {u.Id}: {(anzahl > 1 ? $"{anzahl} × " : "")}{(Laenge > 1 ? $"{Laenge}er-Block (Doppelstunde = 2)" : "Einzelstunde")} nicht verplant.\n" +
+            Tipp = ($"U-Nr. {u.Id}: {(anzahl > 1 ? $"{anzahl} × " : "")}{(Laenge > 1 ? $"{Laenge}er-Block (Doppelstunde = 2)" : "Einzelstunde")} nicht verplant.\n" +
                 "In den Stundenplan ziehen zum Verplanen. Strg+Klick teilt Doppelstunden in Einzelstunden, Umschalt+Klick markiert mehrere Unterrichte.");
         }
 
@@ -1465,6 +1485,8 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
     /// <summary>Stapel nicht verplanter Stunden eines Unterrichts (bei mehr als drei Stunden mit Anzahl).</summary>
     private sealed class Stapel : Control
     {
+        /// <summary>Hinweistext der Kachel.</summary>
+        public string Tipp { get; }
         public Unterricht? Unterricht { get; }
         public bool Markiert { get; set; }
         private readonly int _anzahl;
@@ -1485,7 +1507,7 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
             Margin = new Padding(3);
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
-            new ToolTip().SetToolTip(this, tip ?? $"U-Nr. {u?.Id}: {anzahl} nicht verplante Stunde(n){(block > 1 ? $", Blocklänge {block}" : "")}. Strg+Klick markiert mehrere Unterrichte.");
+            Tipp = (tip ?? $"U-Nr. {u?.Id}: {anzahl} nicht verplante Stunde(n){(block > 1 ? $", Blocklänge {block}" : "")}. Strg+Klick markiert mehrere Unterrichte.");
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -1650,7 +1672,7 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
         var p = _plan.Ausgewaehlt;
         if (p is null || !Ix.Unterrichte.TryGetValue(p.UnterrichtId, out var u)) return;
         _laden = true;
-        _reiter.TabPages.Clear();
+        LeerenUndFreigeben(_reiter.TabPages.Cast<Control>().ToList(), () => _reiter.TabPages.Clear());
         void Add(ElementTyp t, int id)
         {
             var e = Ix.Element(t, id);
@@ -1682,7 +1704,8 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
             var ds = stunde - prim.Stunde;
             if (dt == 0 && ds == 0) return;
             // eine Stunde bzw. ein ganzer Block eines Unterrichts: frei = verschieben, sonst Rückfrage „Block speichern“ (Handbuch 5.2.5/5.2.8)
-            if (alle.All(x => x.UnterrichtId == prim.UnterrichtId && x.Tag == prim.Tag))
+            // (einzeln markierte Stunden mit Lücke behalten ihren Abstand, siehe MehrereVerschieben)
+            if (alle.All(x => x.UnterrichtId == prim.UnterrichtId && x.Tag == prim.Tag) && alle.Max(x => x.Stunde) - alle.Min(x => x.Stunde) + 1 == alle.Count)
             {
                 BlockAblegen(alle, tag, alle.Min(x => x.Stunde) + ds);
                 return;
@@ -1699,6 +1722,7 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
             // Einzelner Unterricht: ganzen Block (Doppelstunde, 3er-, 4er-Block) verplanen – bzw. den gezogenen Block aus „nicht verplant“
             var laenge = unts.Count == 1 ? Math.Min(Ix.NichtVerplant(unts[0]), Math.Max(1, gewuenscht ?? NaechsterBlock(unts[0]))) : 1;
             if (stunde + laenge - 1 > D.Zeitraster.StundenProTag) laenge = 1;
+            if (unts.FirstOrDefault(u => Planungsdienst.EigeneAmZiel(D, u.Id, tag, stunde, laenge)) is { } doppelt) { SchonVerplantMelden(doppelt.Id, tag, stunde); return; }
             if (unts.Count == 1 && FachZweimalAmTag(unts[0], tag, stunde, null)
                 && !Warnhinweis.Frage(this, "fach2x", $"Fach 2x / Tag\nTrotzdem verplanen ? (Unterricht: {unts[0].Id})", dauerhaft: true)) return;
             var stellen = Enumerable.Range(stunde, laenge).Select(s => (tag, s)).ToList();
@@ -1794,9 +1818,10 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
         var konflikte = new List<string>();
         foreach (var p in alle)
         {
-            var u = Ix.Unterrichte[p.UnterrichtId];
+            if (!Ix.Unterrichte.TryGetValue(p.UnterrichtId, out var u)) return;
             int t = p.Tag + dt, st = p.Stunde + ds;
             if (t < 0 || t >= D.Zeitraster.TageProWoche || st < 1 || st > D.Zeitraster.StundenProTag) { Ui.Info("Die Stunden passen an dieser Position nicht in das Zeitraster."); return; }
+            if (Planungsdienst.EigeneAmZiel(D, u.Id, t, st, 1, alle)) { SchonVerplantMelden(u.Id, t, st); return; }
             konflikte.AddRange(Planungsdienst.Hindernisse(D, Ix, u, t, st, alle).Select(h => $"{Planungsdienst.Tagname(D, t)} {st}.: U-Nr. {h.Unterricht.Id} {Ix.UnterrichtText(h.Unterricht)} ({h.Grund})"));
         }
         if (alle.Any(p => p.Fixiert) && !Ui.Frage("Unter den Stunden sind fixierte Stunden. Trotzdem verschieben?")) return;
@@ -1809,6 +1834,7 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
             entplanen = antwort == BehinderungsAntwort.Entplanen;
         }
         var idxs = alle.Select(p => D.Stundenplan.IndexOf(p)).ToList();
+        if (idxs.Any(i => i < 0)) return;
         Aendern($"{alle.Count} Stunden verschieben", AenderungsArt.Stundenplan, d =>
         {
             var stunden = idxs.Select(i => d.Stundenplan[i]).ToList();
@@ -1817,7 +1843,8 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
                 foreach (var p in stunden)
                     foreach (var h in Planungsdienst.Hindernisse(d, ix, ix.Unterrichte[p.UnterrichtId], p.Tag + dt, p.Stunde + ds, stunden)) d.Stundenplan.Remove(h.Planstunde);
             foreach (var p in stunden) { p.Tag += dt; p.Stunde += ds; }
-            foreach (var p in stunden) p.Raeume = Planungsdienst.RaeumeSuchen(d, ix, ix.Unterrichte[p.UnterrichtId], p.Tag, p.Stunde, stunden.Where(x => x != p).Concat(new[] { p }).ToList());
+            // nacheinander, mit den übrigen verschobenen Stunden: von Hand gewählte Räume bleiben, kein Raum wird doppelt vergeben
+            foreach (var p in stunden) p.Raeume = Planungsdienst.RaeumeSuchen(d, ix, ix.Unterrichte[p.UnterrichtId], p.Tag, p.Stunde, new[] { p }, p.Raeume);
         });
         Neuaufbau(false);
     }
@@ -2269,6 +2296,8 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
             return;
         }
         if (keineEingabe && e.KeyData == Keys.Escape) _eingetippt.Clear();
+        // ein vergessener Buchstabe sperrt Entf und F7 nicht dauerhaft
+        if ((DateTime.Now - _letzteTaste).TotalSeconds > 3) _eingetippt.Clear();
         // Entf = entplanen, F = fixieren (nicht während einer Texteingabe)
         if (keineEingabe && e.Modifiers == Keys.None && !RegelplanNurAnzeige && _eingetippt.Length == 0)
         {
@@ -2351,10 +2380,17 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
     private void Entplanen()
     {
         if (RegelplanNurAnzeige) return;
-        var m = Markierte();
-        if (m.Count == 0) return;
-        if (m.Any(p => p.Fixiert) && !Ui.Frage("Fixierte Stunden entplanen?")) return;
-        Aendern(m.Count > 1 ? "Stunden entplanen" : "Stunde entplanen", AenderungsArt.Stundenplan, d => { foreach (var p in m) Planungsdienst.Entplanen(d, p); });
+        StundenEntplanen(Markierte());
+    }
+
+    /// <summary>Stunden entplanen (Entf, Ziehen in die Ablage bzw. Lupe): fixierte nur nach Rückfrage.</summary>
+    private void StundenEntplanen(IReadOnlyCollection<Planstunde> stunden)
+    {
+        if (stunden.Count == 0) return;
+        if (stunden.Any(p => p.Fixiert) && !Ui.Frage("Fixierte Stunden entplanen?")) return;
+        var idxs = stunden.Select(x => D.Stundenplan.IndexOf(x)).Where(i => i >= 0).Distinct().OrderByDescending(i => i).ToList();
+        if (idxs.Count == 0) return;
+        Aendern(idxs.Count > 1 ? "Stunden entplanen" : "Stunde entplanen", AenderungsArt.Stundenplan, d => { foreach (var i in idxs) d.Stundenplan.RemoveAt(i); });
         _plan.AuswahlLeeren();
         Neuaufbau(false);
     }
@@ -2370,12 +2406,14 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
             if (RaumZuordnenVertretungDialog.Zeigen(this, ta.Datum, e.Stunde, uid, uid.HasValue ? e.Regel?.ZeilenIndex ?? e.Vertretung?.ZeilenIndex : null, e.Vertretung)) Neuaufbau(false);
             return;
         }
+        if (RegelplanNurAnzeige) return;
         if (_plan.Ausgewaehlt is not { } p) { Ui.Info("Bitte zuerst eine Stunde im Stundenplan anklicken."); return; }
         if (RaumZuordnenDialog.Zeigen(this, p)) Neuaufbau(false);
     }
 
     public void TauschvorschlaegeZeigen()
     {
+        if (RegelplanNurAnzeige) return;
         if (_plan.Ausgewaehlt is not { } p) { Ui.Info("Bitte zuerst eine Stunde im Stundenplan einer Klasse anklicken."); return; }
         TauschvorschlaegeDialog.Zeigen(this, D.Stundenplan.IndexOf(p), zuege =>
         {
@@ -2513,7 +2551,9 @@ public sealed partial class StundenplanFenster : MdiFenster, IDruckbar
 
     private void HtmlAusgabe()
     {
-        var pfad = Path.Combine(Path.GetTempPath(), $"UntPlan_{Ix.Element(_typ, _id)?.Kurzname ?? "plan"}.html");
+        // Kurznamen wie „EF/Q1“ enthalten Zeichen, die in Dateinamen nicht erlaubt sind
+        var name = string.Concat((Ix.Element(_typ, _id)?.Kurzname ?? "plan").Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+        var pfad = Path.Combine(Path.GetTempPath(), $"UntPlan_{name}.html");
         File.WriteAllText(pfad, Export.Seite("Stundenplan", Export.StundenplanHtml(D, _typ, _id)));
         HauptFenster.Starten(pfad);
     }

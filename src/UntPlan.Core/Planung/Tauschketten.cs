@@ -128,7 +128,7 @@ public sealed class Tauschkette
         }
         p.Tag = tag;
         p.Stunde = stunde;
-        p.Raeume = Planungsdienst.RaeumeSuchen(d, ix, u, tag, stunde, new[] { p });
+        p.Raeume = Planungsdienst.RaeumeSuchen(d, ix, u, tag, stunde, new[] { p }, p.Raeume);
         var glied = new Kettenglied(u.Id, Tag, Stunde, tag, stunde, verdraengt);
         Glieder.Add(glied);
         if (verdraengt is int vu)

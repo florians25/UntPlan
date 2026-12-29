@@ -45,12 +45,15 @@ public static class MultiUserSitzung
         _timer = new System.Windows.Forms.Timer { Interval = IntervallMs };
         _timer.Tick += (_, _) => Takt();
         _timer.Start();
+        Application.LeaveThreadModal += DialogGeschlossen;
         ZustandGeaendert?.Invoke();
     }
 
     /// <summary>Beendet die Sitzung. Die geladenen Daten bleiben als ungespeicherte Schuldatei geöffnet.</summary>
     public static void Beenden()
     {
+        Application.LeaveThreadModal -= DialogGeschlossen;
+        _neuladenOffen = false;
         _timer?.Stop();
         _timer?.Dispose();
         _timer = null;
@@ -144,11 +147,34 @@ public static class MultiUserSitzung
         }
     }
 
+    /// <summary>Ein Neuladen steht aus, weil gerade ein Dialog offen ist bzw. gezogen wird.</summary>
+    private static bool _neuladenOffen;
+
+    /// <summary>
+    /// Läuft gerade eine Bedienung, die sich auf den geladenen Stand stützt (offener Dialog, Maustaste gedrückt, z. B. beim Ziehen einer
+    /// Stunde)? Dann wird nicht neu geladen: sonst schriebe der Dialog in die alten Daten bzw. träfe das Ablegen eine andere Stunde.
+    /// </summary>
+    private static bool Bedienung => Application.OpenForms.Cast<Form>().Any(f => f.Modal) || Control.MouseButtons != MouseButtons.None;
+
     private static void NeuladenSpaeter()
     {
+        _neuladenOffen = true;
         var h = AppZustand.Haupt;
-        if (h != null && h.IsHandleCreated && !h.IsDisposed) h.BeginInvoke(Neuladen);
-        else Neuladen();
+        if (h != null && h.IsHandleCreated && !h.IsDisposed) h.BeginInvoke(AusstehendNeuladen);
+        else AusstehendNeuladen();
+    }
+
+    private static void AusstehendNeuladen()
+    {
+        if (!_neuladenOffen || Bedienung) return;
+        _neuladenOffen = false;
+        Neuladen();
+    }
+
+    /// <summary>Letzter Dialog geschlossen: ein aufgeschobenes Neuladen nachholen (nach dem Aufrufer des Dialogs).</summary>
+    private static void DialogGeschlossen(object? sender, EventArgs e)
+    {
+        if (_neuladenOffen) NeuladenSpaeter();
     }
 
     private static void Takt()
@@ -166,7 +192,8 @@ public static class MultiUserSitzung
             }
             foreach (var n in Klient.NachrichtenAbholen())
                 Ui.Info($"Nachricht von {n.Absender} ({n.Zeitpunkt:g}):\n\n{n.Text}", "Benutzernachricht");
-            if (Klient?.PruefeAenderungen() == true) Neuladen();
+            if (Klient?.PruefeAenderungen() == true) _neuladenOffen = true;
+            AusstehendNeuladen();
             if (Klient != null && _autoLogoutMinuten > 0 && DateTime.Now - _letzteAktivitaet > TimeSpan.FromMinutes(_autoLogoutMinuten))
             {
                 if (AbmeldeDialog.Zeigen()) Beenden();

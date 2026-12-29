@@ -305,6 +305,8 @@ public sealed class PlanungsRaster : Control
     protected override void OnDragLeave(EventArgs e)
     {
         base.OnDragLeave(e);
+        // abgebrochen bzw. verlassen: keine Zielmarkierung stehen lassen (beim Wiedereintritt setzt OnDragEnter die Daten neu)
+        Ziehdaten = null;
         _ziel = null;
         Invalidate();
     }

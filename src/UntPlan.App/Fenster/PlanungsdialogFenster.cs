@@ -276,7 +276,8 @@ public sealed class PlanungsdialogFenster : MdiFenster
         {
             if (e.Button != MouseButtons.Left || (Math.Abs(e.X - nvDown.X) < 6 && Math.Abs(e.Y - nvDown.Y) < 6)) return;
             var ids = _nv.SelectedRows.Cast<DataGridViewRow>().Select(r => r.Tag).OfType<int>().ToList();
-            if (ids.Count == 0) return;
+            // gezogen wird nur eine Zeile, nicht beim Ändern der Spaltenbreite im Kopf
+            if (ids.Count == 0 || _nv.HitTest(nvDown.X, nvDown.Y).RowIndex < 0) return;
             if (!_multiDrag.Checked) ids = ids.Take(1).ToList();
             _nv.DoDragDrop("unterricht:" + string.Join(",", ids), DragDropEffects.Move);
         };
@@ -370,7 +371,13 @@ public sealed class PlanungsdialogFenster : MdiFenster
         }
     }
 
-    protected override void Aktualisieren(AenderungsArt art) => Neuaufbau();
+    protected override void Aktualisieren(AenderungsArt art)
+    {
+        // die Bewertung bezieht sich auf den Plan vor der Änderung
+        _zeitbewertung = null;
+        _zielCache.Clear();
+        Neuaufbau();
+    }
 
     protected override bool EigeneAenderungenAnzeigen => true;
 
@@ -381,6 +388,8 @@ public sealed class PlanungsdialogFenster : MdiFenster
         try
         {
             if (!Ix.Unterrichte.ContainsKey(_aktiv)) _aktiv = AnfangsUnterricht();
+            if (_zweiter is int zw && !Ix.Unterrichte.ContainsKey(zw)) _zweiter = null;
+            if (_kette is { Abgeschlossen: false } k && !KetteGueltig(k)) KetteAufgeben();
             var u = Aktiv;
             Text = _stundenplan ? $"Unt.:{_aktiv} - {(u is null ? "" : Ix.KKlassen(u.KlassenIds))}- Planungs-Stundenplan" : $"Unt.:{_aktiv}  Planungsdialog";
             _unterricht.Text = _aktiv == 0 ? "" : _aktiv.ToString();
@@ -805,6 +814,9 @@ public sealed class PlanungsdialogFenster : MdiFenster
     private void StundeGewaehlt(Unterricht u, Planstunde? p, object quelle)
     {
         if (quelle == this || _beibehalten.Checked || IsDisposed || u.Id == _aktiv) return;
+        KetteAufgeben();
+        _zeitbewertung = null;
+        _zielCache.Clear();
         _aktiv = u.Id;
         Neuaufbau();
     }
@@ -812,7 +824,7 @@ public sealed class PlanungsdialogFenster : MdiFenster
     public void UnterrichtSetzen(int id)
     {
         if (!Ix.Unterrichte.ContainsKey(id)) return;
-        if (_kette is { Abgeschlossen: false }) { _kette = null; _ketteVerlauf.Clear(); }
+        KetteAufgeben();
         _aktiv = id;
         _zeitbewertung = null;
         _zielCache.Clear();
@@ -905,7 +917,7 @@ public sealed class PlanungsdialogFenster : MdiFenster
         var id = zeile.Art == Art.Unterricht ? zeile.UnterrichtId : zeile.Id;
         if (zeile.Art is Art.Element or Art.Zusatz or Art.Unterricht)
         {
-            var w = typ == ElementTyp.Unterricht ? Aktiv?.Zeitwuensche.Get(pos.Tag, pos.Stunde) ?? 0 : Planungsbereich.Zeitwunsch(Ix, typ, id, pos.Tag, pos.Stunde);
+            var w = typ == ElementTyp.Unterricht ? Ix.Unterrichte.GetValueOrDefault(id)?.Zeitwuensche.Get(pos.Tag, pos.Stunde) ?? 0 : Planungsbereich.Zeitwunsch(Ix, typ, id, pos.Tag, pos.Stunde);
             if (w != 0)
             {
                 Aendern("Zeitwunsch löschen", AenderungsArt.Stammdaten, d =>
@@ -1165,7 +1177,7 @@ public sealed class PlanungsdialogFenster : MdiFenster
         if (daten.StartsWith("unterricht:"))
         {
             var (ids, _) = StundenplanFenster.UnterrichtDaten(daten);
-            if (ids.Count == 1) _aktiv = ids[0];
+            if (ids.Count == 1 && ids[0] != _aktiv) { KetteAufgeben(); _aktiv = ids[0]; }
             Verplanen(ids, tag, stunde);
             return;
         }
@@ -1193,7 +1205,8 @@ public sealed class PlanungsdialogFenster : MdiFenster
     /// <summary>Stunde verschieben bzw. tauschen (wie im Stundenplan): geprüfter Tausch, sonst Rückfrage zu behindernden Stunden.</summary>
     private void Verschieben(Planstunde p, int tag, int stunde)
     {
-        var u = Ix.Unterrichte[p.UnterrichtId];
+        if (!Ix.Unterrichte.TryGetValue(p.UnterrichtId, out var u)) return;
+        if (Planungsdienst.EigeneAmZiel(D, u.Id, tag, stunde, 1, new[] { p })) { Ui.Info("Der Unterricht ist zu dieser Zeit bereits verplant."); return; }
         if (p.Fixiert && !Warnhinweis.Frage(this, "fixiert", $"Unterricht ist fixiert. Unterricht: {u.Id}\n{Planungsdienst.Tagname(D, p.Tag)}-{p.Stunde}\nUnterricht trotzdem verschieben ?")) return;
         // Rückfrage „Block speichern“ wie im Stundenplan (Handbuch 5.2.5/5.4.2.3): Block speichern, Kollision erzeugen, 2-er-Tausch, Tauschkette
         var q = new List<Planstunde> { p };
@@ -1242,6 +1255,22 @@ public sealed class PlanungsdialogFenster : MdiFenster
     // Tauschketten
     // ------------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// Passt die offene Tauschkette noch zum Plan? Nach Rückgängig, Handverplanung oder gelöschtem Unterricht nicht mehr: ein weiterer
+    /// „Tausch“ würde sonst eine überzählige Stunde anlegen.
+    /// </summary>
+    private bool KetteGueltig(Tauschkette k) =>
+        Ix.Unterrichte.TryGetValue(k.UnterrichtId, out var u) && (k.ImPlan ? k.StundeImPlan(D) != null : Ix.NichtVerplant(u) > 0);
+
+    /// <summary>Eine laufende Tauschkette verwerfen (der Stundenplan bleibt, wie er ist).</summary>
+    private void KetteAufgeben()
+    {
+        if (_kette is not { Abgeschlossen: false }) return;
+        _kette = null;
+        _ketteVerlauf.Clear();
+        _ketteSchritte = 0;
+    }
+
     private void KetteAnzeigen() => _ketteText.Text = _kette?.Text(D) ?? "";
 
     /// <summary>„Beginn“: Tauschkette mit der Stunde des aktiven Unterrichts laut Cursor beginnen.</summary>
@@ -1264,6 +1293,12 @@ public sealed class PlanungsdialogFenster : MdiFenster
     {
         if (_kette is not { Abgeschlossen: false } k) { Ui.Info("Bitte zuerst mit „Beginn“ eine Tauschkette starten."); return; }
         if (CursorPosition() is not { } pos || !_tauschplaetze.ContainsKey(pos)) { Ui.Info("Bitte den Cursor auf einen der markierten Tauschplätze in der Unterrichtszeile stellen."); return; }
+        KetteTauschenNach(pos);
+    }
+
+    private void KetteTauschenNach((int Tag, int Stunde) pos)
+    {
+        if (_kette is not { Abgeschlossen: false } k) return;
         var vorher = k.Kopie();
         Kettenglied? glied = null;
         var u = Ix.Unterrichte[k.UnterrichtId];
@@ -1296,9 +1331,19 @@ public sealed class PlanungsdialogFenster : MdiFenster
         if (_ketteVerlauf.Count == 0) return;
         do
         {
+            if (!Doc.KannRueckgaengig || Doc.RueckgaengigText?.StartsWith("Tauschkette:") != true)
+            {
+                // zuletzt wurde etwas anderes geändert: nur die Kette zurückzusetzen ließe sie nicht mehr zum Plan passen
+                _kette = null;
+                _ketteVerlauf.Clear();
+                _ketteSchritte = 0;
+                Ui.Info("Der Stundenplan wurde nach dem letzten Tausch geändert. Bitte die Änderungen über „Rückgängig“ zurücknehmen.");
+                break;
+            }
             var (stand, _) = _ketteVerlauf.Pop();
-            if (Doc.KannRueckgaengig && Doc.RueckgaengigText?.StartsWith("Tauschkette:") == true) Doc.Rueckgaengig();
+            // zuerst der Stand der Kette: das Rückgängig baut dieses Fenster sofort neu auf und prüft sie gegen den Plan
             _kette = stand;
+            Doc.Rueckgaengig();
             _ketteSchritte--;
         } while (alles && _ketteVerlauf.Count > 0);
         if (_kette != null) _aktiv = _kette.UnterrichtId;
@@ -1390,6 +1435,26 @@ public sealed class PlanungsdialogFenster : MdiFenster
         // Funktionstasten auch, wenn der Fokus nicht im Planungsbereich steht
         if (!_raster.Focused && e.KeyCode == Keys.F7) { Fixieren(); e.Handled = true; return; }
         base.OnKeyDown(e);
+    }
+
+    /// <summary>Selbsttest: ein Schritt der Tauschkette (beginnen, tauschen, zurücknehmen oder beenden).</summary>
+    internal void SelbsttestKette(Random r)
+    {
+        if (_kette is not { Abgeschlossen: false })
+        {
+            var stunden = D.Stundenplan.Where(p => !p.Fixiert && Ix.Unterrichte.ContainsKey(p.UnterrichtId)).ToList();
+            if (stunden.Count == 0) return;
+            var p = stunden[r.Next(stunden.Count)];
+            UnterrichtSetzen(p.UnterrichtId);
+            _kette = Tauschkette.Beginnen(p);
+            _ketteVerlauf.Clear();
+            _ketteSchritte = 0;
+            BerechnungenAktualisieren();
+        }
+        if (_ketteVerlauf.Count > 0 && r.Next(4) == 0) { KetteRueckgaengig(r.Next(2) == 0); return; }
+        if (_tauschplaetze.Count == 0) { KetteBeenden(); return; }
+        var ziel = _tauschplaetze.Keys.OrderBy(k => k).ElementAt(r.Next(_tauschplaetze.Count));
+        KetteTauschenNach(ziel);
     }
 
     /// <summary>Selbsttest: Zeilentexte des Planungsbereichs und Text einer Zelle.</summary>

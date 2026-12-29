@@ -54,6 +54,13 @@ public static class Planungsdienst
         return res;
     }
 
+    /// <summary>
+    /// Liegt an einer der Zielstunden (<paramref name="laenge"/> ab <paramref name="stunde"/>) bereits eine andere Stunde desselben Unterrichts
+    /// (außer den gezogenen)? Zwei gleiche Stunden zur selben Zeit sind nie sinnvoll: eine davon ginge im Plan verloren.
+    /// </summary>
+    public static bool EigeneAmZiel(Schuldatei d, int unterrichtId, int tag, int stunde, int laenge = 1, ICollection<Planstunde>? ignorieren = null) =>
+        d.Stundenplan.Any(p => p.UnterrichtId == unterrichtId && p.Tag == tag && p.Stunde >= stunde && p.Stunde < stunde + laenge && (ignorieren is null || !ignorieren.Contains(p)));
+
     public static bool VorgabeVerletzt(Schuldatei d, DatenIndex ix, Unterricht u, int tag, int stunde)
     {
         if (!d.Zeitraster.Verfuegbar(tag, stunde)) return true;
@@ -102,7 +109,7 @@ public static class Planungsdienst
 
     public static Feldstatus Status(Schuldatei d, DatenIndex ix, Unterricht u, int tag, int stunde, int laenge = 1, ICollection<Planstunde>? ignorieren = null)
     {
-        if (stunde + laenge - 1 > d.Zeitraster.StundenProTag) return Feldstatus.Kollision;
+        if (stunde + laenge - 1 > d.Zeitraster.StundenProTag || EigeneAmZiel(d, u.Id, tag, stunde, laenge, ignorieren)) return Feldstatus.Kollision;
         var verletzt = false;
         var keinRaum = false;
         for (var j = 0; j < laenge; j++)
@@ -331,6 +338,7 @@ public static class Planungsdienst
         if (q.Count == 0 || !ix.Unterrichte.TryGetValue(q[0].UnterrichtId, out var u)) return Feldstatus.Kollision;
         if (zielTag < 0 || zielTag >= d.Zeitraster.TageProWoche || zielStunde < 1 || zielStunde + q.Count - 1 > d.Zeitraster.StundenProTag) return Feldstatus.Kollision;
         if (q[0].Tag == zielTag && q[0].Stunde == zielStunde) return Feldstatus.Kollision;
+        if (EigeneAmZiel(d, u.Id, zielTag, zielStunde, q.Count, q)) return Feldstatus.Kollision;
         var behindert = Enumerable.Range(zielStunde, q.Count).Any(s => Hindernisse(d, ix, u, zielTag, s, q).Count > 0);
         if (behindert) return TauschPruefen(d, ix, q, zielTag, zielStunde, out _) != null ? Feldstatus.TauschMoeglich : Feldstatus.Kollision;
         return Status(d, ix, u, zielTag, zielStunde, q.Count, q);

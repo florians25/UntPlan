@@ -5556,6 +5556,12 @@ public sealed partial class HauptFenster
             Max(StundenplanFenster.Neu(ElementTyp.Klasse, AppZustand.D.Klassen.First().Id, false));
             log.Add($"INFO  R3D Stundenplanung: verschoben {(ziel.HasValue ? "ja" : "nein")}, getauscht {(tausch.t != null ? "ja" : "nein")}, entplant ja, alles rückgängig");
         }, -1);
+        Schritt("V60_Planungslauf", () =>
+        {
+            ModusFuerBild(false);
+            var f = Planungslauf(400, log.Add);
+            if (f.Count > 0) throw new InvalidOperationException($"{f.Count} Fehler im Planungslauf, erster: {f[0]}");
+        }, -1);
         // R3E: Planungsfolge bei offenen Fenstern (Vertretungen, Absenzen, Vertretungsvorschlag, Lehrerplan): Absenzen anlegen und löschen,
         // Vertretung zuweisen und entfernen, Entfall, Rückgängig und Wiederholen; jede Aktualisierung der Fenster ohne Ausnahme
         Schritt("R3E_Planungsfolge_offene_Fenster", () =>

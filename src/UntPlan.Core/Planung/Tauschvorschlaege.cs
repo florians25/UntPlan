@@ -217,6 +217,6 @@ public static class Tauschvorschlaege
         var ix = new DatenIndex(d);
         foreach (var (p, _) in stunden)
             if (ix.Unterrichte.TryGetValue(p.UnterrichtId, out var u))
-                p.Raeume = Planungsdienst.RaeumeSuchen(d, ix, u, p.Tag, p.Stunde, new[] { p });
+                p.Raeume = Planungsdienst.RaeumeSuchen(d, ix, u, p.Tag, p.Stunde, new[] { p }, p.Raeume);
     }
 }
