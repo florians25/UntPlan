@@ -419,6 +419,8 @@ input.sd-eingabe { min-height: 56px; }
 .kopfwahl.tippt .kw-wert { visibility: hidden; }
 .kw-eingabe { position: absolute; top: 9.5px; left: 0; width: 100%; height: 13px; padding: 0 23px 0 15px; border: 0; background: transparent; outline: 0;
   font: inherit; line-height: 13px; color: #262626; caret-color: #262626; }
+/* Suchtext steht wie das Kürzel mittig im Feld */
+.kopfwahl.tippt .kw-eingabe { padding: 0 8px; text-align: center; }
 .kw-menue { position: absolute; top: calc(100% + 4px); left: 0; z-index: 1000; width: 200px; max-height: 391px; display: flex; flex-direction: column;
   padding: 0 0 4px; background: #fff; border-radius: 4px; text-align: left;
   box-shadow: 0 3px 6px -4px rgba(0, 0, 0, .12), 0 6px 16px 0 rgba(0, 0, 0, .08), 0 9px 28px 8px rgba(0, 0, 0, .05); }
