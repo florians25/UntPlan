@@ -173,16 +173,17 @@ struct PlanAuswahlView: View {
         Button {
             waehlen(nil)
         } label: {
-            // Vorlage: Avatar 44 pt (#818f9c) 9 pt unter dem Kopf mit Kalender-Stern 30 × 26,67 pt weiß,
-            // „Mein Stundenplan“ 20 pt #f3f5f7 8,5 pt daneben
-            HStack(spacing: 8.5) {
-                KalenderSymbol(groesse: 32)
-                    .foregroundStyle(.white)
+            // Vorlage: Avatar 44 pt (#818f9c) 9 pt unter dem Kopf mit Kalender-Stern 24 × 24 pt weiß,
+            // „Mein Stundenplan“ 20 pt #f3f5f7 ab 69,67 pt, 1 pt über der Mitte
+            HStack(spacing: 7.8) {
+                KalenderStern()
+                    .stroke(.white, style: StrokeStyle(lineWidth: 1.45, lineCap: .round, lineJoin: .round))
                     .frame(width: 44, height: 44)
                     .background(Auswahlmass.avatarFlaeche, in: Circle())
                 Text("Mein Stundenplan")
                     .font(.system(size: 20))
                     .foregroundStyle(Farben.detailText)
+                    .offset(y: -1)
                 Spacer(minLength: 4)
             }
             .contentShape(Rectangle())
@@ -232,7 +233,7 @@ struct PlanAuswahlView: View {
             .font(.system(size: 15))
             .foregroundStyle(Farben.detailGrau)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .auswahlZeile(oben: 16.4, unten: 3.7)
+            .auswahlZeile(oben: 15.7, unten: 4.1)
             .accessibilityAddTraits(.isHeader)
             .moveDisabled(true)
             .deleteDisabled(true)
@@ -241,19 +242,19 @@ struct PlanAuswahlView: View {
                 pfad.append(kategorie)
             } label: {
                 HStack(spacing: 0) {
-                    Listensymbol(name: kategorie.bild, groesse: 20.67, einpassen: true)
+                    Listensymbol(name: kategorie.bild, groesse: 23.7, einpassen: true)
                         .foregroundStyle(Farben.detailSymbol)
                         .frame(width: 20.67)
                         .padding(.leading, 17.67)
-                        .padding(.trailing, 18)
+                        .padding(.trailing, 17.67)
                     Text(kategorie.titel)
                         .font(.system(size: 17))
                         .foregroundStyle(Farben.detailText)
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 15.5, weight: .regular))
+                        .font(.system(size: 16.3, weight: .regular))
                         .foregroundStyle(Farben.detailSymbol)
-                        .padding(.trailing, 26.5)
+                        .padding(.trailing, 26)
                 }
                 .frame(height: 52)
                 .contentShape(Rectangle())
@@ -314,6 +315,30 @@ struct PlanAuswahlView: View {
     }
 }
 
+/// Kalender mit Stern im 44-pt-Kreis von „Mein Stundenplan“ (eigene Zeichnung, Maße der Vorlage 2056): Blatt 22,6 × 19,6 pt,
+/// Kopflinie, zwei Bügel und ein Stern mit runden Ecken.
+struct KalenderStern: Shape {
+    func path(in rect: CGRect) -> Path {
+        let f = min(rect.width, rect.height) / 44
+        var p = Path()
+        p.addRoundedRect(in: CGRect(x: 10.7, y: 13.7, width: 22.6, height: 19.6), cornerSize: CGSize(width: 1.8, height: 1.8))
+        p.move(to: CGPoint(x: 10.7, y: 19.8))
+        p.addLine(to: CGPoint(x: 33.3, y: 19.8))
+        for x in [16.75, 27.25] {
+            p.move(to: CGPoint(x: x, y: 10.7))
+            p.addLine(to: CGPoint(x: x, y: 16))
+        }
+        let ecken = (0..<10).map { i -> CGPoint in
+            let r = i % 2 == 0 ? 4.75 : 2.6
+            let w = Double(i) * .pi / 5 - .pi / 2
+            return CGPoint(x: 22 + r * cos(w), y: 27 + r * sin(w))
+        }
+        p.addLines(ecken)
+        p.closeSubpath()
+        return p.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY).scaledBy(x: f, y: f))
+    }
+}
+
 /// Zwischenspeicher der Elementlisten (Klassen, Lehrkräfte, Räume …) für das sofortige Öffnen der Planauswahl.
 @MainActor
 enum Elementspeicher {
@@ -367,12 +392,12 @@ struct Plansuche: View {
     static let platzhalter = Color(hell: 0x979797, dunkel: 0xA7A7A8)
 
     var body: some View {
-        HStack(spacing: 11) {
+        HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(Self.lupe)
                 .frame(width: 17)
-            TextField("", text: $text, prompt: Text("Stundenplan suchen").foregroundColor(Self.platzhalter))
+            TextField("", text: $text, prompt: Text("Stundenplan suchen").fontWeight(.medium).foregroundColor(Self.platzhalter))
                 .font(.system(size: 17))
                 .foregroundStyle(Farben.detailText)
                 .textInputAutocapitalization(.never)
@@ -381,7 +406,7 @@ struct Plansuche: View {
                 .focused(fokus)
                 .onSubmit { fokus.wrappedValue = false }
         }
-        .padding(.leading, 14)
+        .padding(.leading, 13.67)
         .padding(.trailing, 14)
         .frame(height: 48)
         .liquidGlas(Capsule(), fuellung: Self.fuellung)
