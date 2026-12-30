@@ -339,6 +339,7 @@ struct StundenplanView: View {
     /// Nur mit Startargumenten „-uiAnsicht details“: nach dem Laden die Stundendetails einer Vertretung (bzw. einer anderen
     /// geänderten Stunde) am angegebenen Tag öffnen.
     private func startdetailOeffnen() async {
+        if Startsteuerung.ist("planauswahl") { zeigeAuswahl = true; return }
         guard Startsteuerung.aktiv, ["details", "aufsicht"].contains(Startsteuerung.ansicht ?? "") else { return }
         for _ in 0..<60 {
             if let plan = aktuellerPlan, !plan.karten.isEmpty {

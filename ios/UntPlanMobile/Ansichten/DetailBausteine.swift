@@ -549,13 +549,16 @@ struct Blattkopf<Mitte: View, Rechts: View>: View {
     let rechts: Rechts
     /// Lädt der Inhalt? Dann läuft unten am Kopf der orange Ladebalken.
     var laedt: Bool = false
+    /// Farbe des Zeichens im linken Knopf
+    var symbolFarbe: Color = Farben.knopfSymbol
 
     init(symbol: String, symbolText: String, aktion: @escaping () -> Void, laedt: Bool = false,
-         @ViewBuilder mitte: () -> Mitte, @ViewBuilder rechts: () -> Rechts) {
+         symbolFarbe: Color = Farben.knopfSymbol, @ViewBuilder mitte: () -> Mitte, @ViewBuilder rechts: () -> Rechts) {
         self.symbol = symbol
         self.symbolText = symbolText
         self.aktion = aktion
         self.laedt = laedt
+        self.symbolFarbe = symbolFarbe
         self.mitte = mitte()
         self.rechts = rechts()
     }
@@ -567,7 +570,7 @@ struct Blattkopf<Mitte: View, Rechts: View>: View {
                 .padding(.horizontal, Detailmass.knopf + 12)
             HStack(spacing: 0) {
                 Button(action: aktion) {
-                    Rundknopf(symbol: symbol, gewicht: .light, groesse: 20)
+                    Rundknopf(symbol: symbol, gewicht: .light, groesse: 20, farbe: symbolFarbe)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(symbolText)
@@ -589,8 +592,9 @@ struct Blattkopf<Mitte: View, Rechts: View>: View {
 }
 
 extension Blattkopf where Rechts == EmptyView {
-    init(symbol: String, symbolText: String, aktion: @escaping () -> Void, laedt: Bool = false, @ViewBuilder mitte: () -> Mitte) {
-        self.init(symbol: symbol, symbolText: symbolText, aktion: aktion, laedt: laedt, mitte: mitte, rechts: { EmptyView() })
+    init(symbol: String, symbolText: String, aktion: @escaping () -> Void, laedt: Bool = false,
+         symbolFarbe: Color = Farben.knopfSymbol, @ViewBuilder mitte: () -> Mitte) {
+        self.init(symbol: symbol, symbolText: symbolText, aktion: aktion, laedt: laedt, symbolFarbe: symbolFarbe, mitte: mitte, rechts: { EmptyView() })
     }
 }
 
