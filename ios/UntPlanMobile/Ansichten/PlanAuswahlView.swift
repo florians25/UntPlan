@@ -124,13 +124,11 @@ struct PlanAuswahlView: View {
                             suche = ""
                             suchfokus = false
                         } label: {
-                            // X 17,33 × 17,33 pt (#f4f4f6) wie in den Glasknöpfen
-                            Image(systemName: "xmark")
-                                .font(.system(size: 21, weight: .light))
+                            // X 17,33 × 17,33 pt wie in den Glasknöpfen, Knopf aus demselben Glas wie das Feld
+                            Tablersymbol(name: "TablerX")
                                 .foregroundStyle(Plansuche.lupe)
                                 .frame(width: 48, height: 48)
-                                .background(Plansuche.flaeche, in: Circle())
-                                .overlay(Circle().strokeBorder(Plansuche.rand, lineWidth: 1))
+                                .liquidGlas(Circle(), fuellung: Plansuche.fuellung)
                                 .contentShape(Circle())
                         }
                         .buttonStyle(.plain)
@@ -163,7 +161,7 @@ struct PlanAuswahlView: View {
     /// Vorlage a59416d6 (dunkel, 3 px/pt): X-Glasknopf 44 pt 16 pt vom Rand, Titel 17 pt halbfett #bfc8cf mittig.
     private var kopf: some View {
         Blattkopf(symbol: "xmark", symbolText: "Schließen", aktion: { schliessen() },
-                  laedt: elemente == nil && fehler == nil) {
+                  laedt: elemente == nil && fehler == nil, symbolFarbe: Farben.titelGrau) {
             Blatttitel(titel: "Stundenplan auswählen", stil: .fett)
         }
     }
@@ -175,16 +173,17 @@ struct PlanAuswahlView: View {
         Button {
             waehlen(nil)
         } label: {
-            // Vorlage: Avatar 44 pt (#818f9c) 9 pt unter dem Kopf mit Kalender-Stern 30 × 26,67 pt weiß,
-            // „Mein Stundenplan“ 20 pt #f3f5f7 8,5 pt daneben
-            HStack(spacing: 8.5) {
-                KalenderSymbol(groesse: 32)
-                    .foregroundStyle(.white)
+            // Vorlage: Avatar 44 pt (#818f9c) 9 pt unter dem Kopf mit Kalender-Stern 24 × 24 pt weiß,
+            // „Mein Stundenplan“ 20 pt #f3f5f7 ab 69,67 pt, 1 pt über der Mitte
+            HStack(spacing: 7.8) {
+                KalenderStern()
+                    .stroke(.white, style: StrokeStyle(lineWidth: 1.45, lineCap: .round, lineJoin: .round))
                     .frame(width: 44, height: 44)
                     .background(Auswahlmass.avatarFlaeche, in: Circle())
                 Text("Mein Stundenplan")
                     .font(.system(size: 20))
                     .foregroundStyle(Farben.detailText)
+                    .offset(y: -1)
                 Spacer(minLength: 4)
             }
             .contentShape(Rectangle())
@@ -234,7 +233,7 @@ struct PlanAuswahlView: View {
             .font(.system(size: 15))
             .foregroundStyle(Farben.detailGrau)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .auswahlZeile(oben: 16.4, unten: 3.7)
+            .auswahlZeile(oben: 15.7, unten: 4.1)
             .accessibilityAddTraits(.isHeader)
             .moveDisabled(true)
             .deleteDisabled(true)
@@ -243,19 +242,19 @@ struct PlanAuswahlView: View {
                 pfad.append(kategorie)
             } label: {
                 HStack(spacing: 0) {
-                    Listensymbol(name: kategorie.bild, groesse: 20.67, einpassen: true)
+                    Listensymbol(name: kategorie.bild, groesse: 23.7, einpassen: true)
                         .foregroundStyle(Farben.detailSymbol)
                         .frame(width: 20.67)
                         .padding(.leading, 17.67)
-                        .padding(.trailing, 18)
+                        .padding(.trailing, 17.67)
                     Text(kategorie.titel)
                         .font(.system(size: 17))
                         .foregroundStyle(Farben.detailText)
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 15.5, weight: .regular))
+                        .font(.system(size: 16.3, weight: .regular))
                         .foregroundStyle(Farben.detailSymbol)
-                        .padding(.trailing, 26.5)
+                        .padding(.trailing, 26)
                 }
                 .frame(height: 52)
                 .contentShape(Rectangle())
@@ -316,6 +315,30 @@ struct PlanAuswahlView: View {
     }
 }
 
+/// Kalender mit Stern im 44-pt-Kreis von „Mein Stundenplan“ (eigene Zeichnung, Maße der Vorlage 2056): Blatt 22,6 × 19,6 pt,
+/// Kopflinie, zwei Bügel und ein Stern mit runden Ecken.
+struct KalenderStern: Shape {
+    func path(in rect: CGRect) -> Path {
+        let f = min(rect.width, rect.height) / 44
+        var p = Path()
+        p.addRoundedRect(in: CGRect(x: 10.7, y: 13.7, width: 22.6, height: 19.6), cornerSize: CGSize(width: 1.8, height: 1.8))
+        p.move(to: CGPoint(x: 10.7, y: 19.8))
+        p.addLine(to: CGPoint(x: 33.3, y: 19.8))
+        for x in [16.75, 27.25] {
+            p.move(to: CGPoint(x: x, y: 10.7))
+            p.addLine(to: CGPoint(x: x, y: 16))
+        }
+        let ecken = (0..<10).map { i -> CGPoint in
+            let r = i % 2 == 0 ? 4.75 : 2.6
+            let w = Double(i) * .pi / 5 - .pi / 2
+            return CGPoint(x: 22 + r * cos(w), y: 27 + r * sin(w))
+        }
+        p.addLines(ecken)
+        p.closeSubpath()
+        return p.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY).scaledBy(x: f, y: f))
+    }
+}
+
 /// Zwischenspeicher der Elementlisten (Klassen, Lehrkräfte, Räume …) für das sofortige Öffnen der Planauswahl.
 @MainActor
 enum Elementspeicher {
@@ -328,13 +351,13 @@ enum Elementspeicher {
 enum Auswahlmass {
     /// Kopf: Zurück-Knopf 44 pt (16 pt vom Rand), Titel 17 pt Semibold #cad0d7 mittig auf Höhe des Knopfs
     static let titelFarbe = Color(hell: 0x5D727F, dunkel: 0xCAD0D7)
-    /// Suchfeld: 44 pt hoch, volle Breite (16 pt Rand), Kapsel mit 1-pt-Rand #343436 auf #1b1a1d; Lupe 16 pt weiß
+    /// Suchfeld: 44 pt hoch, volle Breite (16 pt Rand), Kapsel aus Liquid Glass (dunkel #1b1a1d); Lupe 16 pt
     /// (14 pt vom linken Rand), „Suchen“ 17 pt #ababad 10 pt hinter der Lupe
     static let suchHoehe: CGFloat = 44
-    static let suchFlaeche = Color(hell: 0xFFFFFF, dunkel: 0x1B1A1D)
-    static let suchRand = Color(hell: 0xCFD6DC, dunkel: 0x343436)
-    static let lupe = Color(hell: 0x253746, dunkel: 0xFAFAFC)
-    static let platzhalter = Color(hell: 0x8B9AA5, dunkel: 0xABABAD)
+    /// Glas wie das Suchfeld der Planauswahl; dunkel mit der Fläche der Vorlage
+    static let suchFuellung = Color(hell: 0xFFFFFF, dunkel: 0x1B1A1D, deckkraftHell: 0, deckkraftDunkel: 1)
+    static let lupe = Color(hell: 0x000000, dunkel: 0xFAFAFC)
+    static let platzhalter = Color(hell: 0x979797, dunkel: 0xABABAD)
     /// Filter „Aktuelles Schuljahr ⌄“: 16 pt unter dem Suchfeld, 42 pt hoch, Kapsel #dadee5 mit 1-pt-Rand #818d97,
     /// Schrift 15 pt #0a0d13 (16 pt Innenabstand links), Pfeil 10 × 5 pt 7 pt hinter dem Text, rechts 19 pt
     static let filterHoehe: CGFloat = 42
@@ -348,7 +371,7 @@ enum Auswahlmass {
     /// Badge 19 pt hoch (Kapsel #828f9d, Schrift 13 pt #0b1620, 7 pt Innenabstand); Stern 20 pt #8f949e, Mitte 28 pt vom
     /// rechten Rand; Zeilenabstand ≈ 62 pt (mit Badge) bzw. 60 pt (ohne)
     static let avatar: CGFloat = 44
-    static let avatarFlaeche = Color(hell: 0x8B9AA5, dunkel: 0x828F9D)
+    static let avatarFlaeche = Color(hell: 0x838F9C, dunkel: 0x828F9D)
     static let name = Color(hell: 0x253746, dunkel: 0xFFFFFF)
     static let badgeFlaeche = Color(hell: 0xD3DAE0, dunkel: 0x828F9D)
     static let badgeText = Color(hell: 0x40525E, dunkel: 0x0B1620)
@@ -357,24 +380,24 @@ enum Auswahlmass {
     static let register = Color(hell: 0x6B7A85, dunkel: 0xC9D0D2)
 }
 
-/// Suchfeld unten in der Planauswahl (Vorlage a59416d6): Kapsel 48 pt, 28 pt seitlich, Fläche #252527 mit 1-pt-Rand
-/// #4a4a50 (hell weiß mit #cfd6dc), Lupe 16,33 pt (#f4f4f4) 20 pt vom Rand, „Stundenplan suchen“ 17 pt (#a7a7a8) 11 pt
-/// dahinter; sucht über alle Planarten.
+/// Suchfeld unten in der Planauswahl (Vorlage 2056, hell): Kapsel 48 pt aus Liquid Glass, 28 pt seitlich, Lupe 16,33 pt
+/// (schwarz bzw. #f4f4f4) 14 pt vom Rand, „Stundenplan suchen“ 17 pt (#979797 bzw. #a7a7a8) ab 41,7 pt; sucht über alle Planarten.
 struct Plansuche: View {
     @Binding var text: String
     var fokus: FocusState<Bool>.Binding
 
-    static let flaeche = Color(hell: 0xFFFFFF, dunkel: 0x252527)
-    static let rand = Color(hell: 0xCFD6DC, dunkel: 0x4A4A50)
-    static let lupe = Color(hell: 0x253746, dunkel: 0xF4F4F4)
-    static let platzhalter = Color(hell: 0x8B9AA5, dunkel: 0xA7A7A8)
+    /// Hell reines Glas, dunkel mit der Fläche der Vorlage a59416d6 (#252527)
+    static let fuellung = Color(hell: 0xFFFFFF, dunkel: 0x252527, deckkraftHell: 0, deckkraftDunkel: 1)
+    static let lupe = Color(hell: 0x000000, dunkel: 0xF4F4F4)
+    static let platzhalter = Color(hell: 0x979797, dunkel: 0xA7A7A8)
 
     var body: some View {
-        HStack(spacing: 11) {
+        HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 17.5, weight: .regular))
+                .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(Self.lupe)
-            TextField("", text: $text, prompt: Text("Stundenplan suchen").foregroundColor(Self.platzhalter))
+                .frame(width: 17)
+            TextField("", text: $text, prompt: Text("Stundenplan suchen").fontWeight(.medium).foregroundColor(Self.platzhalter))
                 .font(.system(size: 17))
                 .foregroundStyle(Farben.detailText)
                 .textInputAutocapitalization(.never)
@@ -383,13 +406,10 @@ struct Plansuche: View {
                 .focused(fokus)
                 .onSubmit { fokus.wrappedValue = false }
         }
-        .padding(.leading, 20)
+        .padding(.leading, 13.67)
         .padding(.trailing, 14)
         .frame(height: 48)
-        .background(Self.flaeche, in: Capsule())
-        .overlay {
-            Capsule().strokeBorder(Self.rand, lineWidth: 1)
-        }
+        .liquidGlas(Capsule(), fuellung: Self.fuellung)
         .contentShape(Capsule())
         .onTapGesture { fokus.wrappedValue = true }
     }
@@ -560,7 +580,7 @@ struct Elementsuche: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 18, weight: .regular))
+                .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(Auswahlmass.lupe)
             TextField("", text: $text, prompt: Text("Suchen").foregroundColor(Auswahlmass.platzhalter))
                 .font(.system(size: 17))
@@ -584,10 +604,7 @@ struct Elementsuche: View {
         .padding(.leading, 14)
         .padding(.trailing, 12)
         .frame(height: Auswahlmass.suchHoehe)
-        .background(Auswahlmass.suchFlaeche, in: Capsule())
-        .overlay {
-            Capsule().strokeBorder(Auswahlmass.suchRand, lineWidth: 1)
-        }
+        .liquidGlas(Capsule(), fuellung: Auswahlmass.suchFuellung)
         .contentShape(Capsule())
         .onTapGesture { fokus = true }
         .padding(.horizontal, 16)

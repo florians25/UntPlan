@@ -430,7 +430,7 @@ enum Startsteuerung {
     static var server: String? { wert("uiServer") }
     static var login: String? { wert("uiLogin") }
     static var passwort: String? { wert("uiPasswort") }
-    /// woche (Standard), tag, details, aufsicht, termine, abwesenheiten, filter, startzeitraum, klassenabwesenheiten,
+    /// woche (Standard), tag, details, aufsicht, planauswahl (Blatt „Stundenplan auswählen“), termine, abwesenheiten, filter, startzeitraum, klassenabwesenheiten,
     /// mitteilungen, mitteilung (Detail der ersten Mitteilung mit Anhang), verfassen, profil, passwort,
     /// laden (Ladebildschirm „Daten aktualisieren“ dauerhaft über der Oberfläche)
     static var ansicht: String? { wert("uiAnsicht")?.lowercased() }
