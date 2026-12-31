@@ -409,6 +409,7 @@ public static class Vertretungen
         RaumaenderungBeiLehrerabwesenheit(d, datum, tag);
         KlassenabwesenheitAnwenden(d, datum);
         Raumvertretungen.KopplungAngleichen(d, datum);
+        Raumsperren.Anwenden(d, datum);
         OffenWennNichtMehrFreigesetzt(d, datum);
     }
 
@@ -446,8 +447,12 @@ public static class Vertretungen
         {
             if (b.UnterrichtId is null || b.RaumId is not int raum || b.GangId.HasValue) continue;
             if (b.Art is VertretungsArt.Raumvertretung or VertretungsArt.Klausur or VertretungsArt.Veranstaltung) continue;
-            // anderer Raum (z. B. EVA-Raum): der gesperrte Raum wird nicht gebraucht
-            if (b.VertretungsraumId is int vr && vr != raum) continue;
+            // anderer Raum (z. B. EVA-Raum): der gesperrte Raum wird nicht gebraucht, solange der andere Raum frei ist
+            if (b.VertretungsraumId is int vr && vr != raum)
+            {
+                if (!Absenzen.RaumGesperrt(d, vr, datum, b.Stunde)) continue;
+                raum = vr;
+            }
             if (!Absenzen.RaumGesperrt(d, raum, datum, b.Stunde)) continue;
             b.RaumGesperrt = true;
             b.RaumAbwesenheitId = Absenzen.Raum(d, raum, datum, b.Stunde)?.Id;
@@ -1117,9 +1122,16 @@ public static class Vertretungen
                 var altStunde = ziel.Stunde;
                 ziel.Datum = nachDatum;
                 ziel.Stunde = nachStunde;
+                // Sperren gelten nur für die bisherige Position
+                var raumVorher = ziel.VertretungsraumId ?? ziel.RaumVorSperre ?? ziel.RaumId;
+                ziel.RaumVorSperre = null;
+                ziel.ZusatzraeumeVorSperre = null;
+                ziel.RaeumeTrotzSperre = null;
+                ziel.RaumGesperrt = false;
+                ziel.RaumAbwesenheitId = null;
                 ziel.VertreterId = ZielLehrer(d, tpNach, ziel.LehrerId, nachStunde);
                 if (ziel.Art is VertretungsArt.Verlegung or VertretungsArt.Verlegt) ziel.Art = ziel.VertreterId is null ? VertretungsArt.Verlegt : VertretungsArt.Verlegung;
-                ziel.VertretungsraumId = ZielRaum(tpNach, nachStunde, ziel.VertretungsraumId ?? ziel.RaumId, e.Unterricht, zeile, d);
+                ziel.VertretungsraumId = ZielRaum(tpNach, nachStunde, raumVorher, e.Unterricht, zeile, d);
                 ziel.ZielraumId ??= ziel.RaumId; // Bezug bleibt der Raum am Ursprung
                 if (quelle != null) { quelle.NachDatum = nachDatum; quelle.NachStunde = nachStunde; }
                 Markieren(ziel, benutzer);
@@ -1466,6 +1478,7 @@ public static class Vertretungen
         }
         if (zusaetzlich && raumId is int z) { if (!v.ZusatzraumIds.Contains(z)) v.ZusatzraumIds.Add(z); }
         else v.VertretungsraumId = raumId;
+        Raumsperren.RaumGewaehlt(d, v);
         Markieren(v, benutzer);
     }
 
@@ -1545,6 +1558,7 @@ public static class Vertretungen
                     VertretungsraumId = raumId, Text = text, Schuelergruppe = schuelergruppe, VormerkungId = vormerkungId, Bearbeitet = true, Benutzer = benutzer,
                     Mehrarbeit = lehrer[i] is int l && !HatBereitschaft(d, tp, l, s),
                 };
+                Raumsperren.RaumGewaehlt(d, v);
                 d.Vertretungen.Add(v);
                 neu.Add(v);
             }
@@ -1583,6 +1597,7 @@ public static class Vertretungen
         v.Text = text;
         v.Art = lehrerNeu ? VertretungsArt.Vertretung : raumId != v.RaumId && fachId == v.FachId && v.VertretungsKlassenIds is null ? VertretungsArt.Raumvertretung : VertretungsArt.UnterrichtGeaendert;
         if (lehrerNeu && lehrerId is int l) VertreterSetzen(d, v, l, false, benutzer);
+        Raumsperren.RaumGewaehlt(d, v);
         Markieren(v, benutzer);
     }
 

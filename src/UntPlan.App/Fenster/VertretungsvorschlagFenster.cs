@@ -1237,7 +1237,11 @@ public sealed class VertretungsvorschlagFenster : MdiFenster
         Aktion(betreuung ? $"Betreuung {b.Lehrer.Kurzname}" : $"Vertreter {b.Lehrer.Kurzname}", (d, v) =>
         {
             Vertretungen.VertreterSetzen(d, v, l, betreuung, AppZustand.Benutzer);
-            if (raum is int r && r != 0) v.VertretungsraumId = r;
+            if (raum is int r && r != 0)
+            {
+                v.VertretungsraumId = r;
+                Raumsperren.RaumGewaehlt(d, v);
+            }
         });
     }
 

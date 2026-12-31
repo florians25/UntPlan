@@ -1972,6 +1972,7 @@ public sealed class VertretungenFenster : MdiFenster, IDruckbar
                 {
                     x.VertretungsraumId = r?.Id;
                     x.ZusatzraumIds.Clear();
+                    Raumsperren.RaumGewaehlt(d, x);
                     if (x.Art == VertretungsArt.Vertretung && x.VertreterId == x.LehrerId) x.Art = VertretungsArt.Raumvertretung;
                     x.Bearbeitet = true;
                 });

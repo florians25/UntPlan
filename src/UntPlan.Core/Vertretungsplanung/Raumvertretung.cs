@@ -236,6 +236,11 @@ public static class Raumvertretungen
                 w.VertretungsraumId = v.VertretungsraumId;
                 w.ZusatzraumIds = v.ZusatzraumIds.ToList();
                 w.RaumVerdraengt = v.RaumVerdraengt;
+                w.RaumGesperrt = v.RaumGesperrt;
+                w.RaumAbwesenheitId = v.RaumAbwesenheitId;
+                w.RaumVorSperre = v.RaumVorSperre;
+                w.ZusatzraeumeVorSperre = v.ZusatzraeumeVorSperre?.ToList();
+                w.RaeumeTrotzSperre = v.RaeumeTrotzSperre?.ToList();
                 e.Vertretung = w;
             }
     }
@@ -247,7 +252,7 @@ public static class Raumvertretungen
     private static bool GemeinsamerUnterricht(RegelStunde r, int unterrichtId, int zeile, int? lehrerId, int? fachId) =>
         r.Unterricht.Id == unterrichtId ? r.ZeilenIndex != zeile : lehrerId is int l && r.LehrerId == l && r.FachId == fachId;
 
-    private static void RaumSetzen(Vertretung v, int? raumId, bool zusaetzlich, int? bisheriger, string benutzer)
+    private static void RaumSetzen(Schuldatei d, Vertretung v, int? raumId, bool zusaetzlich, int? bisheriger, string benutzer)
     {
         if (zusaetzlich && raumId is int z)
         {
@@ -262,6 +267,7 @@ public static class Raumvertretungen
             v.RaumVerdraengt = false;
             if (raumId is null && v.Art != VertretungsArt.Raumvertretung) v.RaumVerdraengt = true;
         }
+        Raumsperren.RaumGewaehlt(d, v);
         if (v.Art == VertretungsArt.Vertretung && v.VertreterId != null && v.VertreterId == v.LehrerId) v.Art = VertretungsArt.Raumvertretung;
         v.Bearbeitet = true;
         v.Geaendert = DateTime.Now;
@@ -302,7 +308,7 @@ public static class Raumvertretungen
         if (e is null)
         {
             // Stunde findet nicht statt (z. B. offene Raumvertretung einer entfallenen Stunde): nur die Zeile ändern
-            RaumSetzen(v, raumId, zusaetzlich, v.VertretungsraumId ?? v.RaumId, benutzer);
+            RaumSetzen(d, v, raumId, zusaetzlich, v.VertretungsraumId ?? v.RaumId, benutzer);
             if (nurZeile is bool nz) v.RaumNurZeile = nz;
             return new() { v };
         }
@@ -323,7 +329,7 @@ public static class Raumvertretungen
             ? tp.Stunde(e.Stunde).Where(x => x != e && x.Findetstatt && x.RaumIds.Contains(r) && !GleicherUnterricht(x, e)).ToList()
             : new List<TagesEintrag>();
         var v = ZeileFuer(d, tp, e, benutzer);
-        RaumSetzen(v, raumId, zusaetzlich, bisher, benutzer);
+        RaumSetzen(d, v, raumId, zusaetzlich, bisher, benutzer);
         res.Add(v);
         // Raumänderung nur dieser Zeile (Teil der Kopplung): ausdrücklich gewählt bzw. – ohne Angabe – wie bisher für die Zeile festgelegt.
         // Eine Prüfungszeile zieht nie die übrigen Zeilen mit: Zeilen anderer Lehrkräfte gehören nicht zur Prüfung (eigener Block daneben)
@@ -339,7 +345,7 @@ public static class Raumvertretungen
                          && (x.Vertretung is null || x.Vertretung.Art == VertretungsArt.Raumvertretung)).ToList())
             {
                 var w = ZeileFuer(d, tp, k, benutzer);
-                RaumSetzen(w, raumId, zusaetzlich, k.RaumIds[0], benutzer);
+                RaumSetzen(d, w, raumId, zusaetzlich, k.RaumIds[0], benutzer);
                 w.RaumNurZeile = false;
                 res.Add(w);
             }
@@ -349,7 +355,7 @@ public static class Raumvertretungen
             if (w is null) continue;
             if (w.ZusatzraumIds.Remove(raumId!.Value) && w.VertretungsraumId != raumId && h.RaumIds.Count > 1) { res.Add(w); continue; }
             if (loesung == RaumKollisionsLoesung.RaeumeTauschen && bisher is int alt && alt != raumId)
-                RaumSetzen(w, alt, false, null, benutzer);
+                RaumSetzen(d, w, alt, false, null, benutzer);
             else
             {
                 // Raum freigeben: der andere Unterricht hat keinen Raum mehr (offen „???“)

@@ -147,6 +147,7 @@ public static class Stundenaenderung
                     Mitbetreuung = betreuung, Mehrarbeit = lehrerNeu && !betreuung, Bearbeitet = true, Benutzer = benutzer,
                 };
                 if (neu.RaumId is null) g.RaumVerdraengt = true;
+                Raumsperren.RaumGewaehlt(d, g);
                 d.Vertretungen.Add(g);
                 res.Add(g);
                 continue;
@@ -176,6 +177,7 @@ public static class Stundenaenderung
                 v.VertretungsraumId = neu.RaumId;
                 v.RaumVerdraengt = false;
                 if (neu.RaumId is null && v.Art != VertretungsArt.Raumvertretung) v.RaumVerdraengt = true;
+                Raumsperren.RaumGewaehlt(d, v);
             }
             else if (v.Art == VertretungsArt.UnterrichtGeaendert && v.VertretungsraumId is null) v.VertretungsraumId = raumAlt;
             if (!lehrerNeu && v.VertreterId is null && !v.Offen) v.VertreterId = lehrerAlt;
@@ -208,6 +210,7 @@ public static class Stundenaenderung
                 FachId = fachId, VertretungsfachId = fachId, KlassenIds = klassenIds.ToList(), VertretungsraumId = raumId, Text = text, Schuelergruppe = schuelergruppe,
                 Mitbetreuung = betreuung, Mehrarbeit = !betreuung && !Vertretungen.HatBereitschaft(d, tp, lehrerId, s), Bearbeitet = true, Benutzer = benutzer,
             };
+            Raumsperren.RaumGewaehlt(d, v);
             d.Vertretungen.Add(v);
             res.Add(v);
         }

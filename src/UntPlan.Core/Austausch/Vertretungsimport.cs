@@ -228,6 +228,9 @@ public static class Vertretungsimport
             w.RaumId = M(ElementTyp.Raum, v.RaumId);
             w.VertretungsraumId = M(ElementTyp.Raum, v.VertretungsraumId);
             w.ZusatzraumIds = ML(ElementTyp.Raum, v.ZusatzraumIds);
+            w.RaumVorSperre = M(ElementTyp.Raum, v.RaumVorSperre);
+            w.ZusatzraeumeVorSperre = v.ZusatzraeumeVorSperre is null ? null : ML(ElementTyp.Raum, v.ZusatzraeumeVorSperre);
+            w.RaeumeTrotzSperre = v.RaeumeTrotzSperre is null ? null : ML(ElementTyp.Raum, v.RaeumeTrotzSperre);
             w.GrundId = M(ElementTyp.Abwesenheitsgrund, v.GrundId);
             w.GangId = M(ElementTyp.Gang, v.GangId);
             if (v.GangId.HasValue && w.GangId is null) { Fehlt(ElementTyp.Gang, v.GangId.Value); continue; }
