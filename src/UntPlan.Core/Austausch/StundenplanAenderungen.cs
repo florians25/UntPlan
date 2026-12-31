@@ -133,6 +133,9 @@ public static class StundenplanAenderungen
             // Raumänderung in einer sonst geänderten Stunde: nur den ursprünglichen Raum wiederherstellen
             v.VertretungsraumId = v.RaumId;
             v.ZusatzraumIds.Clear();
+            v.RaumVorSperre = null;
+            v.ZusatzraeumeVorSperre = null;
+            v.RaeumeTrotzSperre = null;
             v.RaumVerdraengt = false;
             v.WebId = "";
             v.Geaendert = DateTime.Now;

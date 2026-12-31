@@ -241,6 +241,12 @@ public sealed class Vertretung
     public bool RaumGesperrt { get; set; }
     /// <summary>Raumabsenz zu <see cref="RaumGesperrt"/> (null: Raum durch eine Veranstaltung belegt bzw. nicht gesperrt).</summary>
     public int? RaumAbwesenheitId { get; set; }
+    /// <summary>Raum der Stunde, der wegen einer Raumabsenz bzw. Veranstaltung im Raum herausgenommen wurde; er kehrt zurück, sobald die Sperre endet.</summary>
+    public int? RaumVorSperre { get; set; }
+    /// <summary>Zusatzräume, die wegen einer Sperre herausgenommen wurden (siehe <see cref="RaumVorSperre"/>).</summary>
+    public List<int>? ZusatzraeumeVorSperre { get; set; }
+    /// <summary>Räume, die trotz bestehender Sperre ausdrücklich zugeordnet wurden („Trotzdem zuordnen“): Sie bleiben bis zum Ende der Sperre.</summary>
+    public List<int>? RaeumeTrotzSperre { get; set; }
     /// <summary>
     /// Die Klassen sind abwesend (Veranstaltung bzw. Klassenabsenz): Die Zeile wurde deshalb zur Freisetzung bzw. zum Entfall.
     /// Hält die bisherige Art (z. B. Sondereinsatz, Unterricht geändert), die zurückkehrt, sobald die Klasse wieder anwesend ist.
@@ -280,6 +286,8 @@ public sealed class Vertretung
         k.KlassenIds = KlassenIds.ToList();
         k.VertretungsKlassenIds = VertretungsKlassenIds?.ToList();
         k.ZusatzraumIds = ZusatzraumIds.ToList();
+        k.ZusatzraeumeVorSperre = ZusatzraeumeVorSperre?.ToList();
+        k.RaeumeTrotzSperre = RaeumeTrotzSperre?.ToList();
         return k;
     }
 }

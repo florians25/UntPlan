@@ -486,7 +486,11 @@ public sealed class VertretungsPlanungsdialogFenster : MdiFenster
                 v.VertreterId = lehrer;
                 v.FachId = v.VertretungsfachId = fach;
                 if (klassen.Count > 0) { v.KlassenIds = klassen; v.VertretungsKlassenIds = null; }
-                v.VertretungsraumId = raum;
+                if (v.VertretungsraumId != raum)
+                {
+                    v.VertretungsraumId = raum;
+                    Raumsperren.RaumGewaehlt(d, v);
+                }
                 v.Text = text;
                 Vertretungen.AlsGeaendertMarkieren(v, AppZustand.Benutzer);
             });

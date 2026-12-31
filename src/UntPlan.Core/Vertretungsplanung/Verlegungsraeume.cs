@@ -200,7 +200,12 @@ public static class Verlegungsraeume
         var tp = Tagesplan.Berechnen(d, v.Datum);
         var belegung = tp.Stunde(v.Stunde).Where(e => e.Findetstatt && e.Vertretung != v && e.RaumIds.Contains(raumId) && Uid(e) != v.UnterrichtId).ToList();
         var gesperrt = Absenzen.RaumGesperrt(d, raumId, v.Datum, v.Stunde);
-        if ((belegung.Count == 0 && !gesperrt) || loesung == RaumBelegtLoesung.Kollision) return res;
+        if ((belegung.Count == 0 && !gesperrt) || loesung == RaumBelegtLoesung.Kollision)
+        {
+            // „mit Kollision verplanen“: ein gesperrter Raum bleibt ausdrücklich zugeordnet
+            Raumsperren.RaumGewaehlt(d, v);
+            return res;
+        }
         if (loesung == RaumBelegtLoesung.AndereRaumvertretung && !gesperrt)
         {
             foreach (var h in belegung)
