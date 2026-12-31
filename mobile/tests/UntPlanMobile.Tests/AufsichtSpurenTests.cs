@@ -149,6 +149,15 @@ public class AufsichtSpurenTests
     };
 
     [Fact]
+    public void iOS_teilt_Bloecke_nicht_mehr_an_der_Aufsichtspause()
+    {
+        // Block über die Pause bleibt ganz; in der iPhone-Woche steht die Aufsicht als kleine Zählerkarte in der Pause
+        var ios = File.ReadAllText(Path.Combine(Umgebung.Wurzel(), "ios", "UntPlanMobile", "Dienste", "Kachelbau.swift"));
+        Assert.DoesNotContain("anPausenTeilen", ios);
+        Assert.Contains("var nurAufsichten: Bool", ios);
+    }
+
+    [Fact]
     public void Klausur_ueber_eine_Aufsichtspause_bleibt_eine_Kachel()
     {
         var plan = new Wochenplan("lehrer", "WEB", "", "2026-10-12", "A", Zeiten,

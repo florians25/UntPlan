@@ -292,7 +292,7 @@ struct Karte: Decodable, Identifiable, Sendable {
         self.bereitschaft = false
     }
 
-    /// Teil eines Blocks (z. B. an einer Pausenaufsicht geteilt) – mit eigener Kennung.
+    /// Teil eines Blocks (z. B. gekürzte Bereitschaft) – mit eigener Kennung.
     func teil(von: Int, bis: Int, beginn: String, ende: String) -> Karte {
         var k = self
         k.id = UUID()
