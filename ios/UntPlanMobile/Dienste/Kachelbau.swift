@@ -169,8 +169,6 @@ struct Kachel: Identifiable {
     var online: Bool = false
     /// Marker oben rechts (untereinander) laut Server; nil = älterer Server ohne Marker (iOS zeigt sie nicht)
     var marker: [Kachelmarker]? = nil
-    /// An einer Pause geteilter Teil einer Karte: Kennung der ganzen Karte (alle Teile bekommen dieselbe Spur wie im Web)
-    var stamm: UUID? = nil
 
     /// Zeigt Text beim Antippen (alles außer der Ganztags-Pille).
     var antippbar: Bool { art != .ganztagTermin && art != .gesperrt && !ohneDetails }
@@ -206,8 +204,8 @@ struct Kachellage: Identifiable {
 /// Zählerkarte am rechten Rand der Tagesspalte: so viele Stunden liegen dahinter (nur wenn nicht alle gleichzeitigen
 /// Blöcke mit Mindestbreite nebeneinander in die Spalte passen).
 struct Zaehlstreifen: Identifiable {
-    /// Feste Kennung aus vorderer Kachel und Stunden: bleibt beim erneuten Anordnen gleich (keine neuen Ansichten)
-    var id: String { "\(vorne.id.uuidString)-\(von)-\(bis)" }
+    /// Feste Kennung aus vorderer Kachel, Stunden und Beginn: bleibt beim erneuten Anordnen gleich (keine neuen Ansichten)
+    var id: String { "\(vorne.id.uuidString)-\(von)-\(bis)-\(beginn)" }
     var von: Int
     var bis: Int
     /// Zeitraum der verdeckten Kacheln in Minuten (Aufsicht: ihre Pause)
@@ -216,9 +214,11 @@ struct Zaehlstreifen: Identifiable {
     var kacheln: [Kachel]
     var vorne: Kachel
 
-    var entfall: Bool { kacheln.contains { $0.art == .entfall } }
+    /// Nur Pausenaufsichten dahinter (kleine Karte in der Pause neben einem durchgehenden Block)
+    var nurAufsichten: Bool { !kacheln.isEmpty && kacheln.allSatisfy { $0.art == .aufsicht } }
+    var entfall: Bool { kacheln.contains { $0.art == .entfall || ($0.art == .aufsicht && $0.aufsichtsstand == .entfall) } }
     /// Verdeckt eine grüne Karte (Vertretung, Änderung, Raumänderung) – hat Vorrang vor Prüfung und Entfall
-    var aenderung: Bool { kacheln.contains(where: \.gruen) }
+    var aenderung: Bool { kacheln.contains { $0.gruen || ($0.art == .aufsicht && $0.aufsichtsstand == .vertretung) } }
     var klausur: Bool { kacheln.contains { $0.art == .klausur } }
     /// Alle verdeckten Stunden liegen in der Vergangenheit
     var vergangen: Bool { !kacheln.isEmpty && kacheln.allSatisfy(\.vergangen) }
@@ -291,13 +291,10 @@ enum Kachelbau {
             kacheln.append(kachel)
         }
 
-        // Pausenaufsichten: Blöcke über ihre Pause hinweg teilen, damit die Aufsicht in einer echten Lücke steht
-        let aufsichten = plan.aufsichten.filter { $0.datum == tag.datum }
-        if !aufsichten.isEmpty {
-            let pausen = Set(aufsichten.map(\.nachStunde).filter { $0 >= 1 })
-            kacheln = anPausenTeilen(kacheln, pausen: pausen, raster: raster)
-            kacheln.append(contentsOf: aufsichten.map { aufsichtKachel($0, raster: raster, ich: ich) })
-        }
+        // Pausenaufsichten: Ein Block über ihre Pause hinweg bleibt ganz (Vorlage 2061), die Aufsicht steht daneben bzw. in
+        // der iPhone-Woche als kleine Zählerkarte in der Pause (`anordnen`)
+        kacheln.append(contentsOf: plan.aufsichten.filter { $0.datum == tag.datum }
+            .map { aufsichtKachel($0, raster: raster, ich: ich) })
 
         // Vergangene Stunden
         for i in kacheln.indices {
@@ -1128,38 +1125,6 @@ enum Kachelbau {
         return ergebnis
     }
 
-    /// Blöcke, die über die Pause einer Aufsicht hinweg laufen, dort teilen (Veranstaltungen bleiben durchgehend).
-    private static func anPausenTeilen(_ kacheln: [Kachel], pausen: Set<Int>, raster: [Rasterzeit]) -> [Kachel] {
-        guard !pausen.isEmpty else { return kacheln }
-        var ergebnis: [Kachel] = []
-        for k in kacheln {
-            let schnitte = pausen.filter { $0 >= k.von && $0 < k.bis }.sorted()
-            // Klausuren bleiben wie Veranstaltungen eine durchgehende Kachel (die Aufsicht steht in einer eigenen Spur daneben)
-            guard !k.inPause, !k.feld, k.dauer >= 2, !schnitte.isEmpty, k.art != .termin, k.art != .klausur, k.art != .veranstaltung else {
-                ergebnis.append(k)
-                continue
-            }
-            var anfang = k.von
-            for p in schnitte + [k.bis] {
-                var teil = k
-                teil.id = UUID()
-                teil.stamm = k.stamm ?? k.id
-                teil.von = anfang
-                teil.bis = p
-                let b = raster.first(where: { $0.nr == anfang })?.beginn ?? k.beginn
-                let e = raster.first(where: { $0.nr == p })?.ende ?? k.ende
-                teil.beginn = b
-                teil.ende = e
-                if let karte = k.karte {
-                    teil.karte = karte.teil(von: anfang, bis: p, beginn: Rasterzeit.uhrzeit(b), ende: Rasterzeit.uhrzeit(e))
-                }
-                ergebnis.append(teil)
-                anfang = p + 1
-            }
-        }
-        return ergebnis
-    }
-
     // MARK: Zeiten
 
     /// Beginn und Ende einer Karte in Minuten (aus dem Raster, sonst die eigene Uhrzeit).
@@ -1214,13 +1179,9 @@ enum Kachelbau {
     ///    Grüne Blöcke stehen damit immer ganz links. Ohne grüne Einträge ist das genau die bisherige Verteilung.
     /// 4. Alle Einträge einer Gruppe teilen sich die Spalte durch die Zahl der Spuren der Gruppe.
     /// Nichts wird zusammengefasst, gestapelt oder über freie Spuren gedehnt. Zeiten in Minuten (Beginn < Ende).
-    /// `teile`: an einer Pause geteilte Karten (je Eintrag die Zeiten ihrer Teile). Für die Gruppe zählt der ganze Zeitraum,
-    /// ob zwei Einträge dieselbe Spur teilen dürfen, entscheiden die Teile – so liegt eine Pausenaufsicht in der Lücke
-    /// einer geteilten Stunde nicht neben ihr, sondern in derselben Spur.
-    static func spurenRechnen(_ zeiten: [(beginn: Int, ende: Int)], gruen: [Bool] = [],
-                              teile: [[(beginn: Int, ende: Int)]] = []) -> [Spurlage] {
+    static func spurenRechnen(_ zeiten: [(beginn: Int, ende: Int)], gruen: [Bool] = []) -> [Spurlage] {
         var ergebnis = Array(repeating: Spurlage(), count: zeiten.count)
-        let ueber: (Int, Int) -> Bool = { a, b in teileUeberlappen(a, b, zeiten: zeiten, teile: teile) }
+        let ueber: (Int, Int) -> Bool = { a, b in ueberlappen(zeiten[a], zeiten[b]) }
         let sortiert = zeitSortiert(zeiten)
         var gruppen: [[Int]] = []
         var gruppenEnde = Int.min
@@ -1277,48 +1238,15 @@ enum Kachelbau {
         return ab
     }
 
-    /// Überlappen sich zwei Einträge? Mit Teilen (geteilte Karte) zählt jeder Teil für sich, sonst der ganze Zeitraum.
-    private static func teileUeberlappen(_ a: Int, _ b: Int, zeiten: [(beginn: Int, ende: Int)],
-                                         teile: [[(beginn: Int, ende: Int)]]) -> Bool {
-        let ta = a < teile.count && !teile[a].isEmpty ? teile[a] : [zeiten[a]]
-        let tb = b < teile.count && !teile[b].isEmpty ? teile[b] : [zeiten[b]]
-        return ta.contains { x in tb.contains { y in ueberlappen(x, y) } }
-    }
-
     private static func ueberlappen(_ a: (beginn: Int, ende: Int), _ b: (beginn: Int, ende: Int)) -> Bool {
         a.beginn < b.ende && b.beginn < a.ende
     }
 
     /// Spuren für die Kacheln einer Tagesspalte (Reihenfolge = Reihenfolge der Karten vom Server, wie im Web).
-    /// An einer Pause geteilte Teile einer Karte (`stamm`) zählen wie im Web als eine Karte über den ganzen Zeitraum:
-    /// alle Teile stehen in derselben Spur und gleich breit.
-    /// Pausenaufsichten nehmen genauso teil wie Stunden (nach Uhrzeit); sie überlappen die Teile einer geteilten Stunde nicht.
+    /// Pausenaufsichten nehmen genauso teil wie Stunden (nach Uhrzeit).
     static func spurenVerteilen(_ liste: [Kachel]) -> [UUID: Spurlage] {
-        var zeiten: [(beginn: Int, ende: Int)] = []
-        var teile: [[(beginn: Int, ende: Int)]] = []
-        var gruen: [Bool] = []
-        var platz: [UUID: Int] = [:]
-        for k in liste {
-            let s = k.stamm ?? k.id
-            let z = (beginn: k.beginn, ende: max(k.ende, k.beginn + 1))
-            if let i = platz[s] {
-                zeiten[i].beginn = min(zeiten[i].beginn, z.beginn)
-                zeiten[i].ende = max(zeiten[i].ende, z.ende)
-                teile[i].append(z)
-                gruen[i] = gruen[i] || k.gruen
-            } else {
-                platz[s] = zeiten.count
-                zeiten.append(z)
-                teile.append([z])
-                gruen.append(k.gruen)
-            }
-        }
-        let lagen = spurenRechnen(zeiten, gruen: gruen, teile: teile)
-        var ergebnis: [UUID: Spurlage] = [:]
-        for k in liste {
-            if let i = platz[k.stamm ?? k.id] { ergebnis[k.id] = lagen[i] }
-        }
-        return ergebnis
+        let lagen = spurenRechnen(liste.map { (beginn: $0.beginn, ende: max($0.ende, $0.beginn + 1)) }, gruen: liste.map(\.gruen))
+        return Dictionary(zip(liste.map(\.id), lagen), uniquingKeysWith: { a, _ in a })
     }
 
     /// Überlauf (reine Funktion, leicht prüfbar): dieselbe Reihenfolge wie `spurenRechnen` (grüne Einträge zuerst, sonst
@@ -1355,7 +1283,7 @@ enum Kachelbau {
     /// - Braucht eine Gruppe mehr Spuren, als bei der Mindestbreite (40 pt) in die Spalte passen, bleibt rechts die
     ///   Zählerkarte wie im Original; links stehen so viele Spuren, wie dann noch passen (iPhone-Woche: der erste Block, grüne Blöcke zuerst),
     ///   die übrigen Stunden liegen hinter der Zählerkarte (Tipp: Details mit allen parallelen Stunden als Reiter).
-    /// - Pausenaufsichten gehören genauso dazu (nach Uhrzeit): Liegen sie neben einer durchgehenden Veranstaltung bzw. Klausur
+    /// - Pausenaufsichten gehören genauso dazu (nach Uhrzeit): Liegen sie neben einem Block, der über ihre Pause läuft,
     ///   oder neben einer weiteren Aufsicht derselben Pause, bekommen sie dieselbe Spurbreite wie jede Stunde – und
     ///   verschwinden bei Platzmangel genauso hinter der Zählerkarte. Keine Sonderbreite für Aufsichten.
     /// - Nur Pillen über der ersten Stunde (Aufsicht vor der 1. Stunde, ganztägiger Termin) stehen für sich.
@@ -1394,7 +1322,11 @@ enum Kachelbau {
         // Je vorderer Kachel ein Streifen; überlappende Streifen verschmelzen
         var roh: [Zaehlstreifen] = []
         for (karte, vorne) in verdraengt {
-            if let j = roh.firstIndex(where: { $0.vorne.id == vorne.id }) {
+            // Eine Aufsicht bekommt ihre eigene kleine Karte in der Pause, auch wenn derselbe Block noch anderes verdeckt
+            if let j = roh.firstIndex(where: { st in
+                st.vorne.id == vorne.id && ((!karte.inPause && !st.kacheln.contains(where: \.inPause))
+                    || st.kacheln.contains { $0.beginn == karte.beginn && $0.ende == karte.ende })
+            }) {
                 roh[j].kacheln.append(karte)
                 roh[j].von = min(roh[j].von, karte.von)
                 roh[j].bis = max(roh[j].bis, karte.bis)

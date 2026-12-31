@@ -910,7 +910,8 @@ struct ZaehlstreifenView: View {
             .background {
                 if schema != .dark { Kartenschatten(radius: Self.eckenRadius, voll: !streifen.vergangen) }
             }
-            .accessibilityLabel("\(streifen.kacheln.count) weitere Stunden")
+            .accessibilityLabel(streifen.nurAufsichten ? (streifen.kacheln.count == 1 ? "Pausenaufsicht" : "\(streifen.kacheln.count) Pausenaufsichten")
+                                : "\(streifen.kacheln.count) weitere Stunden")
             .accessibilityAddTraits(.isButton)
     }
 
