@@ -527,7 +527,7 @@ public static class Vertretungen
                 && (x.Unterricht.Id == r.Unterricht.Id || (x.LehrerId is int l && l == r.LehrerId)));
 
     /// <summary>Arten, die nicht als Unterricht der Klasse zählen (bleiben bei abwesender Klasse unverändert).</summary>
-    private static bool KeinKlassenunterricht(VertretungsArt a) => a is VertretungsArt.Veranstaltung or VertretungsArt.Klausur or VertretungsArt.Raumbuchung
+    internal static bool KeinKlassenunterricht(VertretungsArt a) => a is VertretungsArt.Veranstaltung or VertretungsArt.Klausur or VertretungsArt.Raumbuchung
         or VertretungsArt.Pausenaufsicht or VertretungsArt.Vormerkung or VertretungsArt.SondereinsatzVormerkung or VertretungsArt.Unterricht;
 
     /// <summary>

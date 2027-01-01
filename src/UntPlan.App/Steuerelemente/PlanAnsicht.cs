@@ -436,7 +436,8 @@ public sealed partial class PlanAnsicht : Control
             ElementTyp.Raum => e.RaumIds.Contains(ElementId) || e.Regel?.RaumId == ElementId,
             ElementTyp.Fach => e.FachId == ElementId || e.Regel?.FachId == ElementId,
             _ => false,
-        }).GroupBy(e => (
+        // Klassenplan: fehlt die Klasse (Veranstaltung, Klassenabsenz), steht auch eine Stunde, die für andere Klassen weiterläuft, als Entfall da
+        }).Select(e => Typ == ElementTyp.Klasse ? Klassenabwesenheit.Anzeige(D, tp.Datum, ElementId, e) : e).GroupBy(e => (
                 // Lehrer-/Raumplan: gleich aussehender Unterricht (auch parallele Unterrichte derselben Lehrkraft) ist ein Block
                 (Typ == ElementTyp.Lehrer || Typ == ElementTyp.Raum) && e.Regel != null && VeranstaltungsSchluessel(e) == null ? 0
                     : e.Unterricht?.Id ?? VeranstaltungsSchluessel(e) ?? -(e.Vertretung?.Id ?? 0),
