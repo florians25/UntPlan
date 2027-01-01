@@ -383,6 +383,12 @@ public sealed class VeranstaltungenFenster : MdiFenster
             var leeren = new ToolStripMenuItem($"{FeldText(f)} leeren") { Enabled = va != null && Ids(va, f).Count > 0 };
             leeren.Click += (_, _) => Schnell(f, Array.Empty<int>(), true);
             res.Add(new ToolStripSeparator());
+            if (f == VeranstaltungsAuswahl.Feld.Klassenteil)
+            {
+                var ganz = new ToolStripMenuItem("Ganze Klasse nimmt teil (Unterricht entfällt)") { Enabled = va is { KlassenteilIds.Count: > 0 } };
+                ganz.Click += (_, _) => { if (AktuelleVeranstaltung is { } a) Schnell(VeranstaltungsAuswahl.Feld.Klassen, a.KlassenteilIds.ToList()); };
+                res.Add(ganz);
+            }
             res.Add(leeren);
         }
         else
@@ -548,7 +554,15 @@ public sealed class VeranstaltungenFenster : MdiFenster
                 case "SV": v.StundeVon = wert.Length == 0 ? 1 : Math.Clamp(int.Parse(wert), 1, Math.Max(1, D.Zeitraster.StundenProTag)); break;
                 case "SB": v.StundeBis = wert.Length == 0 || int.Parse(wert) >= D.Zeitraster.StundenProTag ? 99 : Math.Max(1, int.Parse(wert)); break;
                 case "K": v.KlassenIds = VeranstaltungsAuswahl.Lesen(D, ElementTyp.Klasse, wert, v.Von, v.Bis); v.KlassenteilIds.RemoveAll(v.KlassenIds.Contains); break;
-                case "KT": v.KlassenteilIds = VeranstaltungsAuswahl.Lesen(D, ElementTyp.Klasse, wert, v.Von, v.Bis); v.KlassenIds.RemoveAll(v.KlassenteilIds.Contains); break;
+                case "KT": v.KlassenteilIds = VeranstaltungsAuswahl.Lesen(D, ElementTyp.Klasse, wert, v.Von, v.Bis); v.KlassenIds.RemoveAll(v.KlassenteilIds.Contains);
+                    // Kl-Teil ohne Schülergruppe lässt den Unterricht der Klasse weiterlaufen. Steht die Klasse nur versehentlich in der schmalen
+                    // Spalte neben „Klasse“, fiele das erst im Stundenplan auf: nachfragen, ob die ganze Klasse teilnimmt
+                    var neueTeile = v.KlassenteilIds.Where(k => alt?.KlassenteilIds.Contains(k) != true).ToList();
+                    if (neueTeile.Count > 0 && string.IsNullOrWhiteSpace(v.Schuelergruppe) && Ui.Frage(
+                        $"Nimmt die ganze Klasse ({Ix.KKlassen(neueTeile)}) an der Veranstaltung teil?\n\n" +
+                        "(Ja = der Unterricht der Klasse entfällt, Nein = nur ein Teil der Klasse nimmt teil, der Unterricht findet statt.)", "UntPlan - Frage", this))
+                        VeranstaltungsAuswahl.Uebernehmen(v, VeranstaltungsAuswahl.Feld.Klassen, neueTeile);
+                    break;
                 case "L":
                     var namen = VeranstaltungsAuswahl.Lesen(D, ElementTyp.Lehrer, wert.Replace("???", ""), v.Von, v.Bis);
                     if (alt != null && OffenerTag(alt) is DateOnly tag)
