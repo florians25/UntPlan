@@ -4626,6 +4626,43 @@ public sealed partial class HauptFenster
             if (felder < 6 || zellen < 6) throw new InvalidOperationException($"Zu wenige Auswahllisten gefunden ({felder} Felder, {zellen} Zellen).");
             if (fehler.Count > 0) throw new InvalidOperationException("Auswahllisten uneinheitlich: " + string.Join("; ", fehler.Take(15)));
         }, -1);
+        // Tabellen nach dem Bildlauf: Der Bildschirm muss genau so aussehen wie nach vollständigem Neuzeichnen (keine mitgewanderten Rahmenlinien)
+        Schritt("V99_Tabellen_Bildlauf", () =>
+        {
+            var fehler = new List<string>();
+            var geprueft = 0;
+            void Fenster(string name, Form f)
+            {
+                f.WindowState = FormWindowState.Normal;
+                f.Size = new Size(820, 330);
+                f.BringToFront();
+                f.Activate();
+                Warten(500);
+                foreach (var g in AlleTabellen(f).Where(g => g.Visible && g.Height > 60 && g.RowCount > 0 && g.DisplayedRowCount(false) + 3 < g.Rows.GetRowCount(DataGridViewElementStates.Visible)))
+                {
+                    geprueft++;
+                    var abweichend = BildlaufPruefen(g);
+                    log.Add($"INFO  Bildlauf {name}/{g.Name}: {(abweichend.Length == 0 ? "sauber" : abweichend)}");
+                    if (abweichend.Length > 0) fehler.Add($"{name}/{g.Name}: {abweichend}");
+                }
+            }
+            using (var d = new Form { Text = "Bildlauf", StartPosition = FormStartPosition.CenterScreen })
+            {
+                var g = new DataGridView { Name = "Probe", Dock = DockStyle.Fill, BorderStyle = BorderStyle.Fixed3D, AllowUserToAddRows = false };
+                for (var i = 0; i < 12; i++) g.Columns.Add(new DataGridViewTextBoxColumn { Name = "S" + i, HeaderText = "Spalte " + i, Width = 90 });
+                Ui.RasterGestalten(g);
+                d.Controls.Add(g);
+                d.Show(this);
+                for (var i = 0; i < 80; i++) g.Rows.Add(Enumerable.Range(0, 12).Select(x => (object)$"Wert {i}/{x}").ToArray());
+                Fenster("Probe", d);
+            }
+            Fenster("Lehrer", Oeffnen<StammdatenFenster>("st:Lehrer", () => new StammdatenFenster(ElementTyp.Lehrer)));
+            Fenster("Fächer", Oeffnen<StammdatenFenster>("st:Fach", () => new StammdatenFenster(ElementTyp.Fach)));
+            Fenster("Unterricht", Oeffnen<UnterrichtFenster>("u:Klasse", () => new UnterrichtFenster(ElementTyp.Klasse)));
+            if (FensterOeffnen("vertr") is { } vf) Fenster("Vertretungen", vf);
+            if (geprueft < 3) throw new InvalidOperationException($"zu wenige Tabellen geprüft ({geprueft})");
+            if (fehler.Count > 0) throw new InvalidOperationException("Reste nach dem Bildlauf: " + string.Join("; ", fehler));
+        }, -1);
         Schritt("R3A_Auswahlliste_Bild", () =>
         {
             // Bildschirmfoto einer geöffneten Auswahlliste in einem Formularfeld (Kurzname | Langname, nach unten, nicht fett)
@@ -6051,6 +6088,59 @@ public sealed partial class HauptFenster
     }
 
     /// <summary>Geschützte Ereignismethode eines Steuerelements aufrufen (Selbsttest: Tippen, Tasten, Mausrad nachstellen).</summary>
+    private static IEnumerable<DataGridView> AlleTabellen(Control c) =>
+        c.Controls.Cast<Control>().SelectMany(k => k is DataGridView g ? new[] { g } : AlleTabellen(k));
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
+
+    /// <summary>
+    /// Tabelle mit Mausrad, Sprung und waagerecht rollen und das Bild auf dem Bildschirm jeweils mit dem vollständig neu gezeichneten vergleichen.
+    /// Leer = gleich, sonst die erste Abweichung.
+    /// </summary>
+    private string BildlaufPruefen(DataGridView g)
+    {
+        Bitmap Bild()
+        {
+            var b = new Bitmap(g.ClientSize.Width, g.ClientSize.Height);
+            using var gr = Graphics.FromImage(b);
+            gr.CopyFromScreen(g.PointToScreen(Point.Empty), Point.Empty, b.Size);
+            return b;
+        }
+        string Vergleich(string wann)
+        {
+            Warten(150);
+            using var ist = Bild();
+            g.Invalidate(true);
+            Warten(150);
+            using var soll = Bild();
+            var zeilen = new List<int>();
+            for (var y = 0; y < ist.Height; y++)
+            {
+                var n = 0;
+                for (var x = 0; x < ist.Width; x += 3) if (ist.GetPixel(x, y) != soll.GetPixel(x, y)) n++;
+                if (n > 4) zeilen.Add(y);
+            }
+            return zeilen.Count == 0 ? "" : $"{wann}: {zeilen.Count} Bildzeilen abweichend (y = {string.Join(",", zeilen.Take(8))})";
+        }
+        void Rad(int richtung) { SendMessage(g.Handle, 0x020A, (IntPtr)(richtung * 120 << 16), IntPtr.Zero); Warten(40); }
+        g.Focus();
+        g.FirstDisplayedScrollingRowIndex = g.Rows.GetFirstRow(DataGridViewElementStates.Visible);
+        Warten(150);
+        for (var i = 0; i < 4; i++) Rad(-1);
+        if (Vergleich("Mausrad abwärts") is { Length: > 0 } a) return a;
+        for (var i = 0; i < 2; i++) Rad(1);
+        if (Vergleich("Mausrad aufwärts") is { Length: > 0 } b) return b;
+        var naechste = g.Rows.GetNextRow(g.FirstDisplayedScrollingRowIndex, DataGridViewElementStates.Visible);
+        if (naechste >= 0) { g.FirstDisplayedScrollingRowIndex = naechste; if (Vergleich("Sprung") is { Length: > 0 } c) return c; }
+        if (g.Columns.GetColumnsWidth(DataGridViewElementStates.Visible) > g.ClientSize.Width + 40)
+        {
+            g.HorizontalScrollingOffset = 30;
+            if (Vergleich("waagerecht") is { Length: > 0 } w) return w;
+            g.HorizontalScrollingOffset = 0;
+        }
+        return "";
+    }
+
     private static void Aufrufen(Control c, string methode, object argument)
     {
         for (var t = c.GetType(); t != null; t = t.BaseType)
