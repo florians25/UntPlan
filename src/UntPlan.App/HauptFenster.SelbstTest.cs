@@ -2059,6 +2059,36 @@ public sealed partial class HauptFenster
                     Warten(300);
                     if (!AppZustand.D.Veranstaltungen.Any(v => string.Join(",", v.KlassenIds.Select(i => AppZustand.D.Klassen.First(x => x.Id == i).Kurzname)) == erwartet)) fehler.Add("Strg+Klick: beide Klassen nicht gespeichert");
                 }
+                // Veranstaltung wie im Alltag erfassen (Klasse tippen, weiter über Kl-Teil zur Lehrkraft, Text): die Klasse bleibt in der Spalte
+                // „Klasse“, Kl-Teil bleibt leer und der Unterricht der Klasse entfällt
+                {
+                    var klasse = AppZustand.D.Klassen.First(x => !x.Ignorieren && x.Kurzname.Length > 1 && x.Kurzname.All(char.IsLetterOrDigit)).Kurzname;
+                    var lehrer = AppZustand.D.Lehrer.First(x => !x.Ignorieren && x.Kurzname.Length > 1 && x.Kurzname.All(char.IsLetterOrDigit)).Kurzname;
+                    var vorher = AppZustand.D.Veranstaltungen.Select(v => v.Id).ToHashSet();
+                    va.SelbsttestNeueZeile();
+                    Warten(200);
+                    Klick(Zelle(gv, gv.Rows[gv.Rows.Count - 1], "K"));
+                    SendKeys.SendWait(klasse);
+                    Warten(250);
+                    SendKeys.SendWait("{TAB}");
+                    Warten(500);
+                    if (AppZustand.D.Veranstaltungen.FirstOrDefault(v => !vorher.Contains(v.Id)) is not { } neu) fehler.Add($"Klasse „{klasse}“ getippt: keine Veranstaltung angelegt");
+                    else
+                    {
+                        DataGridViewRow Zeile() => gv.Rows.Cast<DataGridViewRow>().First(r => r.Tag is Veranstaltung x && x.Id == neu.Id);
+                        Klick(Zelle(gv, Zeile(), "KT"));
+                        Klick(Zelle(gv, Zeile(), "L"));
+                        SendKeys.SendWait(lehrer);
+                        Warten(250);
+                        SendKeys.SendWait("{TAB}");
+                        Warten(500);
+                        var da = AppZustand.D.Veranstaltungen.First(v => v.Id == neu.Id);
+                        string Namen(IEnumerable<int> ids) => string.Join(",", ids.Select(i => AppZustand.D.Klassen.First(x => x.Id == i).Kurzname));
+                        log.Add($"INFO  V58 erfasst: Klasse „{Namen(da.KlassenIds)}“, Kl-Teil „{Namen(da.KlassenteilIds)}“, {da.LehrerIds.Count} Lehrkraft");
+                        if (Namen(da.KlassenIds) != klasse || da.KlassenteilIds.Count > 0) fehler.Add($"Veranstaltung erfasst: Klasse „{Namen(da.KlassenIds)}“, Kl-Teil „{Namen(da.KlassenteilIds)}“ statt Klasse „{klasse}“");
+                        if (da.LehrerIds.Count != 1) fehler.Add($"Veranstaltung erfasst: {da.LehrerIds.Count} Lehrkräfte statt 1");
+                    }
+                }
                 va.Close();
                 var stufe = 0;
                 var t = new System.Windows.Forms.Timer { Interval = 400 };
@@ -6087,11 +6117,9 @@ public sealed partial class HauptFenster
         Application.Exit();
     }
 
-    /// <summary>Geschützte Ereignismethode eines Steuerelements aufrufen (Selbsttest: Tippen, Tasten, Mausrad nachstellen).</summary>
+    /// <summary>Alle Tabellen in einem Steuerelement (auch verschachtelt).</summary>
     private static IEnumerable<DataGridView> AlleTabellen(Control c) =>
         c.Controls.Cast<Control>().SelectMany(k => k is DataGridView g ? new[] { g } : AlleTabellen(k));
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
 
     /// <summary>
     /// Tabelle mit Mausrad, Sprung und waagerecht rollen und das Bild auf dem Bildschirm jeweils mit dem vollständig neu gezeichneten vergleichen.
@@ -6141,6 +6169,7 @@ public sealed partial class HauptFenster
         return "";
     }
 
+    /// <summary>Geschützte Ereignismethode eines Steuerelements aufrufen (Selbsttest: Tippen, Tasten, Mausrad nachstellen).</summary>
     private static void Aufrufen(Control c, string methode, object argument)
     {
         for (var t = c.GetType(); t != null; t = t.BaseType)
