@@ -134,4 +134,55 @@ public class KlausurVeranstaltungTests
         var pz = Assert.Single(s.D.Vertretungen, v => v.Datum == s.Tag && v.KlausurId == k.Id && v.Art == VertretungsArt.Klausur);
         Assert.Equal(s.A.Id, pz.VertreterId);
     }
+
+    private static Veranstaltung Klassentag(Schule s, int von, int bis, params int[] klassen) =>
+        new() { Id = s.D.NeueId(), Text = "Projekttag", Von = s.Tag, Bis = s.Tag, StundeVon = von, StundeBis = bis, KlassenIds = klassen.ToList() };
+
+    [Fact]
+    public void Entscheidung_nur_fuer_neu_betroffene_Pruefungen()
+    {
+        var s = new Schule();
+        var k = s.Pruefung(3, 4, s.A, s.K1);
+        // Klasse, Kl-Teil oder Aufsicht nimmt teil, auch wenn nur eine Stunde der Prüfung überdeckt ist
+        Assert.Equal(new[] { k }, Pruefungskollision.NeuBetroffen(s.D, Klassentag(s, 4, 6, s.K1.Id), null));
+        var teil = Klassentag(s, 1, 99);
+        teil.KlassenteilIds.Add(s.K1.Id);
+        Assert.Single(Pruefungskollision.NeuBetroffen(s.D, teil, null));
+        var aufsicht = Klassentag(s, 1, 99);
+        aufsicht.LehrerIds.Add(s.A.Id);
+        Assert.Single(Pruefungskollision.NeuBetroffen(s.D, aufsicht, null));
+        // andere Stunden, andere Klasse, inaktive Prüfung: keine Frage
+        Assert.Empty(Pruefungskollision.NeuBetroffen(s.D, Klassentag(s, 5, 6, s.K1.Id), null));
+        Assert.Empty(Pruefungskollision.NeuBetroffen(s.D, Klassentag(s, 1, 99, s.K2.Id), null));
+        // schon entschieden: nur der Text ändert sich bzw. die Aufsicht kommt hinzu
+        var alt = Klassentag(s, 1, 99, s.K1.Id);
+        var neu = Klassentag(s, 1, 99, s.K1.Id);
+        neu.Text = "Wandertag";
+        Assert.Empty(Pruefungskollision.NeuBetroffen(s.D, neu, alt));
+        neu.LehrerIds.Add(s.A.Id);
+        Assert.Single(Pruefungskollision.NeuBetroffen(s.D, neu, alt));
+        Assert.Contains("3. bis 4. Stunde: Arbeit (Klasse ET13, Aufsicht AN)", Pruefungskollision.Beschreibung(s.D, k, neu));
+        k.Aktiv = false;
+        Assert.Empty(Pruefungskollision.Betroffen(s.D, neu));
+    }
+
+    [Fact]
+    public void Absagen_laesst_den_Unterricht_durch_die_Veranstaltung_entfallen()
+    {
+        var s = new Schule();
+        var k = s.Pruefung(3, 3, s.A, s.K1);
+        var va = Klassentag(s, 1, 99, s.K1.Id);
+        s.D.Veranstaltungen.Add(va);
+        Vertretungen.Aktualisieren(s.D, s.Tag);
+        Pruefungskollision.Absagen(s.D, new[] { k.Id });
+        Assert.Empty(s.D.Klausuren);
+        Assert.DoesNotContain(s.D.Vertretungen, v => v.KlausurId == k.Id);
+        var v = Assert.Single(s.D.Vertretungen, v => v.UnterrichtId == s.Einzeln.Id && v.Datum == s.Tag);
+        Assert.Equal(va.Id, v.VeranstaltungId);
+        Assert.True(v.IstEntfall);
+        // Veranstaltung gelöscht: der Unterricht findet wieder statt
+        s.D.Veranstaltungen.Remove(va);
+        Vertretungen.Aktualisieren(s.D, s.Tag);
+        Assert.DoesNotContain(s.D.Vertretungen, v => v.UnterrichtId == s.Einzeln.Id && v.Datum == s.Tag);
+    }
 }

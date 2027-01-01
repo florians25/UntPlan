@@ -652,8 +652,41 @@ public sealed class VeranstaltungenFenster : MdiFenster
         }
     }
 
+    /// <summary>
+    /// Entscheidungsfenster, wenn die Veranstaltung Prüfungen ihrer Klassen bzw. Aufsichten überdeckt. Ergebnis: abzusagende Prüfungen
+    /// (leer = alle finden statt), null = Eingabe abgebrochen.
+    /// </summary>
+    private List<int>? PruefungenEntscheiden(Veranstaltung v, Veranstaltung? alt)
+    {
+        var absagen = new List<int>();
+        var liste = Pruefungskollision.NeuBetroffen(D, v, alt);
+        if (liste.Count == 0) return absagen;
+        const string titel = "UntPlan - Prüfung während der Veranstaltung";
+        var einzeln = liste.Count == 1;
+        var zeilen = string.Join("\n", liste.Take(12).Select(k => "• " + Pruefungskollision.Beschreibung(D, k, v))) + (liste.Count > 12 ? $"\n… und {liste.Count - 12} weitere" : "");
+        var knoepfe = einzeln ? new[] { "Prüfung findet statt", "Prüfung absagen" } : new[] { "Alle finden statt", "Alle absagen", "Einzeln entscheiden" };
+        switch (Ui.Auswahl($"Während der Veranstaltung {(einzeln ? "ist eine Prüfung" : $"sind {liste.Count} Prüfungen")} eingetragen:\n\n{zeilen}\n\n" +
+                           $"Soll{(einzeln ? " die Prüfung" : "en die Prüfungen")} trotzdem stattfinden?", titel, knoepfe, 0, null, this))
+        {
+            case 0: break;
+            case 1: absagen.AddRange(liste.Select(k => k.Id)); break;
+            case 2 when !einzeln:
+                foreach (var k in liste)
+                    switch (Ui.Auswahl($"{Pruefungskollision.Beschreibung(D, k, v)}\n\nSoll die Prüfung trotzdem stattfinden?", titel, new[] { "Prüfung findet statt", "Prüfung absagen" }, 0, null, this))
+                    {
+                        case 0: break;
+                        case 1: absagen.Add(k.Id); break;
+                        default: return null;
+                    }
+                break;
+            default: return null;
+        }
+        return absagen;
+    }
+
     private void Speichern(Veranstaltung v, Veranstaltung? alt)
     {
+        if (PruefungenEntscheiden(v, alt) is not { } absagen) { NachZellwechsel(Neuaufbau); return; }
         Aendern(alt is null ? "Veranstaltung" : "Veranstaltung geändert", AenderungsArt.Vertretung, d =>
         {
             if (alt != null) d.Veranstaltungen.RemoveAll(x => x.Id == alt.Id);
@@ -663,6 +696,7 @@ public sealed class VeranstaltungenFenster : MdiFenster
             var von = alt is null || v.Von < alt.Von ? v.Von : alt.Von;
             var bis = alt is null || v.Bis > alt.Bis ? v.Bis : alt.Bis;
             Vertretungen.Aktualisieren(d, von, bis);
+            if (absagen.Count > 0) Pruefungskollision.Absagen(d, absagen);
         });
         NachZellwechsel(Neuaufbau);
     }
