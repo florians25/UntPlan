@@ -1973,6 +1973,54 @@ public sealed partial class HauptFenster
             if (fehler.Count > 0) throw new InvalidOperationException("Auswahllisten nicht wie bei den Absenzen: " + string.Join("; ", fehler));
             log.Add("INFO  V57 Auswahllisten: Veranstaltungen und Sondereinsätze wie die Absenzen (Lupe, Schrift, Direktsuche, Kurz- und Langname)");
         }, -1);
+        Schritt("V59_Veranstaltung_Pruefung", () =>
+        {
+            // Veranstaltung über einer Prüfung: das Entscheidungsfenster kommt; stattfinden, absagen und abbrechen wirken wie beschriftet
+            var sicherung = Dokument.Klonen(AppZustand.D);
+            var hook = Ui.AuswahlAntwort;
+            var fehler = new List<string>();
+            try
+            {
+                ModusFuerBild(true);
+                var klasse = AppZustand.D.Klassen.First(x => !x.Ignorieren).Id;
+                foreach (var (antwort, wort) in new (int?, string)[] { (0, "stattfinden"), (1, "absagen"), (null, "abbrechen") })
+                {
+                    var d = Dokument.Klonen(sicherung);
+                    d.Klausuren.Clear();
+                    d.Veranstaltungen.Clear();
+                    var k = new Klausur { Id = d.NeueId(), Name = "Probearbeit", Datum = AppZustand.Datum, StundeVon = 2, StundeBis = 3, KlassenIds = { klasse } };
+                    d.Klausuren.Add(k);
+                    Core.Vertretungsplanung.Vertretungen.Aktualisieren(d, AppZustand.Datum);
+                    AppZustand.Setzen(new Dokument(d), false);
+                    var fragen = new List<(string Text, IReadOnlyList<string> Knoepfe)>();
+                    Ui.AuswahlAntwort = (t, o) => { fragen.Add((t, o)); return antwort; };
+                    var va = (VeranstaltungenFenster)FensterOeffnen("veranst")!;
+                    Warten(300);
+                    va.SelbsttestNeueZeile();
+                    va.Schnell(Core.Vertretungsplanung.VeranstaltungsAuswahl.Feld.Klassen, new[] { klasse });
+                    Warten(300);
+                    if (fragen.Count != 1) fehler.Add($"{wort}: {fragen.Count} Abfragen statt 1");
+                    if ((AppZustand.D.Veranstaltungen.Count == 1) != (antwort != null)) fehler.Add($"{wort}: {AppZustand.D.Veranstaltungen.Count} Veranstaltungen");
+                    if (AppZustand.D.Klausuren.Any(x => x.Id == k.Id) != (antwort != 1)) fehler.Add($"{wort}: Prüfung {(antwort == 1 ? "noch da" : "fehlt")}");
+                    if (antwort == 0 && fragen.Count > 0)
+                    {
+                        var f = Ui.AuswahlFenster(fragen[0].Text, "UntPlan - Prüfung während der Veranstaltung", fragen[0].Knoepfe, 0, null, new System.Runtime.CompilerServices.StrongBox<int?>());
+                        f.Show(this);
+                        Warten(300);
+                        Foto(Path.Combine(ordner, "V59_Veranstaltung_Pruefung_F.png"));
+                        f.Close();
+                    }
+                    va.Close();
+                }
+            }
+            finally
+            {
+                Ui.AuswahlAntwort = hook;
+                AlleSchliessen();
+                AppZustand.Setzen(new Dokument(Dokument.Klonen(sicherung)), false);
+            }
+            if (fehler.Count > 0) throw new InvalidOperationException(string.Join("; ", fehler));
+        }, -1);
         Schritt("V58_Auswahllisten_ein_Klick", () =>
         {
             // Bedienung mit echter Maus (Eingabe des Systems) in Veranstaltungen und Sondereinsätzen: ein Klick in eine Auswahlzelle
