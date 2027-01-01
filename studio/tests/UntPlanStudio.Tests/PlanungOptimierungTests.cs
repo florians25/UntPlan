@@ -52,8 +52,8 @@ public sealed class PlanungOptimierungTests : IClassFixture<StudioFabrik>
 
         var start = await c.PostJsonAsync($"{basis}/optimierung/start", new { optionen = new { strategie = "A", anzahlPlaene = 2, schritte = 1, seed = 7 } });
         Assert.Equal("laeuft", start["status"]!.GetValue<string>());
-        // zweiter Start während des Laufs wird abgewiesen
-        var doppelt = await c.PostAsJsonAsync($"{basis}/optimierung/start", new { optionen = new { strategie = "A" } });
+        // zweiter Start während des Laufs wird abgewiesen (ist der erste Lauf schon fertig, gilt der zweite: deshalb dieselben Optionen)
+        var doppelt = await c.PostAsJsonAsync($"{basis}/optimierung/start", new { optionen = new { strategie = "A", anzahlPlaene = 2, schritte = 1, seed = 7 } });
         Assert.True(doppelt.StatusCode == HttpStatusCode.BadRequest || (await WartenAsync(c, basis))["status"]!.GetValue<string>() == "fertig");
 
         var fertig = await WartenAsync(c, basis);

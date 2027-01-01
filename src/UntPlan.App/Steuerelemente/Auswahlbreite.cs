@@ -82,6 +82,16 @@ public static class Auswahlbreite
     /// <summary>Liegt die Maus über dieser Zelle (für selbst gezeichnete Zellen mit fester Hintergrundfarbe)?</summary>
     public static bool IstHover(DataGridView g, int spalte, int zeile) => Hover(g) is var h && h.X == spalte && h.Y == zeile;
 
+    /// <summary>Hervorhebung nach dem Rollen auf die Zelle setzen, die jetzt unter der Maus liegt (nur, wenn die Maus schon in der Tabelle war).</summary>
+    private static void HoverNachfuehren(DataGridView g)
+    {
+        if (g.IsDisposed || Hover(g) is { X: < 0 } or { Y: < 0 }) return;
+        var p = g.PointToClient(Cursor.Position);
+        var t = g.HitTest(p.X, p.Y);
+        if (t.Type == DataGridViewHitTestType.Cell) HoverSetzen(g, t.ColumnIndex, t.RowIndex);
+        else HoverSetzen(g, -1, -1);
+    }
+
     private static void HoverSetzen(DataGridView g, int spalte, int zeile)
     {
         var alt = Hover(g);
@@ -196,7 +206,13 @@ public static class Auswahlbreite
                 // vertiefter Rahmen: beim Vergrößern und Rollen verschiebt Windows das vorhandene Bild samt Rahmenlinie in die Zeilen. Rechte
                 // und untere Kante blieben so als Striche in Überschrift und Text stehen: die Tabelle danach ganz neu zeichnen
                 g.SizeChanged += (_, _) => { if (g.IsHandleCreated) g.Invalidate(); };
-                g.Scroll += (_, _) => { if (g.IsHandleCreated) g.Invalidate(); };
+                g.Scroll += (_, _) =>
+                {
+                    if (!g.IsHandleCreated) return;
+                    g.Invalidate();
+                    // die Zelle unter der ruhenden Maus ist jetzt eine andere: Hervorhebung nicht an der weggerollten Zelle stehen lassen
+                    g.BeginInvoke(() => HoverNachfuehren(g));
+                };
                 // Auswahlzellen jeder Tabelle (auch in Dialogen) mit demselben Baustein wie die Vertretungsliste: Kurz- und Langname,
                 // Direktsuche, Enter/Tab übernimmt, Esc stellt zurück, ungültige Eingabe bleibt beim alten Wert
                 if (!SuchKombi.IstAktiv(g)) SuchKombi.Aktivieren(g);
