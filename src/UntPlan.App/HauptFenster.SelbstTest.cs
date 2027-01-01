@@ -6152,6 +6152,9 @@ public sealed partial class HauptFenster
         }
         void Rad(int richtung) { SendMessage(g.Handle, 0x020A, (IntPtr)(richtung * 120 << 16), IntPtr.Zero); Warten(40); }
         g.Focus();
+        // Maus ruht in der Tabelle wie beim Rollen mit dem Mausrad: auch die hervorgehobene Zelle muss danach stimmen
+        Cursor.Position = g.PointToScreen(new Point(g.ClientSize.Width / 2, g.ClientSize.Height / 2));
+        Warten(100);
         g.FirstDisplayedScrollingRowIndex = g.Rows.GetFirstRow(DataGridViewElementStates.Visible);
         Warten(150);
         for (var i = 0; i < 4; i++) Rad(-1);
